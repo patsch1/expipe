@@ -31,6 +31,10 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ### Fixed
 
+- An error of `json()` no longer shows a part of the input. For a wrong escape sequence or a
+  number that is too large, 0.1.0-rc.1 quoted up to 300 characters of it, which could end up
+  in the log of a CI job. The message is now `unexpected sequence at position (byte offset) N`
+  ([#11](https://github.com/patsch1/expipe/issues/11)).
 - `dbg()` no longer writes color codes into a file or a pipe
   ([details](docs/USAGE.md#look-at-intermediate-values)).
 

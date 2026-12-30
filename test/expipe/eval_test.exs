@@ -101,6 +101,17 @@ defmodule Expipe.EvalTest do
     end
   end
 
+  test "U13 a decoding error inside an exit reason shows nothing of the input" do
+    error = assert_raise JSON.DecodeError, fn -> JSON.decode!(~S("\uSECR")) end
+    expected = "** (JSON.DecodeError) unexpected sequence at position (byte offset) 1"
+
+    assert Eval.banner(:error, error, []) == expected
+    assert Eval.banner(:exit, {error, []}, []) =~ expected
+    exit = {{error, []}, {Task, :await, [1, 2]}}
+    assert Eval.banner(:exit, exit, []) =~ expected
+    refute Eval.banner(:exit, exit, []) =~ "SECR"
+  end
+
   describe "U16 dbg()" do
     import ExUnit.CaptureIO
 

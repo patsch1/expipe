@@ -620,6 +620,23 @@ defmodule Expipe.CLITest do
       end
     end
 
+    # The decoder's own message quotes such a sequence.
+    test "U13 the error of json() shows nothing of the input" do
+      for {input, offset} <- [
+            {~S("\uSECR"), 1},
+            {~S(["a", "\uD800\u0041", "secret"]), 7},
+            {"[1e999912345678901234567890]", 1},
+            {~s({"pin": 12345678e9999}), 8}
+          ] do
+        assert {1, "", err} = cli(["json()"], input)
+
+        assert {input, err} ==
+                 {input,
+                  "expipe: ** (JSON.DecodeError) unexpected sequence at position " <>
+                    "(byte offset) #{offset}\n"}
+      end
+    end
+
     test "U13 no hint where the cause is not clear" do
       for input <- [
             "{\"a\": ",

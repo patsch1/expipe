@@ -508,7 +508,18 @@ defmodule Expipe.Eval do
   # stacktrace, whose top frame can hold arguments, that is, input.
   @spec banner(:error | :exit | :throw, term(), Exception.stacktrace()) :: String.t()
   def banner(:exit, reason, _stacktrace), do: "** (exit) " <> exit_message(reason)
-  def banner(kind, reason, stacktrace), do: Exception.format_banner(kind, reason, stacktrace)
+
+  def banner(kind, reason, stacktrace),
+    do: Exception.format_banner(kind, without_input(reason), stacktrace)
+
+  # The decoder quotes a wrong escape sequence and a number that is too large, whatever
+  # their length. Its other messages have a byte as a number, or only a position.
+  defp without_input(%JSON.DecodeError{message: "unexpected sequence " <> _} = exception) do
+    message = "unexpected sequence at position (byte offset) #{inspect(exception.offset)}"
+    %{exception | message: message}
+  end
+
+  defp without_input(reason), do: reason
 
   defp exit_message({reason, {mod, fun, args}})
        when is_atom(mod) and is_atom(fun) and is_list(args),
@@ -518,7 +529,7 @@ defmodule Expipe.Eval do
 
   defp exit_message({reason, stacktrace} = exit) when is_list(stacktrace) do
     if (is_exception(reason) or stacktrace != []) and Enum.all?(stacktrace, &stack_entry?/1) do
-      exception = Exception.normalize(:error, reason, stacktrace)
+      exception = :error |> Exception.normalize(reason, stacktrace) |> without_input()
       "an exception was raised:\n    " <> Exception.format_banner(:error, exception, stacktrace)
     else
       Exception.format_exit(exit)

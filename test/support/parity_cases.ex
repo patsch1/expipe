@@ -81,6 +81,11 @@ defmodule Expipe.ParityCases do
     {["lines() |> length() | grep ERROR"], "a"},
     {["lines() |> length() &"], "a"},
     {["grep app"], "a b\n"},
+    {["lines() | sort"], "a"},
+    {["lines() |> length() && echo ok"], "a"},
+    {["lines() |> length(); echo done"], "a"},
+    {["lines() |> length() > README.md"], "a"},
+    {["line()"], "a"},
     # Hints about the input of json() (U09)
     {["json()"], ""},
     {["json()"], " \n"},

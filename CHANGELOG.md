@@ -19,6 +19,14 @@ have no dates: the date of a release is the date of its tag, listed on the
   quotes nothing of the input
   ([#11](https://github.com/patsch1/expipe/issues/11),
   [details](docs/TROUBLESHOOTING.md#troubleshooting)).
+- A hint for a misspelled helper: `line()` is followed by `did you mean lines()?`.
+
+### Changed
+
+- The hint that everything after `|>` is Elixir also comes after `&& COMMAND`, `|| COMMAND`,
+  `; COMMAND`, `> out &` and `> README.md`. It names the path of the command if `expipe` is
+  not on `PATH`, and after `| COMMAND` the compiler's long explanation no longer stands in
+  front of it ([details](docs/TROUBLESHOOTING.md#troubleshooting)).
 
 ## [0.1.0-rc.1]
 

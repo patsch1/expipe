@@ -27,9 +27,12 @@ defmodule Expipe.Eval do
   @prefix "#{@var} |> "
   @shift String.length(@prefix)
 
-  # Bounds of shell_hints/2.
+  # Bounds of shell_hints/3.
   @max_operators 12
   @max_hint_bytes 4096
+
+  # `join` and `json` have 0.83, `line` and `lines` 0.93.
+  @similar 0.9
 
   @enforce_keys [:quoted]
   defstruct [:quoted, warnings: []]
@@ -155,7 +158,7 @@ defmodule Expipe.Eval do
         if match?(%CompileError{}, exception) and Enum.any?(diags, &(&1.severity == :error)) do
           # The compiler already explained the problem; its generic
           # "cannot compile code" banner adds nothing.
-          {:error, :compile, diags}
+          {:error, :compile, diags ++ helper_hints(diags)}
         else
           # banner/3 never adds a stacktrace or Exception.blame/3 details
           # such as the arguments of a FunctionClauseError.
@@ -199,6 +202,18 @@ defmodule Expipe.Eval do
   end
 
   defp hints(_, _), do: []
+
+  # For a misspelled name of a helper, with the arity that the helper has.
+  defp helper_hints(diags) do
+    names = for {name, 1} <- Helpers.__info__(:functions), do: Atom.to_string(name)
+
+    for %{severity: :error, message: message} <- diags,
+        [_, wrong] <- [Regex.run(~r/\Aundefined function (\w+)\/1 /, message)],
+        best = Enum.max_by(names, &String.jaro_distance(&1, wrong)),
+        String.jaro_distance(best, wrong) >= @similar,
+        uniq: true,
+        do: hint("did you mean #{best}()?")
+  end
 
   # What the input of a failed json() looks like, or nil if that is not clear. The
   # decoder has accepted everything before `offset`. Nothing is decoded again, and
@@ -298,9 +313,9 @@ defmodule Expipe.Eval do
   defp skip_blank(rest), do: rest
 
   @doc """
-  The hint for an expression that did not compile and goes on like a shell
-  command: `[]`, or one diagnostic. `diags` are the errors of that failure.
-  Only for use after it.
+  The hint for an expression that failed and goes on like a shell command: `[]`,
+  or one diagnostic. `class` and `diags` are the kind and the errors of that
+  failure. Only for use after it.
 
   An operator counts only if the text before it is a complete expression, so
   one inside brackets, strings, sigils or comments does not. The text after it
@@ -308,17 +323,17 @@ defmodule Expipe.Eval do
   the rule. Each operator costs a parse of the text before it, so only the last
   #{@max_operators} are looked at, and only up to #{@max_hint_bytes} bytes.
   """
-  @spec shell_hints(String.t(), [diagnostic()]) :: [diagnostic()]
-  def shell_hints(source, _diags) when byte_size(source) > @max_hint_bytes, do: []
+  @spec shell_hints(String.t(), :syntax | :compile | :runtime, [diagnostic()]) :: [diagnostic()]
+  def shell_hints(source, _class, _diags) when byte_size(source) > @max_hint_bytes, do: []
 
-  def shell_hints(source, diags) do
-    if shell_operators(diags)
-       |> Regex.scan(source, return: :index)
+  def shell_hints(source, class, diags) do
+    if (operators(source, class, diags) ++ commands(source, class, diags))
+       |> Enum.sort()
        |> Enum.take(-@max_operators)
-       |> Enum.any?(fn [{offset, _} | _] -> complete?(binary_part(source, 0, offset)) end) do
+       |> Enum.any?(&complete?(binary_part(source, 0, &1))) do
       message =
         "everything after |> is Elixir; to continue in the shell use: " <>
-          "COMMAND | expipe 'ELIXIR' > FILE"
+          "COMMAND | #{command()} 'ELIXIR' > FILE"
 
       [hint(message)]
     else
@@ -326,7 +341,21 @@ defmodule Expipe.Eval do
     end
   end
 
-  defp shell_operators(diags) do
+  # The offsets of redirections, pipes and `&` that look like those of a shell.
+  defp operators(source, :runtime, diags) do
+    # `> README.md` compiles: a call of the function md/0 of the module README.
+    alternatives =
+      for %{message: message} <- diags,
+          [_, call, module] <- [
+            Regex.run(~r/function ([A-Z][\w.]*)\/0 is undefined \(module ([\w.]+) is/, message)
+          ],
+          String.starts_with?(call, module <> "."),
+          do: ~S"(?<=[\s)])>\s*" <> Regex.escape(call) <> ~S"\s*$"
+
+    if alternatives == [], do: [], else: offsets(source, alternatives)
+  end
+
+  defp operators(source, _class, diags) do
     file = ~S"(?:(?:/|~/|\.{1,2}/|\$)[^\s()]+|[a-z_][\w/-]*(?:\.\w+)+)"
     ending = ~S"(?=\s*(?:$|[|;&<>]|\d>))"
 
@@ -335,17 +364,108 @@ defmodule Expipe.Eval do
       for %{message: "undefined variable \"" <> rest} <- diags,
           do: rest |> String.split("\"") |> hd() |> Regex.escape()
 
-    alternatives = [
+    offsets(source, [
       ~S"(?<=[\s)])[<>]\s*" <> file <> ending,
       # No Elixir expression goes on with one of these.
       ~S"(?<=[\s)])(?:\d>[>&]?|&>>?|>>|>\||>&)\s*[\w./~$-]+" <> ending,
+      ~S"(?:&&|\|\||;)\s*(?:~|\.{1,2})?/\w",
       ~S"(?<!\|)\|&?\s*(?:[a-z_][\w-]*|[~.]{0,2}/[\w./-]+)(?=\s|$)(?!.*\|>)",
-      ~S"(?<=\))\s*&\s*$"
+      ~S"(?<=[^\s&])\s*&\s*$"
       | for(name <- missing, do: ~S"(?<=[\s)])>\s*" <> name <> ~S"\s*$")
-    ]
+    ])
+  end
 
-    # The operators are looked for in a lookahead, so that they may overlap.
-    Regex.compile!("(?=" <> Enum.join(alternatives, "|") <> ")", "s")
+  # The operators are looked for in a lookahead, so that they may overlap.
+  defp offsets(source, alternatives) do
+    ("(?=" <> Enum.join(alternatives, "|") <> ")")
+    |> Regex.compile!("s")
+    |> Regex.scan(source, return: :index)
+    |> Enum.map(fn [{offset, _} | _] -> offset end)
+  end
+
+  # The offsets of `&& WORD ARGUMENT`, `|| WORD ARGUMENT` and `; WORD ARGUMENT`. Elixir
+  # has calls without parentheses, too, so WORD must be a name that it does not know:
+  # the compiler has said so, or, after a syntax error, Kernel has nothing of that name.
+  defp commands(_source, :runtime, _diags), do: []
+
+  defp commands(source, class, diags) do
+    call =
+      ~r/(?=(?:&&|\|\||;)\s*([a-z_]\w*)(?:-\w+)*[ \t]+(?!(?:and|or|in|not|when|do)\b)(?:[\w"'$]|[-.~\/][^\s]))/
+
+    for [{offset, _}, {start, length}] <- Regex.scan(call, source, return: :index),
+        unknown?(binary_part(source, start, length), class, diags),
+        do: offset
+  end
+
+  defp unknown?(name, :compile, diags),
+    do: Enum.any?(diags, &String.starts_with?(&1.message, "undefined function #{name}/"))
+
+  defp unknown?(name, :syntax, _diags) do
+    known =
+      Kernel.__info__(:functions) ++
+        Kernel.__info__(:macros) ++ Kernel.SpecialForms.__info__(:macros)
+
+    not Enum.any?(known, fn {known, _} -> Atom.to_string(known) == name end)
+  end
+
+  @doc """
+  The errors as they are shown in front of the hint of `shell_hints/3`. For `|`,
+  Elixir's message goes on with an explanation of lists and maps, which would hide it.
+  """
+  @spec shorten([diagnostic()]) :: [diagnostic()]
+  def shorten(diags) do
+    Enum.map(diags, fn
+      %{message: "misplaced operator |/2" <> _} = diag ->
+        %{diag | message: "misplaced operator |/2"}
+
+      diag ->
+        diag
+    end)
+  end
+
+  @doc """
+  How a shell can call expipe: `expipe` if `PATH` has it, else the path of the
+  command that belongs to this code, as one word for a shell. If there is none,
+  `expipe` again.
+  """
+  @spec command() :: String.t()
+  def command do
+    own = own_command()
+
+    if own == nil or Enum.any?(path_dirs(), &program?(Path.join(&1, "expipe"))),
+      do: "expipe",
+      else: quote_word(own)
+  end
+
+  defp path_dirs, do: "PATH" |> System.get_env("") |> String.split(":", trim: true)
+
+  # The layouts of a checkout and of an installation; see libexec/expipe-oneshot.
+  defp own_command do
+    root =
+      case __MODULE__ |> :code.which() |> to_string() |> Path.split() |> Enum.reverse() do
+        [_, "ebin", "expipe", "lib", _env, "_build" | root] -> root
+        [_, "ebin", "expipe", "lib" | root] -> root
+        _ -> nil
+      end
+
+    command = root && Path.join(Enum.reverse(root) ++ ["bin", "expipe"])
+    if command && program?(command), do: command
+  end
+
+  # :raw, because an expression can have blocked Erlang's file server.
+  defp program?(path) do
+    with {:ok, info} <- :file.read_file_info(path, [:raw]),
+         %{type: :regular, mode: mode} <- File.Stat.from_record(info) do
+      Bitwise.band(mode, 0o111) != 0
+    else
+      _ -> false
+    end
+  end
+
+  defp quote_word(word) do
+    if word =~ ~r/\A[\w\/.+@%:,-]+\z/,
+      do: word,
+      else: "'" <> String.replace(word, "'", "'\\''") <> "'"
   end
 
   # The parentheses make an open comment at the end of the text an error.

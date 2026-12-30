@@ -315,8 +315,9 @@ defmodule Expipe.CLITest do
   end
 
   describe "first use" do
+    # The command has its path if PATH does not find it; see U03 in process_test.exs.
     @shell_hint "expipe: everything after |> is Elixir; to continue in the shell use: " <>
-                  "COMMAND | expipe 'ELIXIR' > FILE\n"
+                  "COMMAND | #{Expipe.Eval.command()} 'ELIXIR' > FILE\n"
     @enum_hint "expipe: a string is not a list; divide it first, " <>
                  "for example with lines() or json()\n"
 
@@ -393,14 +394,40 @@ defmodule Expipe.CLITest do
             " | grep '[a]' > out.txt",
             " | less",
             " &",
-            " & "
+            " & ",
+            " > out &",
+            " > README.md",
+            " > logs/README.md",
+            " && echo ok",
+            " && echo \"ok\"",
+            " && echo ok > out.txt",
+            " && echo done!",
+            " || echo failed",
+            " || grep foo file.txt",
+            " && rm -rf x",
+            " && ./deploy.sh now",
+            " || /usr/bin/true",
+            " && ~/bin/notify",
+            "; echo done",
+            "; echo 'done' ",
+            "; rm -f x",
+            "; ./deploy.sh",
+            ";echo done"
           ] do
         assert {^tail, {status, "", err}} = {tail, cli(["lines() |> length()" <> tail], "a")}
         assert status in [1, 2]
         assert {tail, true} == {tail, String.ends_with?(err, "\n" <> @shell_hint)}
         assert length(String.split(err, @shell_hint)) == 2
-        assert err =~ ~r/^expipe: 1:\d+: /
+        assert err =~ ~r/^expipe: (1:\d+: |\*\* \(UndefinedFunctionError\) function README.md)/
       end
+    end
+
+    test "U03 the message for | is short if a hint follows, and complete if not" do
+      assert {1, "", err} = cli(["lines() | sort"], "a")
+      assert err == "expipe: 1:9: error: misplaced operator |/2\n" <> @shell_hint
+
+      assert {1, "", err} = cli(["lines() | length()"], "a")
+      assert err =~ ~r/^expipe: 1:9: error: misplaced operator \|\/2 The \| operator is/
     end
 
     test "U03 an ordinary Elixir error gets no hint" do
@@ -428,7 +455,26 @@ defmodule Expipe.CLITest do
             "lines() | length()",
             "lines() | Enum.count()",
             "lines() |> Enum.map(& &1 > ab.c)",
-            "String.trim(); String.upcase()"
+            "String.trim(); String.upcase()",
+            "nope() && String.trim(\"a\")",
+            "lines() |> length() && nope()",
+            "lines() |> length() && limit",
+            "lines() |> length() || nope(1) + 2",
+            "lines() |> length() || raise nope(1)",
+            "nope() || raise \"no lines\"",
+            "lines() |> nope() && IO.puts \"x\"",
+            "lines() |> Enum.map(fn x -> x && nope x end)",
+            "lines() |> Enum.map(fn x -> x; echo x end)",
+            ~s{nope("a && echo b")},
+            "nope() # && echo ok",
+            "String.trim(); x = 1",
+            "String.trim(); x and true",
+            "String.trim(); x - 1",
+            "String.trim(); raise \"x\"",
+            "String.trim(); if true, do: 1",
+            "String.trim(); import Enum",
+            "String.trim(); limit",
+            "then(fn x -> x > README.md end)"
           ] do
         assert {status, "", err} = cli([expression], "a")
         assert {expression, true} == {expression, status in [1, 2]}
@@ -450,10 +496,46 @@ defmodule Expipe.CLITest do
       assert {0, "true\n", ""} = cli(["lines() |> length() > 0"], "a")
       assert {0, "false\n", ""} = cli([~s{String.trim() > "out.txt"}], "a")
       assert {0, "[\"2\"]\n", ""} = cli(["lines() |> then(fn [_ | t] -> t end)"], "1\n2")
+      assert {0, "true\n", ""} = cli(["lines() |> length() > 0 && true || false"], "a")
+      assert {1, "", err} = cli(["lines() |> then(&(&1 && raise \"a\"))"], "a")
+      refute err =~ "everything after"
+      assert {1, "", err} = cli([~s{then(fn _ -> raise "a" end) > README.md}], "a")
+      refute err =~ "everything after"
       assert {1, "", err} = cli([~s{then(fn _ -> raise "a" end) # | grep b}], "a")
       refute err =~ "everything after"
       assert {1, "", err} = cli([~s{then(fn _ -> raise "a | grep b" end)}], "a")
       refute err =~ "everything after"
+    end
+
+    test "U11 a misspelled helper is named in one hint" do
+      for {expression, helper} <- [
+            {"line()", "lines"},
+            {"linse() |> length()", "lines"},
+            {"String.trim() |> jsn()", "json"},
+            {"jason()", "json"},
+            {"json() |> tojson()", "to_json"},
+            {"then(&line(&1))", "lines"},
+            {"lines() |> Enum.map(&jsons/1)", "json"}
+          ] do
+        assert {1, "", err} = cli([expression], "secret-input")
+        assert [error, hint, ""] = String.split(err, "\n")
+        assert error =~ ~r/^expipe: 1:\d+: error: undefined function \w+\/1 /
+        assert {expression, hint} == {expression, "expipe: did you mean #{helper}()?"}
+      end
+
+      for expression <- [
+            "nope()",
+            "join()",
+            "link()",
+            "list()",
+            "line(1)",
+            "lines(1)",
+            "String.line()",
+            "then(fn _ -> line end)"
+          ] do
+        assert {1, "", err} = cli([expression], "a")
+        refute err =~ "did you mean"
+      end
     end
 
     test "U04 Enum on a string adds one hint and no more of the input" do

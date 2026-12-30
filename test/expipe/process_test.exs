@@ -532,6 +532,33 @@ defmodule Expipe.ProcessTest do
       end
     end
 
+    test "U03 the hint names a command that this shell finds", %{tmp_dir: d} do
+      hint = fn opts ->
+        assert %{status: 1, out: "", err: err} = pipe(d, "a", ["lines() | sort"], opts)
+        assert [_, text] = Regex.run(~r/ use: COMMAND \| (.*) 'ELIXIR' > FILE\n$/, err)
+        text
+      end
+
+      path = System.get_env("PATH")
+      bin = Path.join(d, "with space")
+      File.mkdir!(bin)
+      # In a directory of this name there is no program.
+      File.mkdir_p!(Path.join(d, "other/expipe"))
+      File.ln_s!(launcher(), Path.join(bin, "expipe"))
+      assert hint.(env: [{"PATH", bin <> ":" <> path}]) == "expipe"
+
+      # Not on PATH: the command that belongs to the code, as one word for a shell.
+      plain = Path.join(d, "other") <> ":" <> Expipe.ParityCases.plain_path(Path.join(d, "plain"))
+      command = hint.(env: [{"PATH", plain}])
+      assert command =~ "/bin/expipe"
+      assert %{status: 0, out: "A\n"} = sh("printf a | #{command} 'String.upcase()'", [], dir: d)
+
+      # Code in a place without a command next to it.
+      ebin = Path.join(d, "ebin")
+      File.cp_r!(ebin(), ebin)
+      assert hint.(env: [{"PATH", plain}, {"EXPIPE_EBIN", ebin}]) == "expipe"
+    end
+
     # On some OTP releases a VM reads standard input from boot on, so the
     # launcher does not give it to a VM that needs none. The stand-in for
     # `elixir` takes all it can get.

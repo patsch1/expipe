@@ -172,13 +172,13 @@ Added 2026-12-28. U01 to U07 come from a usability review by an AI agent in the 
 first-time user. U08 replaces the earlier rule that § inserts the operator only directly
 after the shell command. U09 was added after 0.1.0-rc.1
 ([#11](https://github.com/patsch1/expipe/issues/11)), and so was U10
-([#8](https://github.com/patsch1/expipe/issues/8)).
+([#8](https://github.com/patsch1/expipe/issues/8)) and U11.
 
 | ID | Action | Acceptance condition |
 | --- | --- | --- |
 | U01 | Paste a `\|>` line that ends with one or more newlines (bracketed paste) and press Enter | Nothing runs before Enter. The line runs once; history and recall are those of the typed line. A newline anywhere else is refused as before. Ordinary lines behave as in a stock shell. |
 | U02 | Call a misspelled function of an existing module, one-shot and warm | The error names similar functions with their arity. No argument and no stack trace. A behaviour whose code raises does not replace the error. A missing module and other exceptions are reported as before. |
-| U03 | Put `> out.txt`, `> out`, `>> out`, `2>/dev/null`, `< in.txt`, `\| grep x` or `&` after the expression | The same error and exit status as before, then one hint. No hint for ordinary Elixir errors, runtime errors and valid expressions with `>` or `\|`. A failing expression of tens of kilobytes is reported without delay. |
+| U03 | Put `> out.txt`, `> out`, `>> out`, `2>/dev/null`, `< in.txt`, `\| grep x`, `&`, `&& echo ok`, `\|\| echo failed`, `; echo done` or `> README.md` after the expression; also without `expipe` on `PATH` | The same error and exit status as before, then one hint, with a command that this shell finds. The explanation of `\|` is left out in front of it. No hint for ordinary Elixir errors, runtime errors and valid expressions with `>`, `\|`, `&&` or `\|\|`. A failing expression of tens of kilobytes is reported without delay. |
 | U04 | `printf 1 \|> Enum.count()` | The same error, then one hint to divide the input. No hint for other values or protocols. |
 | U05 | Paste several lines whose continuation lines start with `\|>`, indented or not, or whose lines end with `\|>` | Refused with the single-line message. |
 | U06 | `expipe-zsh key F5`, `EXPIPE_KEY=F5`, `EXPIPE_KEY=off` | Status 2 and a message with the `bindkey` notation, the previous key stays. At load time the message is printed once and no key is bound; `off` binds none without a message. Single characters, control and escape sequences and non-ASCII keys are accepted. |
@@ -186,6 +186,7 @@ after the shell command. U09 was added after 0.1.0-rc.1
 | U08 | Press § after complete stages (`printf abc§String.trim()§String.upcase()`), also after a boundary typed by hand, with a custom key and with text to the right; in strings, charlists, sigils, comments, characters and interpolations; after an incomplete term; twice in a later stage; in a paste and after Ctrl+V | Each press after a complete term inserts one ` \|> ` without doubled spaces. Everywhere else, and in doubt, the key is literal. The CLI gets the whole chain as one argument, the producer runs once per Enter, Up shows the typed line and Enter runs it again. |
 | U09 | `json()` with empty or blank input, an HTML page, text or log lines, one JSON document per line, several documents in another arrangement; also a document that was cut off or has a mistake, and text other than the input | The same error and exit status 1 as before, then one hint for the first group and none for the second. The hint quotes nothing of the input. The same one-shot and warm. |
 | U10 | `expipe --check` with results that are `false`, `nil`, `0`, `""`, `[]`, `%{}`; with errors, warnings and an output that cannot be written; before `--`, `'\|>'`, `--help`; after `--one-shot`; with the native client, the launcher alone and a resident runtime | 3 for `false` and `nil`, 0 for every other result, which is printed as without the option. Errors keep their status and message. Calls without an expression read no input. Without the option nothing changes. |
+| U11 | Misspell a helper: `line()`, `jsn()`, `tojson()` | The same error, then one hint with the right name. No hint for other names, such as `join()`, and for another number of arguments. |
 
 ## R · Test runner
 
@@ -620,7 +621,7 @@ each of these runs.
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
 | U02 | cli: U02 (4 tests) · runtime_parity: U02 suggestions show no argument and no stack trace, one-shot and warm; the one-shot launcher and the runtime agree | pass | pass |
-| U03 | cli: U03 (4 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
+| U03 | cli: U03 (5 tests) · process: U03 the hint names a command that this shell finds · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U04 | cli: U04 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U05 | editor: U05_multiline_paste_names_the_single_line_rule · scan: SCAN_boundary_table | pass | pass |
 | U06 | editor: U06_key_name_refused, U06_invalid_expipe_key_binds_nothing, U06_expipe_key_off | pass | pass |
@@ -628,6 +629,7 @@ each of these runs.
 | U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
 | U09 | cli: U09 (4 tests) · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass | pass |
 | U10 | cli: U10 (5 tests) · process: U10 --check with the client, with --one-shot and with the launcher alone; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U10 a failed check keeps its status although the code directory was changed · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass | pass |
+| U11 | cli: U11 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 
 ### Further tests beyond the listed cases
 

@@ -285,8 +285,7 @@ defmodule Expipe.CLI do
       if check? and status == 0 and value in [false, nil], do: @check_failed, else: status
     else
       {:parse, {:error, :syntax, diags}} ->
-        print_diagnostics(stderr, diags)
-        print_diagnostics(stderr, Eval.shell_hints(expression, diags))
+        print_failure(stderr, expression, :syntax, diags)
         2
 
       {:input, {:error, {:read, reason}}} ->
@@ -300,8 +299,7 @@ defmodule Expipe.CLI do
         1
 
       {:eval, {:error, class, diags}} ->
-        print_diagnostics(stderr, diags)
-        if class == :compile, do: print_diagnostics(stderr, Eval.shell_hints(expression, diags))
+        print_failure(stderr, expression, class, diags)
         1
 
       {:render, {:error, message}} ->
@@ -333,6 +331,17 @@ defmodule Expipe.CLI do
     {:ok, Render.render(value)}
   rescue
     exception -> {:error, Exception.message(exception)}
+  end
+
+  defp print_failure(device, expression, class, diags) do
+    case Eval.shell_hints(expression, class, diags) do
+      [] ->
+        print_diagnostics(device, diags)
+
+      hints ->
+        print_diagnostics(device, Eval.shorten(diags))
+        print_diagnostics(device, hints)
+    end
   end
 
   defp print_diagnostics(device, diags) do

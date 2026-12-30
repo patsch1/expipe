@@ -8,6 +8,14 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ## [Unreleased]
 
+### Added
+
+- After an error of `json()`, a second line says what the input looks like where that is
+  clear: empty, an HTML page, text, one JSON document per line, or several documents. It
+  quotes nothing of the input
+  ([#11](https://github.com/patsch1/expipe/issues/11),
+  [details](docs/TROUBLESHOOTING.md#troubleshooting)).
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

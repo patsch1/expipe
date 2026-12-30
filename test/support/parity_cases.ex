@@ -70,6 +70,17 @@ defmodule Expipe.ParityCases do
     {["lines() |> length() | grep ERROR"], "a"},
     {["lines() |> length() &"], "a"},
     {["grep app"], "a b\n"},
+    # Hints about the input of json() (U09)
+    {["json()"], ""},
+    {["json()"], " \n"},
+    {["json()"], "<!DOCTYPE html>\n<html></html>\n"},
+    {["json()"], "2026-12-01T10:00:01Z INFO web started\n"},
+    {["json()"], "[INFO] started\n"},
+    {["json()"], ~s({"a":1}\n{"a":2}\n)},
+    {["json()"], ~s({"a":1}\r\n{"a":2}\r\n)},
+    {["json()"], ~s({"a":1} {"a":2})},
+    {["json()"], ~s({"a":"x\ny"})},
+    {["lines() |> Enum.map(&json/1)"], "{}\n\n"},
     # Warnings
     {["then(fn x -> 1 end)"], "a"},
     {["then(fn _ -> defmodule(M, do: def(f(x), do: 1)); M.f(2) end)"], ""}

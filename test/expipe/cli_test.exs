@@ -408,6 +408,125 @@ defmodule Expipe.CLITest do
       end
     end
 
+    @empty_hint "the input is empty; did the command before the pipe print anything?"
+    @blank_hint "the input has only blank characters; did the command before the pipe print anything?"
+    @html_hint "the input looks like HTML, for example an error page, not like JSON"
+    @text_hint "the input starts with text, not with JSON; for text use lines()"
+    @ndjson_hint "the input appears to have one JSON document per line; use lines() |> Enum.map(&json/1)"
+    @several_hint "the input appears to contain several JSON documents; json() decodes exactly one"
+
+    test "U09 json() names the likely cause in one hint after the error" do
+      for {input, hint} <- [
+            {"", @empty_hint},
+            {"\n", @blank_hint},
+            {" \r\n\t", @blank_hint},
+            {"<html>", @html_hint},
+            {"\n  <!DOCTYPE html>\n<html><body>secret</body></html>", @html_hint},
+            {"<!doctype HTML>", @html_hint},
+            {"<HTML lang=\"en\">", @html_hint},
+            {"2026-12-01T10:00:01Z INFO secret started\n", @text_hint},
+            {"10:00:01 secret\n", @text_hint},
+            {"192.168.0.1 - - secret\n", @text_hint},
+            {"192.168.0.1\n192.168.0.2\n", @text_hint},
+            {"12 secret\n", @text_hint},
+            {"-rw-r--r-- secret\n", @text_hint},
+            {"- secret\n", @text_hint},
+            {"INFO secret\n{\"a\":1}\n", @text_hint},
+            {"the secret", @text_hint},
+            {"not found: secret", @text_hint},
+            {"trueish secret", @text_hint},
+            {"übersecret", @text_hint},
+            {"[INFO] secret\n", @text_hint},
+            {"[2026-12-01 10:00:01] secret\n", @text_hint},
+            {"<134>Dec 1 secret", @text_hint},
+            {"{\"a\":1}\n{\"a\":\"secret\"}\n", @ndjson_hint},
+            {"{\"a\":1}\r\n{\"a\":2}\r\n", @ndjson_hint},
+            {"{\"a\":\"}{[\\\"\"} \n{\"a\":2}", @ndjson_hint},
+            {"[1]\n[2]\n[3]\n", @ndjson_hint},
+            {"1\n2\n", @ndjson_hint},
+            {"\"a\"\n\"b\"\n", @ndjson_hint},
+            {"{\"a\":1}{\"a\":2}", @several_hint},
+            {"{\"a\":1} [2]", @several_hint},
+            {"{\n  \"a\": 1\n}\n{\n  \"a\": 2\n}\n", @several_hint},
+            {"{\"a\":1}\n\n{\"a\":2}\n", @several_hint},
+            {"{\"a\":1}\n{\n  \"a\": 2\n}\n", @several_hint}
+          ] do
+        assert {1, "", err} = cli(["json()"], input)
+        assert [error, second, ""] = String.split(err, "\n")
+        assert error =~ ~r/^expipe: \*\* \(JSON.DecodeError\) (invalid byte \d+|unexpected end)/
+        assert {input, second} == {input, "expipe: " <> hint}
+        refute err =~ "secret"
+        # The same error, whoever calls the decoder.
+        assert {1, "", ^err} = cli(["JSON.decode!()"], input)
+      end
+    end
+
+    test "U09 no hint where the cause is not clear" do
+      for input <- [
+            "{\"a\": ",
+            "{\"a\":1",
+            "[1,2",
+            "[1,2,",
+            "\"abc",
+            "tru",
+            "nul",
+            "-",
+            "1e",
+            "{nope",
+            "{'a': 1}",
+            "{\"a\":1,}",
+            "[a, b]",
+            "['a']",
+            "{\"a\":\"x\ny\"}",
+            "\"}\n{\"a\":1}",
+            "{\"a\":1}}",
+            "{\"a\":1} done",
+            "{\"a\":1}\ndone",
+            "{\"a\":1},{\"a\":2}",
+            "\"a\",\"b\"\n",
+            "1 2 3",
+            "1]",
+            "007",
+            "null and void",
+            "\uFEFF{\"a\":1}",
+            "\e[1m{\"a\":1}",
+            "\"\\x\""
+          ] do
+        assert {1, "", err} = cli(["json()"], input)
+
+        assert {^input, ["expipe: ** (JSON.DecodeError) " <> _, ""]} =
+                 {input, String.split(err, "\n")}
+      end
+    end
+
+    # What was decoded is then not the input, so nothing is known about the command.
+    test "U09 no hint if something else than the input was decoded" do
+      for expression <- [
+            "lines() |> Enum.map(&json/1)",
+            "then(fn _ -> json(\"\") end)",
+            "then(fn _ -> JSON.decode!(\"<html>\") end)",
+            "then(fn _ -> raise JSON.DecodeError, \"mine\" end)",
+            "then(&raise(JSON.DecodeError, message: \"mine\", data: &1, offset: 99))",
+            "then(&raise(JSON.DecodeError, message: \"mine\", data: &1, offset: :x))"
+          ] do
+        assert {1, "", err} = cli([expression], "{\"a\":1}\n\nINFO text\n")
+        assert {expression, 1} == {expression, length(String.split(err, "\n", trim: true))}
+      end
+    end
+
+    test "U09 the hint needs no long look at a large input" do
+      line = ~s({"a":"#{String.duplicate("x", 90)}"}\n)
+
+      for {input, hint} <- [
+            {String.duplicate(line, 100_000), @ndjson_hint},
+            {String.duplicate("INFO x\n", 1_000_000), @text_hint}
+          ] do
+        {time, {1, "", err}} = :timer.tc(fn -> cli(["json()"], input) end)
+        assert String.ends_with?(err, hint <> "\n")
+        assert time < 3_000_000
+      end
+    end
+
     test "U07 the warning about an ambiguous pipe is a complete sentence" do
       assert {1, "", err} = cli(["grep app"], "a b\n")
       assert [warning, error, ""] = String.split(err, "\n")

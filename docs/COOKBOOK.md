@@ -92,7 +92,8 @@ Three differences to jq and awk:
 - There is no equivalent of `jq -e`: a result of `false` or `nil` does not change the exit
   status. [Raise an error](USAGE.md#checks-in-scripts-and-ci) instead.
 
-If `json()` stops with `invalid byte ...`, see
+If `json()` stops with `invalid byte ...`, the next line usually says what the input looks
+like. More about it is under
 [Troubleshooting](TROUBLESHOOTING.md#troubleshooting).
 
 ## Getting started
@@ -684,7 +685,8 @@ cat events.ndjson |> lines() |> Enum.map(&json/1) |> Enum.filter(& &1["ms"]) |> 
 `json()` decodes one document, and here every line is a document of its own. So
 split first, then decode each line with `&json/1`. Not every event has a duration:
 `Enum.filter(& &1["ms"])` keeps those that do, because a missing key gives `nil`,
-which counts as false.
+which counts as false. Without `lines()`, `json()` fails at the end of the first line, and a
+hint names this form.
 
 ### 27. Kubernetes: containers that wait
 

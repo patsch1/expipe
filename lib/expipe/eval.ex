@@ -160,7 +160,9 @@ defmodule Expipe.Eval do
           # banner/3 never adds a stacktrace or Exception.blame/3 details
           # such as the arguments of a FunctionClauseError.
           banner = banner(kind, suggest(exception), stacktrace)
-          {:error, :runtime, diags ++ [error(nil, unprefix(banner), nil) | hints(exception)]}
+
+          {:error, :runtime,
+           diags ++ [error(nil, unprefix(banner), nil) | hints(exception, input)]}
         end
     end
   end
@@ -181,13 +183,119 @@ defmodule Expipe.Eval do
 
   defp suggest(exception), do: exception
 
-  defp hints(%Protocol.UndefinedError{protocol: Enumerable, value: value})
+  defp hints(%Protocol.UndefinedError{protocol: Enumerable, value: value}, _input)
        when is_binary(value) do
     message = "a string is not a list; divide it first, for example with lines() or json()"
     [hint(message)]
   end
 
-  defp hints(_), do: []
+  # Only if the input itself was decoded: about any other text nothing is known.
+  defp hints(%JSON.DecodeError{data: input, offset: offset}, input)
+       when is_integer(offset) and offset in 0..byte_size(input)//1 do
+    case json_hint(input, offset) do
+      nil -> []
+      message -> [hint(message)]
+    end
+  end
+
+  defp hints(_, _), do: []
+
+  # What the input of a failed json() looks like, or nil if that is not clear. The
+  # decoder has accepted everything before `offset`. Nothing is decoded again, and
+  # the hint never quotes the input. SPEC.md, section 4, has the rules.
+  defp json_hint("", _),
+    do: "the input is empty; did the command before the pipe print anything?"
+
+  defp json_hint(input, offset) do
+    before = binary_part(input, 0, offset)
+    rest = binary_part(input, offset, byte_size(input) - offset)
+    start = skip_blank(input)
+
+    cond do
+      start == "" ->
+        "the input has only blank characters; did the command before the pipe print anything?"
+
+      # Cut off, as far as anybody can tell.
+      rest == "" ->
+        nil
+
+      start =~ ~r/\A<(?:!doctype\s+html|html)\b/i ->
+        "the input looks like HTML, for example an error page, not like JSON"
+
+      text?(start) ->
+        "the input starts with text, not with JSON; for text use lines()"
+
+      document_per_line?(before, rest) ->
+        "the input appears to have one JSON document per line; use lines() |> Enum.map(&json/1)"
+
+      several_documents?(before, rest) ->
+        "the input appears to contain several JSON documents; json() decodes exactly one"
+
+      true ->
+        nil
+    end
+  end
+
+  # The start of text that cannot be the start of a JSON document, also not of one
+  # with a mistake in it: a word other than true, false and null; a number that goes
+  # on like a date, a time, an address or a sentence; a dash without a number; a log
+  # level or a date in brackets; another visible character. Quotes and what stands
+  # between the parts of a document do not count, nor does a byte order mark.
+  defp text?(<<c, _::binary>> = start) when c in ?a..?z or c in ?A..?Z,
+    do: hd(Regex.run(~r/\A[a-z]+/i, start)) not in ["true", "false", "null"]
+
+  defp text?(<<c, _::binary>> = start) when c in ?0..?9 or c == ?-,
+    do: start =~ ~r/\A(?:-[^\d]|-?\d+(?:\.\d+){2}|-?[\d.]+[ \t]*[^\s\d.,\]}\[{"])/
+
+  defp text?("[" <> _ = start),
+    do: start =~ ~r/\A\[(?:\d{4}-\d\d-\d\d|[a-z]+\][ \t]*[^\s,\]}])/i
+
+  defp text?(<<c::utf8, _::binary>>),
+    do: c > ?\s and c not in ~c({}],:"') and c not in 0x7F..0x9F and c != 0xFEFF
+
+  # The first document is on one line, and the next line has one of the same kind.
+  defp document_per_line?(before, rest) do
+    with true <- rest =~ ~r/\A[ \t]*\r?\n[^\s]/,
+         :nomatch <- :binary.match(before, "\n") do
+      line = rest |> skip_blank() |> :binary.split("\n") |> hd() |> String.trim_trailing()
+      kind = kind(before)
+      kind != nil and kind(line) == kind and closed?(before)
+    else
+      _ -> false
+    end
+  end
+
+  defp kind(line) do
+    case {:binary.first(line), :binary.last(line)} do
+      {?{, ?}} -> :object
+      {?[, ?]} -> :array
+      {?", ?"} -> :string
+      _ -> if line =~ ~r/\A(?:-?\d[\d.eE+-]*|true|false|null)\z/, do: :scalar
+    end
+  end
+
+  defp several_documents?(before, rest) do
+    match?(<<c, _::binary>> when c in [?{, ?[], skip_blank(before)) and
+      match?(<<c, _::binary>> when c in [?{, ?[], skip_blank(rest)) and closed?(before)
+  end
+
+  # Whether a part of a document that the decoder has accepted ends outside all of
+  # its strings, arrays and objects.
+  defp closed?(json, depth \\ 0)
+  defp closed?("", depth), do: depth == 0
+  defp closed?(<<?", rest::binary>>, depth), do: closed_string?(rest, depth)
+  defp closed?(<<c, rest::binary>>, depth) when c in [?{, ?[], do: closed?(rest, depth + 1)
+  defp closed?(<<c, rest::binary>>, depth) when c in [?}, ?]], do: closed?(rest, depth - 1)
+  defp closed?(<<_, rest::binary>>, depth), do: closed?(rest, depth)
+
+  defp closed_string?(<<?\\, _, rest::binary>>, depth), do: closed_string?(rest, depth)
+  defp closed_string?(<<?", rest::binary>>, depth), do: closed?(rest, depth)
+  defp closed_string?(<<_, rest::binary>>, depth), do: closed_string?(rest, depth)
+  defp closed_string?("", _), do: false
+
+  # Blank as JSON has it.
+  defp skip_blank(<<c, rest::binary>>) when c in ~c( \t\r\n), do: skip_blank(rest)
+  defp skip_blank(rest), do: rest
 
   @doc """
   The hint for an expression that did not compile and goes on like a shell

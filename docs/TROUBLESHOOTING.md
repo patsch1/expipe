@@ -65,16 +65,28 @@ is not a list; divide it first, for example with lines() or json()`.
 
 **"expipe: ** (JSON.DecodeError) invalid byte N at position (byte offset) M", or "unexpected end
 of JSON binary at ...".** The input of `json()` is not one JSON document. N is the code of the
-first byte that does not fit, and M its place, counted from 0. To see the input, run the
-command without the Elixir part, for example `COMMAND | head -c 300`.
+first byte that does not fit, and M its place, counted from 0. Where the cause is clear, the
+next line names it:
 
-| Message | Usual cause |
+```text
+expipe: ** (JSON.DecodeError) invalid byte 10 at position (byte offset) 7
+expipe: the input appears to have one JSON document per line; use lines() |> Enum.map(&json/1)
+```
+
+To see the input, run the command without the Elixir part, for example `COMMAND | head -c 300`.
+
+| Second line | What to do |
 | --- | --- |
-| `invalid byte 60` (`<`) at position 0 | An HTML page, often an error page. With `curl`, `-f` makes an HTTP error a failure |
-| Another byte near the start, such as 45 (`-`) in a date | Plain text, or a log line before the JSON. For text use `lines()` |
-| `invalid byte 10`, a line end, after the first object | One JSON object per line. Use `lines() \|> Enum.map(&json/1)` ([example](COOKBOOK.md#26-json-logs-one-object-per-line)) |
-| `unexpected end of JSON binary` at position 0 | Empty input: the command printed nothing, or only an error on standard error |
-| `unexpected end of JSON binary` further on | The document was cut off |
+| `the input is empty; ...`, `the input has only blank characters; ...` | The command printed nothing, or only an error on standard error |
+| `the input looks like HTML, for example an error page, not like JSON` | Look at the page and the address. With `curl`, `-f` makes an HTTP error a failure |
+| `the input starts with text, not with JSON; for text use lines()` | It is plain text, or a message stands before the JSON. Remove that, for example with `tail -n +2` |
+| `the input appears to have one JSON document per line; ...` | Decode each line for itself ([example](COOKBOOK.md#26-json-logs-one-object-per-line)). A blank line between them is an error, too: `lines() \|> Enum.reject(&(&1 == "")) \|> Enum.map(&json/1)` |
+| `the input appears to contain several JSON documents; ...` | They are not one per line. Let the command print a single list, or one document per line; `jq -c .` does that |
+| none, `unexpected end of JSON binary` | The document was cut off |
+| none, another message | A mistake inside the document, or something after it. Look at position M: `COMMAND \| tail -c +M \| head -c 80` |
+
+The hint never contains a part of the input. It is missing if the text was changed before it was
+decoded, as in `String.trim() |> json()`.
 
 The messages are the same with Elixir 1.18, 1.19 and 1.20.
 

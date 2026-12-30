@@ -219,6 +219,7 @@ the start. Complete local runs on the changed tree:
 
 | Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
 | --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), `make ci` | 5.9.3 | 1.20.5 / 29 | 612 passed | 265 passed, 0 failed, 0 skipped |
 | macOS 27.2 arm64 (Apple M1 Pro), build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 553 passed, 59 excluded | 232 passed, 0 failed, 0 skipped |
 | Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |
 | Linux, Debian 13 aarch64, container, OTP 28 | 5.9 | 1.19.5 / 28.5.0.5 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |

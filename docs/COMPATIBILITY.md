@@ -112,6 +112,15 @@ no check of the owner of completion directories. Powerlevel10k: `gitstatus` is
 off, because it would download a program; the transient prompt is set to `always`.
 Starship: an empty configuration file.
 
+**Choosing a key.** Added on 2026-12-30, in every configuration
+and both load orders: `expipe-zsh key` reads F5 and Alt+l, names the macro that Oh My Zsh has on Alt+l, and with the
+key off all bindings are as before. All 29 cases
+passed on macOS with Zsh 5.9 and with 5.9.3. With 5.9.3 also the cases for the key, for
+reading the startup file again and for pasting, and the core cases with expipe loaded last; the rest
+of the complete suite was not repeated, and Ubuntu has not run these cases.
+The keys are the bytes that a terminal would send, written to a pseudo-terminal. Nobody has
+typed them on a keyboard in a terminal program.
+
 ## Limitations
 
 - **Colours.** The highlighters do not know Elixir and colour the expression as
@@ -251,7 +260,8 @@ by side and the samples alternated. Method:
 - zsh-vi-mode or fast-syntax-highlighting combined with other plugins; fzf,
   atuin and other programs that replace Ctrl+R; zsh-autocomplete.
 - Other suggestion strategies than the default (history).
-- Real terminal programs. The tests read the pseudo-terminal directly.
+- Real terminal programs, keyboards and keyboard layouts. The tests write the bytes of a key to
+  the pseudo-terminal and read it directly.
 
 Nothing on this page was checked only by hand.
 

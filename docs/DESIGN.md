@@ -231,6 +231,26 @@ If a hook is still missing, for example because a widget was replaced later or b
 `SH_GLOB` disabled the dispatcher, recall shows the stored command, which is
 safe to run.
 
+## Choosing a key
+
+`expipe-zsh key` runs as a command at the prompt, not in a widget. The terminal treats some
+keys itself then: Ctrl+C and Ctrl+Z send signals, and on macOS Ctrl+O and Ctrl+V are
+swallowed. So `stty` switches that off while the key is read, and the old settings come back in
+an `always` block. Under `ttyctl -f` Zsh undoes what a command does to the terminal, so the
+freeze is lifted for that time. The bytes are read with `sysread`,
+which returns what has arrived, takes a time limit and does not touch the terminal. Rejected: `vared` with a widget that
+reads the key. The line editor sets up the terminal as needed, but also runs the hooks of every
+prompt theme and plugin.
+
+Half a second is the limit for the next byte of a sequence, a little more than Zsh's own
+`KEYTIMEOUT` of 0.4 seconds. The final byte of a sequence is recognized, so a normal key does
+not wait for it; only Esc alone and incomplete sequences do. Then 0.05 seconds without a further
+byte show that it was a single key.
+
+The arrow keys, Home and End are refused for a second reason: many configurations switch
+the terminal to application mode while a line is edited, and these keys send something else then
+(`^[OA`) than while a command runs (`^[[A`). The chosen key would not work.
+
 ## Loading
 
 Sourcing parses one command at a time, so the plugin first saves the user's

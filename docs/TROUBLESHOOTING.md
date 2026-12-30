@@ -14,13 +14,13 @@ What to do when a line does not run as expected, and what expipe does not do.
 **The key does nothing, or inserts §.** § becomes ` |> ` after a command and, in the
 Elixir part, after a complete term; [elsewhere it is literal](USAGE.md#keys-and-load-order).
 Check `expipe-zsh status`. If your
-keyboard has no § or your terminal sends something else, choose another key:
-`expipe-zsh key '^Xp'`, or set `EXPIPE_KEY` before sourcing the plugin. To see
-what a key sends, press `Ctrl+V` and then the key at an empty prompt. An Alt binding such as
+keyboard has no § or your terminal sends something else, run `expipe-zsh key` and press the key that you want. An Alt
+binding such as
 `'^[p'` needs a terminal that sends Option as Meta on a Mac
 ([more about keys](USAGE.md#another-key)). Typing ` |> ` always works.
 
-**The setting of `EXPIPE_KEY` is ignored.** `expipe-zsh status` still shows `key: §`. The
+**The setting of `EXPIPE_KEY` is ignored.** `expipe-zsh status` still shows `key: §`, and a
+line `EXPIPE_KEY: '^Xj' has no effect: it was set after the plugin was loaded.` The
 plugin reads the variable only when it is loaded. Put the setting before the `source` line in
 `~/.zshrc` and open a new shell. In a shell that is open, use `expipe-zsh key '^Xp'`.
 
@@ -28,6 +28,14 @@ plugin reads the variable only when it is loaded. Put the setting before the `so
 Give what the key sends, not its name; `Ctrl+V` and then the key shows it. After this
 message at startup, `EXPIPE_KEY` is ignored and no key is bound, not even §.
 `EXPIPE_KEY=off` or an empty value binds no key on purpose.
+
+**"expipe: ...; nothing was changed. To try another key, such as Alt+p or F5: expipe-zsh key"**
+The key that you pressed after `expipe-zsh key` cannot be used, for the reason that the message
+gives. If nothing happens when you press a key, the terminal program or the system keeps it for
+itself: press another one, or Ctrl+C.
+
+**"expipe: reading a key press needs a terminal and no subshell; ..."** Run `expipe-zsh key`
+directly at the prompt, not in a pipe, in `$(...)` or in a widget.
 
 **"expipe: CLI not found or not executable: /path/to/bin/expipe (set EXPIPE_BIN)".**
 The plugin found no CLI; the path is the last location it tried (it is
@@ -307,6 +315,8 @@ its own; the others are in the lists.
   line. History searches match the generated command.
 - Entries with a raw `|>` from other sources keep stock Zsh semantics with `r`,
   `fc` or without the plugin; see [History](USAGE.md#history).
+- Choosing a key was tested with the bytes that terminals send, in a pseudo-terminal, not with
+  real keyboards, layouts and terminal programs.
 - In a few places § stays literal although an operator would fit, or offers one that makes
   no sense; see [the key](USAGE.md#keys-and-load-order). Typing ` |> ` always works.
 - A few lines in which `|>` is only text are refused, such as `|>` in

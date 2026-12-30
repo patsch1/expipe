@@ -1360,7 +1360,7 @@ test_X_status_and_usage() {
   t_session
   t_run 'expipe-zsh status > st; expipe-zsh bogus 2> err; print $? >> err'
   t_file st
-  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
+  t_eq "$REPLY" $'key: §\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
   t_file err; [[ $REPLY == *usage:*$'\n2\n' ]] || t_fail "usage error: $REPLY"
 }
 
@@ -1515,7 +1515,7 @@ _t_layout_cli() {  # plugin [t_session options] -> REPLY: "cli:" line of status
   local T_PLUGIN=$1; shift
   t_session -b - "$@"
   t_run 'expipe-zsh status > st'
-  t_file st; REPLY=${${(f)REPLY}[2]}
+  t_file st; REPLY=${(M)${(f)REPLY}:#cli: *}
 }
 _t_plugin_at() { mkdir -p $T/$1; cp $T_PLUGIN $T/$1/ }
 _t_cli_at()    { mkdir -p $T/$1; cp $T/bin/spy $T/$1/expipe }

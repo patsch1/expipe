@@ -48,6 +48,33 @@ _c_keys() {  # configuration order
   t_eq "$REPLY" $'"^Xp" expipe-insert-boundary\n"\\M-B\\M-\'" undefined-key\n"^Xp" expipe-insert-boundary\n"\\M-B\\M-\'" undefined-key\n"^Xp" undefined-key\n"\\M-B\\M-\'" undefined-key\n' "bindings"
 }
 
+# `expipe-zsh key` without an argument: a key is chosen by
+# pressing it (F5 and Alt+l, as the bytes that a terminal sends), next to the bindings
+# of the framework, which come back afterwards.
+_c_choose() {  # configuration order
+  c_session $1 $2
+  local dump='for m in ${(o)keymaps}; do bindkey -L -M $m; done' before key
+  t_run "expipe-zsh key off; { $dump } > b1"; t_file b1; before=$REPLY
+  for key in $'\e[15~' $'\el'; do
+    _t_drain 1; T_OUT=
+    t_ready_count; local -i n=$REPLY
+    t_type $'expipe-zsh key > out\r'
+    local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+    while t_screen; [[ $REPLY != *'Press the key'* ]]; do
+      (( EPOCHREALTIME < deadline )) || t_fail "no question for the key"
+      _t_drain 2
+    done
+    t_type $key; t_wait_ready $(( n + 1 )); c_settle
+    t_file out; [[ $REPLY == *$'\n'"EXPIPE_KEY='^["*"'"$'\n' ]] || t_fail "output: $REPLY"
+    if c_has 'omz*|p10k_full' && [[ $key == $'\el' ]]; then
+      [[ $REPLY == *'was bound to "^Q ls^J" (emacs)'* ]] || t_fail "the macro of Oh My Zsh is not named: $REPLY"
+    fi
+    t_type 'printf abc'; t_type $key; t_expect_buffer 'printf abc |> '
+    c_clear
+    t_run "expipe-zsh key off; { $dump } > b2"; t_file b2; t_eq "$REPLY" "$before" "bindings with the key off"
+  done
+}
+
 # Enter from the vi command mode, and recall there.
 _c_vicmd() {  # configuration order
   c_session $1 $2
@@ -346,7 +373,7 @@ _c_magic_space() {  # configuration order
 () {
   local c o t
   local -A tests=(
-    hooks "$C_CONFIGS $C_EXTRA" keys "$C_CONFIGS $C_EXTRA"
+    hooks "$C_CONFIGS $C_EXTRA" keys "$C_CONFIGS $C_EXTRA" choose "$C_CONFIGS $C_EXTRA"
     vicmd 'vi omz_vi vi_full omz_vi_full zvm'
     paste 'plain omz as sh omz_full p10k_full vi_full'
     paste_dynamic 'omz omz_full'

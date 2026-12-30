@@ -382,5 +382,5 @@ The second command was recalled with Up and extended. `make smoke` runs a
 longer scripted session against a temporary install; its transcript is in
 [docs/ACCEPTANCE.md](ACCEPTANCE.md#clean-session-smoke-test).
 
-No § key on your keyboard? Run `expipe-zsh key '^Xp'` (Ctrl+X, then p), or
+No § key on your keyboard? Choose a key with `expipe-zsh key`, or
 just type ` |> `. [More about keys](USAGE.md#another-key).

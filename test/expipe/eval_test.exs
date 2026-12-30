@@ -101,10 +101,10 @@ defmodule Expipe.EvalTest do
     end
   end
 
-  describe "U12 dbg()" do
+  describe "U16 dbg()" do
     import ExUnit.CaptureIO
 
-    test "U12 shows the input as `input` and no color codes without a terminal" do
+    test "U16 shows the input as `input` and no color codes without a terminal" do
       out = capture_io(fn -> assert value!("lines() |> dbg() |> length()", "a\nb\n") == 2 end)
 
       assert out =~
@@ -125,7 +125,7 @@ defmodule Expipe.EvalTest do
       assert capture_io(fn -> value!("then(fn _ -> dbg() end)", "a") end) =~ "binding()"
     end
 
-    test "U12 colors that the expression asks for stay" do
+    test "U16 colors that the expression asks for stay" do
       out = capture_io(fn -> value!("dbg(syntax_colors: [string: :red])", "a") end)
       assert out =~ ~s(\e[31m"a"\e[0m)
 

@@ -139,7 +139,7 @@ defmodule Expipe.CLITest do
   end
 
   describe "check mode" do
-    test "U10 --check exits 3 for false and nil, 0 for every other value, and prints the result" do
+    test "U14 --check exits 3 for false and nil, 0 for every other value, and prints the result" do
       for {expression, status, out} <- [
             {"then(fn _ -> false end)", 3, "false\n"},
             {"then(fn _ -> nil end)", 3, "nil\n"},
@@ -162,7 +162,7 @@ defmodule Expipe.CLITest do
       end
     end
 
-    test "U10 with --check errors keep their status, and warnings do not change it" do
+    test "U14 with --check errors keep their status, and warnings do not change it" do
       for expression <- [
             "then(fn _ -> raise \"boom\" end)",
             "nope()",
@@ -182,7 +182,7 @@ defmodule Expipe.CLITest do
                cli(["--check", "then(fn x -> false end)"], "a")
     end
 
-    test "U10 a result that cannot be written is an error, not a failed check" do
+    test "U14 a result that cannot be written is an error, not a failed check" do
       {:ok, out} = StringIO.open("")
       StringIO.close(out)
       {:ok, err} = StringIO.open("")
@@ -191,7 +191,7 @@ defmodule Expipe.CLITest do
       assert {_, "expipe: cannot write to standard output\n"} = StringIO.contents(err)
     end
 
-    test "U10 --check with other arguments" do
+    test "U14 --check with other arguments" do
       assert {2, "", "expipe: missing EXPRESSION\n" <> _} = cli(["--check"], :forbidden)
       assert {2, "", "expipe: missing EXPRESSION\n" <> _} = cli(["--check", "--"], :forbidden)
       assert {2, "", "expipe: empty EXPRESSION\n" <> _} = cli(["--check", " "], :forbidden)
@@ -208,7 +208,7 @@ defmodule Expipe.CLITest do
       refute_received :stdin_read
     end
 
-    test "U10 --help describes --check and its status" do
+    test "U14 --help describes --check and its status" do
       assert {0, out, ""} = cli(["--help"], :forbidden)
       assert out =~ ~r/^ +--check .*3.*false or nil$/m
       assert out =~ ~r/^Exit status: .*\b3\b/ms
@@ -507,7 +507,7 @@ defmodule Expipe.CLITest do
       refute err =~ "everything after"
     end
 
-    test "U11 a misspelled helper is named in one hint" do
+    test "U15 a misspelled helper is named in one hint" do
       for {expression, helper} <- [
             {"line()", "lines"},
             {"linse() |> length()", "lines"},
@@ -574,7 +574,7 @@ defmodule Expipe.CLITest do
     @ndjson_hint "the input appears to have one JSON document per line; use lines() |> Enum.map(&json/1)"
     @several_hint "the input appears to contain several JSON documents; json() decodes exactly one"
 
-    test "U09 json() names the likely cause in one hint after the error" do
+    test "U13 json() names the likely cause in one hint after the error" do
       for {input, hint} <- [
             {"", @empty_hint},
             {"\n", @blank_hint},
@@ -620,7 +620,7 @@ defmodule Expipe.CLITest do
       end
     end
 
-    test "U09 no hint where the cause is not clear" do
+    test "U13 no hint where the cause is not clear" do
       for input <- [
             "{\"a\": ",
             "{\"a\":1",
@@ -659,7 +659,7 @@ defmodule Expipe.CLITest do
     end
 
     # What was decoded is then not the input, so nothing is known about the command.
-    test "U09 no hint if something else than the input was decoded" do
+    test "U13 no hint if something else than the input was decoded" do
       for expression <- [
             "lines() |> Enum.map(&json/1)",
             "then(fn _ -> json(\"\") end)",
@@ -673,7 +673,7 @@ defmodule Expipe.CLITest do
       end
     end
 
-    test "U09 the hint needs no long look at a large input" do
+    test "U13 the hint needs no long look at a large input" do
       line = ~s({"a":"#{String.duplicate("x", 90)}"}\n)
 
       for {input, hint} <- [

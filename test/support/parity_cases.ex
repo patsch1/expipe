@@ -44,7 +44,7 @@ defmodule Expipe.ParityCases do
     {["-ä\e[31m"], ""},
     {["--one-shot"], ""},
     {["--runtime", "status"], ""},
-    # Check mode (U10)
+    # Check mode (U14)
     {["--check", "json() |> Enum.all?(&(&1 > 2))"], "[1,2,3]"},
     {["--check", "|>", "then(fn _ -> nil end)"], ""},
     {["--check", "--", "String.length()"], ""},
@@ -86,7 +86,7 @@ defmodule Expipe.ParityCases do
     {["lines() |> length(); echo done"], "a"},
     {["lines() |> length() > Notes.txt"], "a"},
     {["line()"], "a"},
-    # Hints about the input of json() (U09)
+    # Hints about the input of json() (U13)
     {["json()"], ""},
     {["json()"], " \n"},
     {["json()"], "<!DOCTYPE html>\n<html></html>\n"},

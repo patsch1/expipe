@@ -170,9 +170,9 @@ configurations, versions, results and limits are in
 
 Added 2026-12-28. U01 to U07 come from a usability review by an AI agent in the role of a
 first-time user. U08 replaces the earlier rule that § inserts the operator only directly
-after the shell command. U09 was added after 0.1.0-rc.1
-([#11](https://github.com/patsch1/expipe/issues/11)), and so was U10
-([#8](https://github.com/patsch1/expipe/issues/8)) with U11 and U12.
+after the shell command. U13 was added after 0.1.0-rc.1
+([#11](https://github.com/patsch1/expipe/issues/11)), and so was U14
+([#8](https://github.com/patsch1/expipe/issues/8)) with U15 and U16.
 
 | ID | Action | Acceptance condition |
 | --- | --- | --- |
@@ -184,10 +184,10 @@ after the shell command. U09 was added after 0.1.0-rc.1
 | U06 | `expipe-zsh key F5`, `EXPIPE_KEY=F5`, `EXPIPE_KEY=off` | Status 2 and a message with the `bindkey` notation, the previous key stays. At load time the message is printed once and no key is bound; `off` binds none without a message. Single characters, control and escape sequences and non-ASCII keys are accepted. |
 | U07 | `printf 'a b\n' \|> grep app` | The warning about the ambiguous pipe ends with a complete sentence. |
 | U08 | Press § after complete stages (`printf abc§String.trim()§String.upcase()`), also after a boundary typed by hand, with a custom key and with text to the right; in strings, charlists, sigils, comments, characters and interpolations; after an incomplete term; twice in a later stage; in a paste and after Ctrl+V | Each press after a complete term inserts one ` \|> ` without doubled spaces. Everywhere else, and in doubt, the key is literal. The CLI gets the whole chain as one argument, the producer runs once per Enter, Up shows the typed line and Enter runs it again. |
-| U09 | `json()` with empty or blank input, an HTML page, text or log lines, one JSON document per line, several documents in another arrangement; also a document that was cut off or has a mistake, and text other than the input | The same error and exit status 1 as before, then one hint for the first group and none for the second. The hint quotes nothing of the input. The same one-shot and warm. |
-| U10 | `expipe --check` with results that are `false`, `nil`, `0`, `""`, `[]`, `%{}`; with errors, warnings and an output that cannot be written; before `--`, `'\|>'`, `--help`; after `--one-shot`; with the native client, the launcher alone and a resident runtime | 3 for `false` and `nil`, 0 for every other result, which is printed as without the option. Errors keep their status and message. Calls without an expression read no input. Without the option nothing changes. |
-| U11 | Misspell a helper: `line()`, `jsn()`, `tojson()` | The same error, then one hint with the right name. No hint for other names, such as `join()`, and for another number of arguments. |
-| U12 | `String.upcase() \|> dbg()` with standard output in a pipe and in a file, one-shot and warm; `dbg/2` with options | The input is shown as `input`. No color codes, unless `syntax_colors` asks for them. Color codes that the expression writes itself stay. |
+| U13 | `json()` with empty or blank input, an HTML page, text or log lines, one JSON document per line, several documents in another arrangement; also a document that was cut off or has a mistake, and text other than the input | The same error and exit status 1 as before, then one hint for the first group and none for the second. The hint quotes nothing of the input. The same one-shot and warm. |
+| U14 | `expipe --check` with results that are `false`, `nil`, `0`, `""`, `[]`, `%{}`; with errors, warnings and an output that cannot be written; before `--`, `'\|>'`, `--help`; after `--one-shot`; with the native client, the launcher alone and a resident runtime | 3 for `false` and `nil`, 0 for every other result, which is printed as without the option. Errors keep their status and message. Calls without an expression read no input. Without the option nothing changes. |
+| U15 | Misspell a helper: `line()`, `jsn()`, `tojson()` | The same error, then one hint with the right name. No hint for other names, such as `join()`, and for another number of arguments. |
+| U16 | `String.upcase() \|> dbg()` with standard output in a pipe and in a file, one-shot and warm; `dbg/2` with options | The input is shown as `input`. No color codes, unless `syntax_colors` asks for them. Color codes that the expression writes itself stay. |
 
 ## R · Test runner
 
@@ -628,10 +628,10 @@ each of these runs.
 | U06 | editor: U06_key_name_refused, U06_invalid_expipe_key_binds_nothing, U06_expipe_key_off | pass | pass |
 | U07 | cli: U07 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
-| U09 | cli: U09 (4 tests) · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass | pass |
-| U10 | cli: U10 (5 tests) · process: U10 --check with the client, with --one-shot and with the launcher alone; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U10 a failed check keeps its status although the code directory was changed · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass | pass |
-| U11 | cli: U11 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
-| U12 | eval: U12 (2 tests) · process: U12 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
+| U13 | cli: U13 (4 tests) · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass | pass |
+| U14 | cli: U14 (5 tests) · process: U14 --check with the client, with --one-shot and with the launcher alone; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U14 a failed check keeps its status although the code directory was changed · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass | pass |
+| U15 | cli: U15 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
+| U16 | eval: U16 (2 tests) · process: U16 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 
 ### Further tests beyond the listed cases
 

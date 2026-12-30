@@ -337,7 +337,7 @@ defmodule Expipe.RuntimeToolchainTest do
     end
 
     # Status 3 is a result, not a failure that missing code could have caused.
-    test "U10 a failed check keeps its status although the code directory was changed", c do
+    test "U14 a failed check keeps its status although the code directory was changed", c do
       start_copy(c)
       seen = await_later_second(c)
       expression = ~s'then(fn _ -> {_, 0} = System.cmd("touch", [#{inspect(c.ebin)}]); false end)'

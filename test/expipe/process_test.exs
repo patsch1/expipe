@@ -437,7 +437,7 @@ defmodule Expipe.ProcessTest do
       end
     end
 
-    test "U12 dbg() writes no color codes into a pipe or a file", %{tmp_dir: d} do
+    test "U16 dbg() writes no color codes into a pipe or a file", %{tmp_dir: d} do
       expected =
         ~s([expipe:1: \(file\)]\ninput #=> "a\\n"\n|> String.upcase\(\) #=> "A\\n"\n\nA\n)
 
@@ -530,7 +530,7 @@ defmodule Expipe.ProcessTest do
       end
     end
 
-    test "U10 --check with the client, with --one-shot and with the launcher alone", %{tmp_dir: d} do
+    test "U14 --check with the client, with --one-shot and with the launcher alone", %{tmp_dir: d} do
       oneshot = Path.join(root(), "libexec/expipe-oneshot")
 
       for exe <- [launcher(), oneshot], first <- [[], ["--one-shot"]] do

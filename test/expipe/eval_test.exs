@@ -101,6 +101,39 @@ defmodule Expipe.EvalTest do
     end
   end
 
+  describe "U12 dbg()" do
+    import ExUnit.CaptureIO
+
+    test "U12 shows the input as `input` and no color codes without a terminal" do
+      out = capture_io(fn -> assert value!("lines() |> dbg() |> length()", "a\nb\n") == 2 end)
+
+      assert out =~
+               ~r/^\[expipe:1: .*\]\ninput #=> "a\\nb\\n"\n\|> lines\(\) #=> \["a", "b"\]\n\n$/
+
+      for expression <- [
+            "dbg()",
+            "dbg(limit: 5)",
+            "then(fn x -> dbg(x) end)",
+            "then(fn x -> dbg(x, width: 40) end)",
+            "then(fn x -> opts = [width: 40]; dbg(x, opts) end)"
+          ] do
+        out = capture_io(fn -> assert value!(expression, "a") == "a" end)
+        assert out =~ ~s(#=> "a"\n)
+        refute out =~ "\e"
+      end
+
+      assert capture_io(fn -> value!("then(fn _ -> dbg() end)", "a") end) =~ "binding()"
+    end
+
+    test "U12 colors that the expression asks for stay" do
+      out = capture_io(fn -> value!("dbg(syntax_colors: [string: :red])", "a") end)
+      assert out =~ ~s(\e[31m"a"\e[0m)
+
+      assert capture_io(fn -> value!("then(&IO.puts(IO.ANSI.format([:red, &1], true)))", "a") end) =~
+               "\e[31ma"
+    end
+  end
+
   describe "C02 syntax errors" do
     test "missing terminator reports a suffix-relative location" do
       assert {:error, :syntax, [diag]} = Eval.parse("Enum.map(")

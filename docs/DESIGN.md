@@ -729,6 +729,16 @@ Evaluation runs once, with `Expipe.Helpers` imported, in a monitored process,
 so exits and crashes of linked processes are reported as errors. Compiler
 diagnostics are captured with `Code.with_diagnostics/2` and returned as data.
 
+`dbg/2` prints the source of each stage. So the generated variable is renamed to `input` in
+the parsed expression, with a context of its own as in a macro: the output is readable, and
+`input` in an expression is still an undefined variable. `Macro.dbg/3` colors its heading and
+arrows unless its option `syntax_colors` is `[]`, whether or not Elixir has colors switched on.
+The setting `:dbg_callback` of Elixir therefore names a function of `Expipe.Eval` that makes
+`[]` the default while `IO.ANSI.enabled?/0` is false; a callback that somebody else has set stays.
+In the resident runtime it is always false. Colors in a warm call at a terminal would need a new
+field in the request frame that says which descriptors of the client are terminals, and so a new
+version of the protocol. That is not worth it for the colors of a debugging aid.
+
 ## Input and output
 
 `Expipe.Input` reads stdin to EOF in latin1 binary mode, which on the BEAM

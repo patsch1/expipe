@@ -17,7 +17,9 @@ defmodule Expipe.Eval do
   relative to the expression. Compiler diagnostics are captured with
   `Code.with_diagnostics/2` and returned as data instead of being printed.
 
-  The variable name is an implementation detail, not an API.
+  The variable name is an implementation detail, not an API. In the parsed form the
+  variable is called `input`, so that `dbg/2` shows that name. It has a context of
+  its own, as a variable of a macro has, so an expression cannot use it by name.
   """
 
   alias Expipe.Helpers
@@ -115,12 +117,16 @@ defmodule Expipe.Eval do
 
     case result do
       {:ok, quoted} ->
+        quoted = Macro.prewalk(quoted, &name_input/1)
         {:ok, %__MODULE__{quoted: quoted, warnings: Enum.map(diags, &from_compiler/1)}}
 
       {:error, {meta, message, token}} ->
         {:error, :syntax, [syntax_error(meta, message, token, @shift)]}
     end
   end
+
+  defp name_input({@var, meta, nil}), do: {:input, meta, __MODULE__}
+  defp name_input(node), do: node
 
   # An error of the expression is a result of eval_here/2. This is for an error
   # that cannot be described, because the code for that can no longer be loaded.
@@ -134,12 +140,14 @@ defmodule Expipe.Eval do
   end
 
   defp eval_here(quoted, input) do
+    set_dbg_callback()
     code = {:__block__, [], [quote(do: import(Helpers, warn: false)), quoted]}
+    binding = [{{:input, __MODULE__}, input}]
 
     {result, diags} =
       Code.with_diagnostics(fn ->
         try do
-          {value, _binding} = Code.eval_quoted(code, [{@var, input}], file: @file_name, line: 1)
+          {value, _binding} = Code.eval_quoted(code, binding, file: @file_name, line: 1)
           {:ok, value}
         catch
           kind, reason -> {:error, kind, reason, __STACKTRACE__}
@@ -168,6 +176,25 @@ defmodule Expipe.Eval do
            diags ++ [error(nil, unprefix(banner), nil) | hints(exception, input)]}
         end
     end
+  end
+
+  # Elixir's setting for dbg/2, unless somebody has changed it.
+  defp set_dbg_callback do
+    if Application.get_env(:elixir, :dbg_callback) == {Macro, :dbg, []},
+      do: Application.put_env(:elixir, :dbg_callback, {__MODULE__, :dbg, []})
+  end
+
+  @doc false
+  # Macro.dbg/3 prints some color codes whatever the output is, unless the option
+  # syntax_colors is []. This makes [] the default where Elixir has colors switched off.
+  @spec dbg(Macro.t(), Macro.t(), Macro.Env.t()) :: Macro.t()
+  def dbg(code, options, env),
+    do: Macro.dbg(code, quote(do: unquote(__MODULE__).dbg_options(unquote(options))), env)
+
+  @doc false
+  @spec dbg_options(keyword()) :: keyword()
+  def dbg_options(options) do
+    if IO.ANSI.enabled?(), do: options, else: Keyword.put_new(options, :syntax_colors, [])
   end
 
   # Adds what Elixir knows about the missing function: names and arities of

@@ -437,6 +437,16 @@ defmodule Expipe.ProcessTest do
       end
     end
 
+    test "U12 dbg() writes no color codes into a pipe or a file", %{tmp_dir: d} do
+      expected =
+        ~s([expipe:1: \(file\)]\ninput #=> "a\\n"\n|> String.upcase\(\) #=> "A\\n"\n\nA\n)
+
+      expression = "String.upcase() |> dbg()"
+      assert pipe(d, "a\n", [expression]) == %{status: 0, out: expected, err: ""}
+      script = ~S(echo a | "$L" "$1" >out; cat out)
+      assert sh(script, [expression], dir: d) == %{status: 0, out: expected, err: ""}
+    end
+
     test "log output and crash reports of processes the expression starts go to stderr",
          %{tmp_dir: d} do
       expr = ~S"""

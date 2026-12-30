@@ -27,6 +27,12 @@ have no dates: the date of a release is the date of its tag, listed on the
   `; COMMAND`, `> out &` and `> README.md`. It names the path of the command if `expipe` is
   not on `PATH`, and after `| COMMAND` the compiler's long explanation no longer stands in
   front of it ([details](docs/TROUBLESHOOTING.md#troubleshooting)).
+- `dbg()` shows the input as `input` instead of an internal name.
+
+### Fixed
+
+- `dbg()` no longer writes color codes into a file or a pipe
+  ([details](docs/USAGE.md#look-at-intermediate-values)).
 
 ## [0.1.0-rc.1]
 

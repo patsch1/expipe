@@ -133,20 +133,25 @@ printf 'a\nb\n' |> lines() |> dbg() |> length()
 printf 'a\nb\n' |> lines() |> IO.inspect(label: "lines") |> length()
 ```
 
-The first line prints this. `expipe_input_q7x2` is the internal name of the input:
+The first line prints this. `input` is the text that the command before the pipe printed; an
+expression cannot use that name itself:
 
 ```text
 [expipe:1: (file)]
-expipe_input_q7x2 #=> "a\nb\n"
+input #=> "a\nb\n"
 |> lines() #=> ["a", "b"]
 
 2
 ```
 
 The second one prints `lines: ["a", "b"]` and then `2`. Both write to standard output,
-together with the result, so take them out before another program reads it. The output
-of `dbg()` contains color codes, also in a file or a pipe; `dbg(syntax_colors: [])` leaves
-them out.
+together with the result, so take them out before another program reads it.
+
+`dbg()` uses colors only where Elixir has them switched on (`IO.ANSI.enabled?/0`): in a
+one-shot call whose standard output is a terminal. A file or a pipe gets none, and neither
+does a warm call, because the resident runtime does not know whether its caller has a
+terminal. `dbg(syntax_colors: IO.ANSI.syntax_colors())` asks for them in any case. Color codes
+that an expression writes itself are never removed.
 
 ### Working directory
 

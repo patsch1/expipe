@@ -13,6 +13,12 @@ have no dates: the date of a release is the date of its tag, listed on the
 - `EXPIPE_DISPLAY=command` and `expipe-zsh display command` show the generated command on the
   screen after Enter, as 0.1.0-rc.1 did. `expipe-zsh status` has a line for it.
 
+- Two widgets, `expipe-history-search-backward` and `expipe-history-search-forward`, search the
+  history for a part of the line as it was typed, such as `|> lines`. They are not bound to a
+  key; `Ctrl+R` is left alone ([how to use them](docs/USAGE.md#search-for-a-typed-line)).
+- A strategy for zsh-autosuggestions, `ZSH_AUTOSUGGEST_STRATEGY=(expipe history)`, suggests
+  ` |> ` lines as they were typed.
+
 ### Changed
 
 - After Enter the screen keeps the line as it was typed, with ` |> `, instead of showing the

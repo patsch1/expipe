@@ -73,6 +73,7 @@ typeset -g _expipe_last=                    # widget of the last key since then
 typeset -g _expipe_checked=    # line that Enter has just checked
 typeset -g _expipe_display=typed    # what stays on the screen: typed or command
 typeset -g _expipe_typed= _expipe_line=     # accepted line: as shown, as run
+typeset -g _expipe_found= _expipe_needle=   # history search: line and text
 typeset -g _expipe_held=${widgets[._expipe_finish_next]+1}    # zle-line-finish is
                                # _expipe_show for this line, or hidden in a wrapper
 typeset -g _expipe_socket=     # the session of this shell, once exported
@@ -786,6 +787,78 @@ _expipe_finish() {
   BUFFER=
 }
 
+# Find $1 in the history as the editor would show it: the nearest entry before
+# (direction -1) or after (1) entry number $3 that contains it, or begins with it if $2
+# is `prefix`. REPLY: the line as shown; _expipe_hit: its number; status 1: none. $4 is
+# the direction. A line equal to $5 and entries that match $6 are passed over.
+# Converting an entry takes a fraction of a millisecond, and a history can have
+# thousands of them. So look first whether all parts of $1 between `|>` are in it.
+_expipe_find() {
+  setopt localoptions extendedglob
+  local text=$1 any='*' e plain part
+  local -i from=$3 dir=$4 n
+  local -a nums parts=("${(@s:|>:)1}")
+  parts=("${(@)${(@)parts##[[:blank:]]#}%%[[:blank:]]#}")
+  [[ $2 != prefix ]] || any=
+  local literal="$any${(b)text}*" shape="*\| * '\|>' '*'"
+  nums=(${(k)history[(R)$literal]} ${(k)history[(R)$shape]})
+  if (( dir < 0 )); then nums=(${(nOu)nums}); else nums=(${(nu)nums}); fi
+  for n in $nums; do
+    (( (n - from) * dir > 0 )) || continue
+    e=${history[$n]}
+    [[ -z $6 || $e != ${~6} ]] || continue
+    REPLY=$e
+    if [[ $e == ${~shape} ]]; then
+      plain=${e//\'\\\'\'/\'}
+      for part in "${(@)parts}"; do
+        [[ $e == *"$part"* || $plain == *"$part"* ]] || continue 2
+      done
+      _expipe_view "$e" || REPLY=$e
+    fi
+    [[ $REPLY == ${~literal} && $REPLY != "$5" ]] || continue
+    _expipe_hit=$n
+    return 0
+  done
+  return 1
+}
+
+# Widgets for the user to bind: go to the previous or next history entry that contains
+# the text of the line, as it is shown, so a search for `|> lines()` finds one. Pressed
+# again, they go on with the same text. Zsh's own searches see the stored command only.
+_expipe_search() {
+  local -a _expipe_on=(${(k)options[(R)on]}) reply
+  local REPLY _expipe_off _expipe_msg
+  local -i _expipe_hit dir=-1
+  emulate -L zsh
+  [[ $WIDGET != *-forward ]] || dir=1
+  if [[ $CONTEXT != start ]]; then zle .beep; return 0; fi
+  if [[ ${_expipe_last:-$LASTWIDGET} != expipe-history-search-* || $BUFFER != "$_expipe_found" ]]; then
+    _expipe_needle=$BUFFER
+  fi
+  if ! _expipe_find "$_expipe_needle" any $HISTNO $dir "$BUFFER"; then
+    zle -M -- "expipe: no ${${dir:#1}:+earlier}${${dir:#-1}:+later} line contains: ${(V)_expipe_needle}"
+    _expipe_found=$BUFFER
+    return 0
+  fi
+  HISTNO=$_expipe_hit
+  # An entry that was edited before stays as it was left.
+  if [[ $BUFFER == "${history[$_expipe_hit]}" ]]; then BUFFER=$REPLY _expipe_moved=; fi
+  CURSOR=$#BUFFER
+  _expipe_found=$BUFFER
+}
+
+# A strategy for zsh-autosuggestions, used only if the user puts `expipe` into
+# ZSH_AUTOSUGGEST_STRATEGY: like its `history`, but with lines as they were typed.
+_zsh_autosuggest_strategy_expipe() {
+  local -a _expipe_on=(${(k)options[(R)on]}) reply
+  local REPLY _expipe_off _expipe_msg
+  local -i _expipe_hit
+  emulate -L zsh
+  typeset -g suggestion=
+  _expipe_find "$1" prefix $(( HISTCMD + 1 )) -1 '' "$ZSH_AUTOSUGGEST_HISTORY_IGNORE" || return 0
+  suggestion=$REPLY
+}
+
 # Widget for the key: insert ` |> ` at shell top level, or in the Elixir part
 # after a complete term, else the key itself.
 _expipe_insert() {
@@ -974,7 +1047,8 @@ _expipe_delete() {  # widget...
 
 _expipe_unload() {
   local w neutral=
-  local -a old gone=(expipe-insert-boundary ${(v)_expipe_hooks})     # widgets to delete
+  local -a old gone=(expipe-insert-boundary
+    expipe-history-search-{backward,forward} ${(v)_expipe_hooks})     # widgets to delete
   _expipe_unbind
   add-zsh-hook -d zshexit _expipe_exit
   add-zsh-hook -d precmd _expipe_hook
@@ -1008,10 +1082,16 @@ _expipe_unload() {
     [[ -z $_expipe_held ]] || _expipe_release
     unfunction _expipe_show
   fi
+  # The other plugin would report a missing strategy at every key.
+  if (( ${+functions[_zsh_autosuggest_strategy_history]} )); then
+    _zsh_autosuggest_strategy_expipe() { _zsh_autosuggest_strategy_history "$@" }
+  else
+    unfunction _zsh_autosuggest_strategy_expipe
+  fi
   unfunction expipe-zsh _expipe_insert _expipe_term _expipe_literal _expipe_bind _expipe_unbind \
     _expipe_unload _expipe_cli _expipe_which _expipe_lower \
     _expipe_mark _expipe_isearch _expipe_recall _expipe_finish \
-    _expipe_view _expipe_hold _expipe_release _expipe_swap \
+    _expipe_view _expipe_find _expipe_search _expipe_hold _expipe_release _expipe_swap \
     _expipe_status _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete 2>/dev/null
@@ -1022,7 +1102,8 @@ _expipe_unload() {
   unset _expipe_enabled _expipe_key _expipe_saved_keys _expipe_hooks \
     _expipe_moved _expipe_ins _expipe_ins_at _expipe_last _expipe_checked \
     _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting \
-    _expipe_display _expipe_typed _expipe_line _expipe_held
+    _expipe_display _expipe_typed _expipe_line _expipe_held \
+    _expipe_found _expipe_needle
   if [[ -n $neutral ]]; then
     # Another plugin wrapped our widget after us; removing it would break
     # Enter. It stays in the chain as a pure pass-through.
@@ -1083,6 +1164,8 @@ expipe-zsh() {
   local w
   autoload -Uz add-zle-hook-widget
   zle -N expipe-insert-boundary _expipe_insert
+  zle -N expipe-history-search-backward _expipe_search
+  zle -N expipe-history-search-forward _expipe_search
   for w in $_expipe_widgets; do
     # The name in versions before the hook check.
     if (( ${+widgets[_expipe_orig_$w]} )); then

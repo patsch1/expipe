@@ -219,7 +219,8 @@ printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
 ```
 
 **Up** brings back the line as you typed it. `Ctrl+R` and `history` show the rewritten form
-([more about history](docs/USAGE.md#history)).
+([more about history](docs/USAGE.md#history)); expipe has
+[a search for the typed line](docs/USAGE.md#search-for-a-typed-line).
 
 **Results.** A string is printed as text, and any other value as `inspect/2` shows it. End
 with `to_json()` or `Enum.join("\n")` when another program reads the output. To see the value

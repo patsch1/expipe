@@ -160,7 +160,7 @@ theme.
 
 | What you see | Why, and what to do |
 | --- | --- |
-| zsh-autosuggestions suggests `... \| expipe '\|>' '...'`, and nothing for a line with a typed `\|>` | Suggestions come from the history, which holds the generated command. Accepted, it runs as it is. [Details](COMPATIBILITY.md#limitations) |
+| zsh-autosuggestions suggests `... \| expipe '\|>' '...'`, and nothing for a line with a typed `\|>` | Suggestions come from the history, which holds the generated command. Accepted, it runs as it is. For suggestions as typed, set [`ZSH_AUTOSUGGEST_STRATEGY`](USAGE.md#search-for-a-typed-line). [Details](COMPATIBILITY.md#limitations) |
 | `!!` and a space inside the expression become the previous command | Oh My Zsh binds the space key to `magic-space`. The result is visible before Enter. To switch it off: `bindkey ' ' self-insert`. [Details](COMPATIBILITY.md#limitations) |
 | The colors of a recalled line do not fit until the next key | The syntax highlighter was loaded before expipe. Load it after expipe. What is entered and run is the same. [Details](COMPATIBILITY.md#limitations) |
 
@@ -313,7 +313,8 @@ its own; the others are in the lists.
 - A history event before `|>`, such as `!!`, is shown expanded first and needs a second
   Enter.
 - `fc -l`, `preexec` hooks and window titles that they set show the generated command, not
-  the typed line. History searches match the generated command.
+  the typed line. Zsh's history searches, such as `Ctrl+R`, match the generated command. For a
+  search by the typed line, [bind a widget of expipe](USAGE.md#search-for-a-typed-line).
 - Entries with a raw `|>` from other sources keep stock Zsh semantics with `r`,
   `fc` or without the plugin; see [History](USAGE.md#history).
 - In a few places § stays literal although an operator would fit, or offers one that makes

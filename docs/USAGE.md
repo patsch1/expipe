@@ -637,13 +637,40 @@ now.
   `expipe-zsh unload` replay an ordinary pipeline. They do not create or
   truncate files.
 - `fc -l`, `preexec` hooks, `Ctrl+R` while searching and prefix searches use the
-  stored command.
+  stored command. To search for the line as you typed it, see
+  [below](#search-for-a-typed-line).
 - An entry that names another program is shown and run as stored. That includes
   entries written with another CLI, for example after you changed `EXPIPE_BIN`
   or the install prefix, or by another session that shares the history file:
   they still run the CLI they name.
 - `... | expipe '|>' 'x'` typed by hand is shown as `... |> x` when recalled, if
   the plugin would write the same command; `... | expipe 'x'` is left alone.
+
+### Search for a typed line
+
+`Ctrl+R` looks at the stored command: `lines` finds an entry, `|> lines` does not. The plugin
+has two widgets that look at the line as you typed it. They are not bound to a key; put this
+after the `source` line in `~/.zshrc`, with keys of your choice:
+
+```sh
+bindkey '^Xb' expipe-history-search-backward
+bindkey '^Xf' expipe-history-search-forward
+```
+
+Type a part of the line, such as `|> lines`, and press Ctrl+X and then b. The newest line that
+contains this text appears; press it again for an older one, and Ctrl+X f to go forward. The
+widgets find ordinary commands, too. They do not search while you type, and they only find
+exactly the text you typed. Nothing runs before Enter.
+
+With **zsh-autosuggestions**, this line in `~/.zshrc` makes the suggestions show ` |> ` lines as
+you typed them, also while you type the Elixir part:
+
+```sh
+ZSH_AUTOSUGGEST_STRATEGY=(expipe history)
+```
+
+Without it the plugin suggests the stored command. Remove `expipe` from the list if you stop
+loading expipe.
 
 ### Entries with a raw `|>`
 

@@ -212,6 +212,39 @@ _c_suggest() {  # configuration order
   c_line; t_eq "$REPLY" 'printf abc' "the suggestion is not run"
 }
 
+# With the strategy of expipe: suggestions as typed, also after a typed operator.
+_c_suggest_typed() {  # configuration order
+  c_session $1 $2 -a 'ZSH_AUTOSUGGEST_STRATEGY=(expipe history)'
+  local l='printf abc |> String.upcase()'
+  t_run "$l"
+  t_type 'printf a'; c_settle; c_wait_post "${l#printf a}"
+  t_type $'\e[C'; t_expect_buffer "$l"        # accept all
+  c_settle; T_OUT=; t_run ''
+  t_spy_calls; t_eq $REPLY 2 "an accepted suggestion runs once"
+  t_spy_arg 2 2; t_eq "$REPLY" 'String.upcase()' "expression"
+  t_screen; [[ $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn"
+  t_type 'printf abc |> S'; c_settle; c_wait_post 'tring.upcase()'
+  c_clear
+  t_run 'print -r -- ordinary'
+  t_type 'print -r'; c_settle; c_wait_post ' -- ordinary'
+  c_clear
+  # Unloaded: ordinary suggestions, and no error message.
+  t_run 'expipe-zsh unload'; T_OUT=
+  t_type 'print -r'; c_settle; c_wait_post ' -- ordinary'
+  t_screen; [[ $REPLY != *'not found'* ]] || t_fail "the strategy is missing"
+}
+
+# The search widgets of expipe, bound by the user.
+_c_search() {  # configuration order
+  c_session $1 $2 -a 'for m in emacs viins; do bindkey -M $m "^Xp" expipe-history-search-backward; done'
+  t_run 'printf abc |> lines()'; t_run 'print lines'; t_run 'printf x |> lines() |> f()'; t_run 'print z'
+  t_type '|> lines'; c_settle; t_type $'\C-Xp'; c_settle; t_expect_buffer 'printf x |> lines() |> f()'
+  c_clear
+  t_type '|> lines'; c_settle; t_type $'\C-Xp'; c_settle; t_type $'\C-Xp'; c_settle
+  t_expect_buffer 'printf abc |> lines()'
+  t_run ''; t_spy_calls; t_eq $REPLY 3 "one call"
+}
+
 # --- Loading again ---
 
 _c_reload() {  # configuration order
@@ -383,6 +416,8 @@ _c_magic_space() {  # configuration order
     history "$C_CONFIGS $C_EXTRA"
     two_shells 'plain omz omz_full p10k_full'
     suggest 'as omz_full p10k_full starship_full vi_full omz_vi_full'
+    suggest_typed 'as omz_full p10k_full starship_full vi_full omz_vi_full'
+    search "$C_CONFIGS $C_EXTRA"
     reload "$C_CONFIGS"
     p10k_instant 'p10k p10k_full'
     display "$C_CONFIGS $C_EXTRA"

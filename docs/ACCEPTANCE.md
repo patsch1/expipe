@@ -134,6 +134,16 @@ test in a real terminal program.
 | D08 | The same lines with `EXPIPE_DISPLAY=typed` and `command`, and ordinary lines also without the plugin | History file, `fc -l` and executed commands are the same. For ordinary lines the terminal gets the same bytes in all three. |
 | D09 | `EXPIPE_DISPLAY`, `expipe-zsh display`, `status`, `unload` | Both values work, a wrong one is reported, nothing is left after unload. |
 
+## S · Search by the typed line
+
+Added 2026-12-30.
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| S01 | Bind the search widgets. Search for parts of typed lines with and without `\|>`, with quotes and pattern characters, forward and backward, beyond the last match, in vi mode, under unusual options, on a continuation line, and for an entry of another CLI | The nearest line that contains the text as shown appears, byte for byte. Without a match the line stays and a message says so. Nothing runs before Enter, which runs a hit once, also an edited one. |
+| S02 | Compare all key bindings with a shell without the plugin, the history list before and after a search, and press Ctrl+R; unload | No key is bound and the list is unchanged. Ctrl+R searches the stored command as before. Nothing is left after unload. |
+| S03 | Ask the strategy for zsh-autosuggestions for the start of a typed line, of an ordinary line and of none, and with an ignore pattern | The newest line that begins so, as typed, or nothing |
+
 ## N · Nested markers
 
 Added 2026-12-28, after the same review had found that Zsh could execute a `|>` inside a
@@ -182,7 +192,7 @@ configurations, versions, results and limits are in
 | ID | Exercise | Acceptance |
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
-| K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, search by the typed line, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
 
 ## U · First use
 
@@ -553,7 +563,7 @@ Test files: `ci`, `cli`, `doc_commands`, `doc_links`, `eval`, `helpers`, `input`
 `runtime_context`, `runtime_endpoint`, `runtime_parity`, `runtime_session`,
 `runtime_slow_reader`, `runtime_stop`, `runtime_toolchain`, `runtime_unload`,
 `runtime_warm_up`, `upgrade` and `version`; `editor`, `history`, `e2e`, `scan`, `runner`,
-`cookbook`, `display`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
+`cookbook`, `display`, `search`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
 (`runtime.zsh` is `test/zsh/runtime.test.zsh`, `install.zsh` is
 `test/zsh/install.test.zsh`). The compatibility suite, `test/compat/core.test.zsh`
 and `test/compat/editor.test.zsh`, is separate and run by `make test-compat`. Zsh
@@ -604,6 +614,7 @@ each of these runs.
 | H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
 | D01 to D09 | display: D01_... to D09_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | pass | – |
+| S01 to S03 | search: S01_..., S02_..., S03_suggestion_strategy | pass | – |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |

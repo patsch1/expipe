@@ -95,6 +95,8 @@ Further automated cases, in both load orders:
 | --- | --- | --- |
 | Enter and recall in vi command mode | the five vi configurations | pass |
 | Accepting a suggestion fully; accepting one word (where Ctrl+Right does that) and typing on; Enter without accepting | all with autosuggestions | pass |
+| Suggestions as typed, with `ZSH_AUTOSUGGEST_STRATEGY=(expipe history)`: accepted and run, after a typed ` \|> `, for ordinary lines, after unload | all with autosuggestions | pass |
+| `expipe-history-search-backward`, bound by the user, pressed once and twice | every configuration | pass |
 | Two shells sharing a history file (`SHARE_HISTORY`, `EXTENDED_HISTORY`) | plain, Oh My Zsh, both large combinations | pass |
 | Paste with `bracketed-paste-magic` and `url-quote-magic` | all with Oh My Zsh in the column *Paste* | pass |
 | The same with dynamic `paste-init` and `paste-finish` styles (`zstyle -e`), which `expipe-zsh unload` leaves as they were | Oh My Zsh, Oh My Zsh with both plugins | pass |
@@ -122,7 +124,12 @@ Starship: an empty configuration file.
 - **Suggestions come from history,** which holds the generated command. After
   `printf abc |> String.upcase()`, typing `printf a` suggests
   `printf abc | expipe '|>' 'String.upcase()'`. Accepted, it runs as it is, once.
-  For a line with a typed ` |> ` nothing is suggested.
+  For a line with a typed ` |> ` nothing is suggested. With
+  [`ZSH_AUTOSUGGEST_STRATEGY=(expipe history)`](USAGE.md#search-for-a-typed-line) the
+  suggestions are the lines as typed. After `expipe-zsh unload` this strategy stays as a
+  function that calls the plugin's own `history`.
+- **History search of other tools.** fzf and Atuin were not tested. expipe does not touch their
+  `Ctrl+R`; what they show is the stored command.
 - **Oh My Zsh's space key** (`magic-space`) expands history events while you type,
   also in the expression: `!!` followed by a space becomes the previous command.
   The result is visible before Enter. `!q` and `!=` stay as typed unless history has a

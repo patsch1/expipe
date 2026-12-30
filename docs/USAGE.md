@@ -511,7 +511,7 @@ Recommended: framework and prompt, then expipe, then the syntax highlighter.
 | 0 | Success |
 | 1 | Input not valid UTF-8 or not readable, compile error, runtime error, the result's `Inspect` implementation raised, stdout closed or not writable |
 | 2 | Usage error, empty expression, syntax error, more than one top-level expression |
-| 3 | Only with `--check`: the expression was evaluated, and its result is `false` or `nil` |
+| 3 | Only with `--check`: the expression was evaluated, and its result is `false` or `nil`. An expression that [ends the VM itself](#checks-in-scripts-and-ci) can give any status, also this one |
 | 69 | The resident runtime was lost after it had accepted the call; see below |
 | 127 | A launcher, `elixir` or the compiled code cannot be found; in a one-shot call also: Elixir is older than 1.18, or the compiled code is incomplete or was built for a newer Erlang/OTP |
 | 141 | The reader of stdout went away (`expipe ... \| head -c 1`); no message |
@@ -588,6 +588,9 @@ status=3
 | 0 | The result is anything but `false` and `nil`. `0`, `""`, `[]` and `%{}` count as true, as everywhere in Elixir |
 | 3 | The result is `false` or `nil` |
 | 1, 2 and others | The check itself did not work, for example because the input is not JSON; the [table above](#failure-semantics) has them |
+
+The table holds for an expression that returns a value. `System.halt/1` ends a one-shot call with
+the status it is given, 0 and 3 included, so do not use it in a check.
 
 The result is printed as usual; add `> /dev/null` if only the status matters. So a job that
 only has to stop needs no more than this, and a script can tell the two kinds of failure apart:

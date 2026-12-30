@@ -1,0 +1,93 @@
+#!/bin/sh
+# expipe runtime launcher: starts one resident BEAM for a shell session.
+#
+#   expipe-runtime start SOCKET
+#
+# POSIX sh. Launches a detached VM that listens on the Unix domain socket
+# SOCKET (an absolute path) and returns at once; the socket appears when the
+# VM is ready. Exit 0 when the VM was launched, 127 if `elixir` or the
+# compiled code cannot be found, 2 for wrong arguments. Limits are read from
+# the environment by the VM, and so is EXPIPE_SESSION_PID, the shell to watch;
+# see docs/PROTOCOL.md.
+
+set -u
+
+die() {
+  printf 'expipe-runtime: %s\n' "$1" >&2
+  exit "${2:-127}"
+}
+
+[ $# -eq 2 ] && [ "$1" = start ] || die "usage: expipe-runtime start SOCKET" 2
+socket=$2
+case $socket in
+  /*) ;;
+  *) die "SOCKET must be an absolute path" 2 ;;
+esac
+
+# Resolve this script's real directory through any chain of symlinks without
+# relying on `readlink -f`, which older macOS releases lack.
+self=$0
+while [ -h "$self" ]; do
+  link=$(readlink -- "$self") || die "cannot resolve symlink $self"
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname -- "$self")/$link ;;
+  esac
+done
+libexec=$(CDPATH='' cd -- "$(dirname -- "$self")" 2>/dev/null && pwd -P) ||
+  die "cannot locate $self"
+
+# Compiled modules: explicit override, installed layout, git checkout.
+fix="run 'make build' in the expipe checkout"
+base=${libexec%/*}
+if [ -n "${EXPIPE_EBIN:-}" ]; then
+  ebin=$EXPIPE_EBIN
+elif [ -f "$base/ebin/Elixir.Expipe.Runtime.beam" ]; then
+  ebin=$base/ebin
+elif [ -d "$base/_build" ] || [ -f "$base/mix.exs" ]; then
+  ebin=$base/_build/prod/lib/expipe/ebin
+else
+  ebin=$base/ebin
+  fix='install expipe again'
+fi
+if [ ! -f "$ebin/Elixir.Expipe.Runtime.beam" ]; then
+  die "compiled code not found in $ebin; $fix"
+fi
+ebin=$(CDPATH='' cd -- "$ebin" 2>/dev/null && pwd -P) || die "cannot access $ebin"
+
+# Directories of the `elixir` and `erl` to use, for example those that a package
+# depends on; they go in front of PATH. `make install ELIXIR_PATH=DIR:DIR` fills
+# this in. Empty: PATH decides. An expression sees the PATH of its own request.
+elixir_path=''
+[ -z "$elixir_path" ] || PATH=$elixir_path:${PATH-}
+command -v elixir >/dev/null 2>&1 ||
+  die "elixir not found on PATH; install Elixir 1.18 or newer and make sure 'elixir' is on PATH"
+
+uid=$(id -u) || die "cannot determine the user id"
+
+# As in the one-shot launcher: "." is in Erlang's code path, so the VM boots
+# in the trusted ebin directory. Expipe.Runtime.main/1 removes "." and then
+# changes to /.
+cd -- "$ebin" 2>/dev/null || die "cannot enter $ebin"
+
+# A crash dump could contain input. The VM reads these variables when it
+# crashes, so Expipe.Runtime.Context also keeps ERL_CRASH_DUMP_BYTES in place
+# while a request's environment is applied.
+ERL_CRASH_DUMP_BYTES=0
+ERL_CRASH_DUMP_SECONDS=0
+export ERL_CRASH_DUMP_BYTES ERL_CRASH_DUMP_SECONDS
+
+# Emulator flags from the environment could turn on distribution (-sname),
+# and with it epmd and a TCP listener. The resident VM never has either.
+unset ERL_AFLAGS ERL_FLAGS ERL_ZFLAGS ELIXIR_ERL_OPTIONS
+
+# erl -detached reopens descriptors 0 to 2 on /dev/null; close the other
+# single-digit ones, which the caller may have opened for its own use.
+exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
+
+# +fnu: file names and the environment are UTF-8 in any locale.
+# +u: with an exported SHELLOPTS the script `elixir` would inherit nounset, and it
+# reads variables that are not set.
+set +u
+exec elixir --erl "-detached +Bd +fnu" \
+  -pa "$ebin" -e 'Expipe.Runtime.main(System.argv())' -- "$socket" "$uid"

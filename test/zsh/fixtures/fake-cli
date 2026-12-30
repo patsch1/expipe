@@ -1,0 +1,18 @@
+#!/bin/sh
+# Stand-in for the real CLI in the runner tests. $FAKE_CLI picks a behavior.
+case ${FAKE_CLI:-} in
+  ok)
+    [ "$#" = 2 ] && [ "$1" = -- ] && [ "$2" = 'String.upcase()' ] || exit 2
+    tr a-z A-Z; echo ;;
+  wrong)  echo WRONG ;;
+  flood)  yes FLOOD ;;
+  status) echo ABC; exit 3 ;;
+  hang)
+    # Like the launcher and its VM: a child that outlives a plain kill of
+    # the parent. Both ignore the polite signals.
+    trap '' HUP INT TERM
+    sleep 300 &
+    echo "$$ $!" > "$FAKE_PIDS"
+    wait ;;
+  *) echo "fake-cli: FAKE_CLI not set" >&2; exit 99 ;;
+esac

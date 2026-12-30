@@ -1,0 +1,12 @@
+=== RUN   TestAddItem
+--- PASS: TestAddItem (0.02s)
+=== RUN   TestCheckout
+    checkout_test.go:41: total is 1200, want 1250
+--- FAIL: TestCheckout (0.31s)
+=== RUN   TestImport
+--- PASS: TestImport (2.40s)
+=== RUN   TestRefund
+--- PASS: TestRefund (0.75s)
+FAIL
+FAIL	example.com/shop	3.512s
+FAIL

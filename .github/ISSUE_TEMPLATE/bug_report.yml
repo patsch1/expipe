@@ -1,0 +1,62 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Remove secrets and real data first.** What you pipe into expipe is your data, and this issue is public. Use a made-up input that shows the same problem, and check the messages, host names and paths you paste.
+
+        Report a security vulnerability [privately](https://github.com/patsch1/expipe/security), not here. If an AI tool helped you with this report, check first that expipe really behaves as described.
+  - type: textarea
+    id: line
+    attributes:
+      label: The line you typed
+      description: The whole line, with a small made-up input if the input matters. Say so if you ran the CLI in a script.
+      render: text
+      placeholder: printf 'web\ndb\nweb\n' |> lines() |> Enum.frequencies()
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The output, the message or the exit status.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `expipe-zsh status` and `expipe --version`
+      description: Run both in the shell that shows the problem. If the command `expipe` is not found, use the path after `cli:` in the status. If you use only the CLI, without the Zsh plugin, `expipe --version` is enough.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Zsh, Elixir and Erlang/OTP versions
+      description: Output of `zsh --version` and `elixir --version`, which also names the Erlang/OTP release.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system, processor, and how you installed expipe
+      placeholder: Debian 13, arm64, from source with make install
+    validations:
+      required: true
+  - type: input
+    id: framework
+    attributes:
+      label: Zsh framework, plugin manager, prompt or plugins
+      description: For example Oh My Zsh or Powerlevel10k. "None" if the problem also shows in `zsh -f` with only expipe loaded.
+    validations:
+      required: true

@@ -1,0 +1,7 @@
+[
+  {"name": "web",    "status": "up",   "latency_ms": 35},
+  {"name": "db",     "status": "down", "latency_ms": null},
+  {"name": "cache",  "status": "up",   "latency_ms": 3},
+  {"name": "search", "status": "down", "latency_ms": null},
+  {"name": "auth",   "status": "up",   "latency_ms": 12}
+]

@@ -1,0 +1,8 @@
+USER       PID    RSS COMMAND
+root         1  11840 init
+www        812  48200 nginx
+www        813  51720 nginx
+postgres   901 183040 postgres
+postgres   915  22016 postgres
+app       1204 301568 node server
+app       1207  95232 worker

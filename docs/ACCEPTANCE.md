@@ -1,0 +1,1211 @@
+# Acceptance cases
+
+These cases cover the first implementation of 2026-12-27, called v0.1 here, and the resident
+runtime that was added to it on 2026-12-28. The first implementation was never published; the
+first published version, 0.1.0-rc.1, contains both. Each case is covered by automated tests; the
+[coverage matrix](#coverage-matrix) maps IDs to tests and records the results
+per platform. Only results that were actually run are marked as passing.
+
+Conditions marked **revised 2026-12-28** were changed after an AI review of the
+first implementation: history stores the command that ran, and the typed line is shown again on
+recall. The [H and N cases](#h--history-contract) were added at the same time. See [SPEC
+section 5](SPEC.md#5-editor-quality). The [W cases](#w--resident-runtime), also of
+2026-12-28, cover the resident runtime, specified in [SPEC section
+6](SPEC.md#6-resident-runtime).
+
+## Test setup
+
+Use disposable directories and synthetic fixtures. For editor cases launch a real interactive `zsh -f` in a pseudo-terminal with a temporary HOME, ZDOTDIR and history. Source the plugin only in that session. Never replay unguarded mixed syntax in an ordinary shell. Disable network access in the tests or use local fixtures. Use a spy CLI to capture argv, stdin and invocation count, then rerun the core flows with real Elixir. A spy alone cannot verify evaluation.
+
+How the suites implement this: the Zsh suite (`test/zsh/`) runs `zsh -d -i` in `zsh/zpty` with a temporary HOME, ZDOTDIR, HISTFILE and working directory per test; editor tests use a spy CLI and a stub `elixir`, and the `*_real_*` tests repeat the core flows with the real CLI behind a recording wrapper. That wrapper is a script, so these tests run one-shot. The W tests in `runtime.test.zsh` use the native client and a real resident runtime, in a runtime directory of their own; the runner prints which tests run that way and fails a test that leaves a VM behind. The ExUnit suite (`test/expipe/`) tests the modules directly, runs `bin/expipe` in OS pipelines with a temporary HOME, tests the runtime as a real daemon, and tests the native client against a scripted fake runtime. See [CONTRIBUTING.md](../CONTRIBUTING.md#test-rules).
+
+## A · Value transformations
+
+The notation below shows literal interactive input. Also run the same suffix through the explicit CLI. Every successful case expects exit 0, no diagnostic and a final newline.
+
+| ID | Input | Expected result |
+| --- | --- | --- |
+| A01 | `printf '  ab  ' \|> String.trim() \|> String.upcase()` | Plain `AB` |
+| A02 | `printf 'a\r\n\r\nb\n' \|> lines()` | Three strings, `"a"`, `""`, `"b"` |
+| A03 | `printf '' \|> lines()` | `[]` |
+| A04 | `printf '1\n2\n' \|> lines() \|> Enum.map(&String.to_integer/1) \|> Enum.sum()` | `3` |
+| A05 | `printf '[65,66]' \|> json()` | `[65, 66]`, displayed as integers |
+| A06 | `printf 'a\nb\na\n' \| sort \|> lines() \|> Enum.uniq() \|> Enum.join(",")` | `a,b` |
+| A07 | `printf 'äöü\n' \|> String.upcase()` | `ÄÖÜ` and exactly one LF |
+| A08 | `printf 'x' \|> String.replace("x", "a \|> b")` | Literal `a \|> b` |
+| A09 | `printf 'a1b2' \|> String.replace(~r/[0-9]/, "")` | `ab` |
+| A10 | `printf '42' \|> String.to_integer() \|> then(fn x -> x + 1 end)` | `43` |
+
+### A11 · API response without credentials
+
+Save the following as `pods.json` in the test directory.
+
+```json
+{"items":[{"status":{"phase":"Running"}},{"status":{"phase":"Failed"}},{"status":{"phase":"Running"}}]}
+```
+
+```text
+cat pods.json |> json() |> get_in(["items"]) |> Enum.frequencies_by(& &1["status"]["phase"]) |> to_json()
+```
+
+Parse stdout as JSON and assert the object equals `{"Running":2,"Failed":1}` regardless of key order.
+
+### A12 · Bounded input beyond argv size
+
+Pipe 4 MiB of ASCII data to `byte_size()`. Expect `4194304`. Check that the input never appears in argv or history. Include one fixture with a trailing LF and one without.
+
+## B · Zsh editor and isolation
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| B01 | Type `printf abc`, press §, then type `String.upcase()` | Visible buffer reads `printf abc \|> String.upcase()`. Enter prints `ABC`. Up recalls that exact buffer once. Edit and run again. **Revised 2026-12-28:** native history holds one entry per submission, the command that ran (`printf abc \| expipe '\|>' 'String.upcase()'`); recall shows it as typed. |
+| B02 | Type and paste the complete line from B01 separately | Both work. Pasting uses normal bracketed paste semantics and never auto-executes. |
+| B03 | Run `printf '%s' 'left \|> right' \|> String.upcase()` | Output is `LEFT \|> RIGHT`. The first apparent marker belongs to a string. |
+| B04 | Run ordinary `echo 'x § y'`, `echo "x \|> y"`, escaped markers and a plain Unix pipe | Results match an unmodified interactive shell. No runner invocation. |
+| B05 | Test `printf '%s' "$(printf 'x \|> y')" \|> String.length()` | Result is `6`. A marker nested inside a substitution cannot steal the boundary. **Revised 2026-12-28:** this holds for a marker that is data, as here. An executable nested marker is refused (N01). |
+| B06 | Enable interactive comments and enter `echo ok # \|> ignored` | Only `ok` is printed. No runner invocation. Repeat with comments disabled and verify shell option handling. |
+| B07 | Press § inside quotes, inside the suffix and with the cursor in the middle of a line | Literal text survives in strings and the suffix. Insertion at a boundary preserves text to the right. **Revised 2026-12-28:** in the suffix, § after a complete term inserts the next ` \|> ` (U08). |
+| B08 | Load plugin twice, change shortcut, disable it and unload | Exactly one active integration. No duplicate spaces or calls. Previous bindings and accept widget restored. |
+| B09 | Enable leading-space history exclusion. Run an excluded line, then a normal line | The excluded line is not in persisted history in any form. Normal line is recallable. **Revised 2026-12-28:** a line that is not excluded is persisted as the generated command (was: never the generated command). |
+| B10 | Define a shell alias as producer and use a side-effect counter in a fixture producer | Alias still expands. Counter increments once per submission. |
+
+### B11 · Quoting regression
+
+With history expansion enabled, enter this line in the isolated plugin session.
+
+```text
+printf '{}' |> JSON.decode!() |> then(fn _ -> "$USER $(touch SHOULD_NOT_EXIST) 'quoted' ! &1" end)
+```
+
+The CLI spy must see exactly one suffix argument preserving every character. The real output must be the literal contents of the Elixir string. No file named `SHOULD_NOT_EXIST` may appear. This case checks the shell boundary. Elixir interpolation inside trusted source still follows Elixir rules.
+
+**Revised 2026-12-28:** Up shows this line byte for byte. The history file holds the generated command with the suffix as one single-quoted word (`'` written as `'\''`), so no `!`, `$` or `$(...)` in it is expanded when the entry is replayed.
+
+### B12 · Data stays data
+
+Feed literal text `raise("unexpected")`, `$(touch SHOULD_NOT_EXIST)` and `#{1+1}` as three lines through stdin. Use `lines() |> Enum.join(",")`. Expect the literal texts joined by commas, without evaluation or file creation.
+
+## C · Failure cases
+
+- **C01** · A missing producer or suffix in the editor preserves editable input. No command starts. A missing, extra or empty CLI argument exits 2.
+- **C02** · Malformed Elixir such as `Enum.map(` returns 2 from the CLI with a useful location on stderr. A second top-level expression is rejected before evaluation.
+- **C03** · Invalid JSON, invalid UTF-8 bytes and `raise/1` inside a stage return 1, with no synthetic output or input dump. Include an unknown function case.
+- **C04** · In a temporary directory, pre-create a sentinel named `victim`. Enter an unsupported top-level list such as `printf x && printf y |> victim`. No producer runs. The sentinel remains byte-identical. Repeat with missing CLI and missing Elixir.
+- **C05** · A producer fixture writes `abc` to stdout, a notice to stderr and exits 7. Pipe into `String.upcase()`. Expect `ABC`, separate notice, pipeline statuses 7 and 0, final status 0 by default or 7 with PIPE_FAIL enabled.
+- **C06** · Interrupt a slow foreground pipeline. The next prompt works, its history still behaves normally and no runner remains.
+- **C07** · In noninteractive Zsh, sourcing the plugin makes no changes. The explicit CLI still accepts a quoted suffix in a standard Unix pipeline.
+
+## H · History contract
+
+Added 2026-12-28, after a review of the first implementation had found three defects: a
+history event on a continuation line could make Zsh overwrite a file, a line that the user's
+history filter had rejected was stored anyway, and a replay with `r` or `fc` could create or
+overwrite a file. Use a file named after the first Elixir word (`String.upcase`) with known
+content as a sentinel; it must stay byte-identical.
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| H2 | On a continuation line (`true &&`), enter a history event that expands to an entry with a raw `\|>` | Refused, the line stays, nothing runs, Ctrl+C returns a prompt. An event that expands to an entry written by the plugin runs it. Other events behave as in a stock shell. |
+| H4 | Run expipe lines under each history option and with a `zshaddhistory` hook that returns 1 or 2, registered before or after the plugin | In-memory list, history file and hook calls equal those of a stock shell in which the generated command is typed. A vetoed line is not persisted and no copy is kept. |
+| H6 | Replay an expipe entry with `r`, `fc -s`, `fc -e -`, `fc` with an editor and `!!`, after unload, and in a shell without the plugin | The CLI gets the same expression and input again. No file is created or changed. Recall in the plugin's shell shows every line byte for byte and runs nothing. |
+
+H6, recall of other commands: enter `printf abc | 'printf' '|>' 'String.upcase()'`,
+other programs called with the same arguments, and expipe entries written with
+another CLI (other `EXPIPE_BIN`, prefix or session, shared history). Up shows
+each one byte for byte as stored, and Enter runs the program it names with the
+same arguments. An entry with the CLI that this shell would write now is shown as
+the typed line.
+
+## N · Nested markers
+
+Added 2026-12-28, after the same review had found that Zsh could execute a `|>` inside a
+command substitution as a redirection.
+
+- **N01** · Enter lines whose `|>` Zsh would execute inside `$(...)`, backticks, `<(...)`, `>(...)`, `=(...)`, nested, in double quotes, in `${...}`, or to the left of a real boundary. Each is refused with the line intact; no producer runs and the sentinel stays byte-identical.
+- **N02** · Enter lines whose nested `|>` is data. Files, executed commands, statuses and history equal those of a shell without the plugin.
+
+## W · Resident runtime
+
+Added 2026-12-28. Use the native client, a real VM and a temporary runtime directory. "Warm"
+and "one-shot" are defined in [SPEC section 6](SPEC.md#6-resident-runtime).
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| W01 | Run the value, boundary and failure cases at the prompt with a runtime. Run a list of CLI calls with `--one-shot` and warm | Same results as in sections A to C; every call is counted by the VM. stdout, stderr and exit status are byte-identical in both modes (process identifiers aside). |
+| W02 | Make 22 calls. After the first, put traps for `elixir`, `erl`, `beam.smp`, `mix`, `sh` and both launchers in front of `PATH` | One VM serves all calls. No trap is started. During a warm call the shell has one child, the client, and the client has none. |
+| W03 | Type a line with § and one with a typed ` \|> ` | § starts the runtime, prints nothing and leaves `$?`, `$pipestatus`, `$!` and the jobs unchanged; Enter uses that VM. No second start within 10 seconds. Typing the operator starts nothing. |
+| W04 | First call without §; one-shot calls; first calls at the same time | The first call starts the VM and is served by it. One-shot calls start none and write no file. Simultaneous first calls start one VM. |
+| W05 | Use two shells with different directories, variables and state, also at the same moment; change them; leave one shell | Each expression sees only its own shell. The VMs differ, and each stays the same until its shell ends. |
+| W06 | Press Ctrl+C while the expression runs and while the producer runs | Prompt within 1.5 seconds, status 130, the interrupted expression does not go on, the next call and the recall work, another shell's VM is untouched. |
+| W07 | Pipe a large result into `head -n 1`, without and with `pipefail` | Statuses as with a stock filter that gets SIGPIPE (141). The next call works. |
+| W08 | Kill the VM between two calls; kill it while it evaluates; lose it after it accepted, before and after input was read | The next call is served by a new VM. The call that was running exits 69 with the message of SPEC section 6 for its state; its side effect happened once. Input that the message calls not consumed is still there. |
+| W09 | Make a call while another one runs in the background of the same shell | The second call runs one-shot and is correct. The VM serves the first and later calls. |
+| W10 | Runtime directory open to others; a launcher that fails | The line gives the right result one-shot. After the failure no second attempt for 60 seconds; `expipe-zsh status` says so. `expipe --runtime start` after the repair makes calls warm again. |
+| W11 | `bin/expipe` is the one-shot launcher | Same results, no exported session, no VM, no runtime directory. A native client installed later is used from the next ` \|> ` line on. |
+| W12 | End the shell with `exit`, `expipe-zsh unload`, a hangup, several hangup signals, and while the VM boots. Kill it with SIGKILL, also while an expression runs. Stop it; put it into the background; kill one of two shells | VM, socket and lock file are gone; after `exit`, unload and hangups through the exit hook, after SIGKILL within the check interval (`EXPIPE_SESSION_CHECK`) and a small margin. `exit` does not wait. Unload leaves no function, parameter, widget or exported variable of expipe, except the function `_expipe_paste` if `bracketed-paste-magic` is defined; the hook dispatcher of Zsh stays, without a hook of expipe. A running expression is cancelled and not repeated. A stopped or background shell and the other shell keep their VM. |
+| W19 | Read a FIFO that nobody writes to, so that Erlang's file server is blocked; then press Ctrl+C, end the client, send SIGTERM and SIGHUP, end the shell, run `expipe --runtime stop`. Let the expression give up and leave the file server blocked. Block every thread for file access. Read a FIFO whose writer comes after 5 seconds. Ask for the status of a runtime that does not answer | The VM ends at once, after `stop` with the client still there within about 4 seconds; socket and lock file are gone; the expression ran once and its call exits 130 or 69; once the old VM has left its socket, the next call has a new one. With every thread blocked the VM ends after 3 seconds and the next start replaces its socket. The late data arrives and the VM stays. The status is not "not running". |
+| W20 | With a runtime started from a copy of Elixir, Erlang and expipe, remove the copy, only its Elixir or only its Erlang, replace it by another version under the same path, move it away, or install expipe again; do so between two calls and while a call waits for its input. Put another version first on `PATH` and leave the old files | Between two calls: the next call gives the right result without a message and evaluates once, the one after is served by a new VM. During a call: it succeeds if it needs only loaded code; otherwise it exits 69 after bounded messages without input, stack frames or arguments, was evaluated once, and the next call works. With the old files in place the VM stays. |
+| W21 | Hold the boot of the runtime; meanwhile press the key and unload, interrupt the first call with Ctrl+C and unload, unload after the start timeout, unload before the client of the key has taken the lock, load and unload three times, end the shell with end of input and with a hangup, run `expipe --runtime stop`. Unload, load again and call at once | Unload does not wait. Lock file and marker are gone before the boot goes on; the VM then ends without having served, and no VM and no file is left. A call that waited for that start runs one-shot. The new session is served by its own VM, which stays, whichever of the two boots first. Without a stop, the VM of an interrupted or slow start serves the next call. |
+| W22 | Pause the reader of a call until the call is over and the last of its output waits in the VM. Then let the VM end: the call left a process behind or the file server blocked, was the last one allowed, the idle timeout passes, the shell is killed, `expipe --runtime stop` runs. Wait 9 seconds and go on reading. Also end the client instead, send SIGTERM, keep a silent connection open | All output arrives, with status 0. `stop` returns at once, and the next call meanwhile has its own VM, whose files stay. The old VM ends as soon as the client has everything or is gone, and at once on SIGTERM. A silent connection does not keep it for longer than before |
+| W23 | Let an expression finish and leave an output device suspended, replaced or in a request that does not end; let it kill its own evaluation as well. Keep the client, end it, run `expipe --runtime stop`, end the shell. Also let the cleanup wait for a reader that pauses for 6.5 seconds, a stopped client, output that comes now and then, a silent log and a VM that was stopped for 4 seconds. Block an output device, the process that keeps the arguments, the code server or the file server between two calls and make the second | Stuck: the VM ends about 3 seconds later, the call has its output and exits 69, no file stays, and the next call has a new VM. The second call does not run its expression and exits 69 without reading its input; with the file server blocked it runs one-shot. Waiting: all output arrives with status 0, and the VM stays unless it was told to end or a process was left behind. When the client leaves, the slot is free at once |
+| W18 | With a warm runtime, call `exit` in a subshell, a command or process substitution, a function's subshell, a background job, a coprocess, a forked part of a pipeline and a child `zsh`. Then end the shell itself: `exit` in a function, a trap or the last part of a pipeline, end of input, `logout` after `exec zsh` | After each subshell the same VM serves the next call. Each real exit stops the VM through the exit hook; VM, socket and lock file are gone. `exec zsh` keeps the VM. |
+| W13 | Repeat the history, recall, replay, refusal and quoting cases with a live VM | As in sections B, H and N. |
+| W14 | Load the plugin with an inherited session, without a usable session, with unusual base directories, and after `exec zsh` | The export rules and the off reasons of SPEC section 6. Loading writes no file. |
+| W15 | Load, call and exit under unusual shell options, with another `zshexit` hook | The call is warm, nothing of the plugin is printed, the other hook runs, the VM ends. A user's `ERR` trap runs only for the user's own commands. |
+| W16 | Use a client whose protocol version the runtime does not support, in both directions | The call runs one-shot with its input untouched and evaluates once, the outdated runtime ends, the next call starts a new one. |
+| W17 | Call `--help`, `--version`, wrong arguments and a syntax error with a file, a pipe and a silent producer on stdin; let a terminal response arrive with or before the input; evaluate a complete input | Without a request of the runtime, no byte of stdin is consumed: the next program on the descriptor gets all of it, and a silent producer is not waited for. A waiting terminal response is handled before the next read, and nothing is read after it. An evaluation reads its input once, to the end. One-shot `--help`, `--version` and wrong arguments do not give stdin to the VM, and they work with a directory on stdin; every call with an expression gets its input. |
+
+## K · Real frameworks, prompts and plugins
+
+Pinned upstream code, run by `make test-compat` after `make fetch-compat`. The
+configurations, versions, results and limits are in
+[COMPATIBILITY.md](COMPATIBILITY.md).
+
+| ID | Exercise | Acceptance |
+| --- | --- | --- |
+| K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
+| K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, two shells, suggestions, reading the startup file again, instant and transient prompt, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+
+## U · First use
+
+Added 2026-12-28. U01 to U07 come from a usability review by an AI agent in the role of a
+first-time user. U08 replaces the earlier rule that § inserts the operator only directly
+after the shell command.
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| U01 | Paste a `\|>` line that ends with one or more newlines (bracketed paste) and press Enter | Nothing runs before Enter. The line runs once; history and recall are those of the typed line. A newline anywhere else is refused as before. Ordinary lines behave as in a stock shell. |
+| U02 | Call a misspelled function of an existing module, one-shot and warm | The error names similar functions with their arity. No argument and no stack trace. A behaviour whose code raises does not replace the error. A missing module and other exceptions are reported as before. |
+| U03 | Put `> out.txt`, `> out`, `>> out`, `2>/dev/null`, `< in.txt`, `\| grep x` or `&` after the expression | The same error and exit status as before, then one hint. No hint for ordinary Elixir errors, runtime errors and valid expressions with `>` or `\|`. A failing expression of tens of kilobytes is reported without delay. |
+| U04 | `printf 1 \|> Enum.count()` | The same error, then one hint to divide the input. No hint for other values or protocols. |
+| U05 | Paste several lines whose continuation lines start with `\|>`, indented or not, or whose lines end with `\|>` | Refused with the single-line message. |
+| U06 | `expipe-zsh key F5`, `EXPIPE_KEY=F5`, `EXPIPE_KEY=off` | Status 2 and a message with the `bindkey` notation, the previous key stays. At load time the message is printed once and no key is bound; `off` binds none without a message. Single characters, control and escape sequences and non-ASCII keys are accepted. |
+| U07 | `printf 'a b\n' \|> grep app` | The warning about the ambiguous pipe ends with a complete sentence. |
+| U08 | Press § after complete stages (`printf abc§String.trim()§String.upcase()`), also after a boundary typed by hand, with a custom key and with text to the right; in strings, charlists, sigils, comments, characters and interpolations; after an incomplete term; twice in a later stage; in a paste and after Ctrl+V | Each press after a complete term inserts one ` \|> ` without doubled spaces. Everywhere else, and in doubt, the key is literal. The CLI gets the whole chain as one argument, the producer runs once per Enter, Up shows the typed line and Enter runs it again. |
+
+## R · Test runner
+
+- **R01** · Added 2026-12-28, because a run without a single end-to-end test had passed although its CLI was broken. A missing prerequisite (no `elixir`, no build) skips the end-to-end tests with a reason. A CLI that is present but fails, hangs or prints a wrong result, or a configured CLI that does not exist, fails the run. `EXPIPE_TEST_REQUIRE_REAL=1` turns every skip into a failure.
+- **R02** · Added 2026-12-28, because a shell that did not end in time had been ignored without a message. A Zsh test fails if its shell does not end within the deadline, if its shell crashes or is killed and the test has not said so with `t_dies`, if it closes the terminal of a shell without a look at how that shell ended, if it made no assertion, if an assertion failed in a subshell (also when the test then skips itself), if it calls an unknown command, or if it left before its end. A skip counts only with `t_skip`. Every pattern given to the runner must select a test. An interrupted run ends its shells, removes its directories and has a non-zero status. The message for a shell that does not end shows the editor buffer, the processes and the transcript. No shell and no child process of a failed test stays. Tests, part of `make test` on every platform: runner: runner_shell_that_does_not_exit_fails, runner_session_left_open_must_be_able_to_end, runner_accidental_success_fails, runner_failed_test_leaves_no_process, runner_passes_tests_whose_shells_end, runner_foreground_program_left_running_fails, runner_interrupt_that_zsh_has_not_noticed, runner_shell_that_crashes_fails, runner_shell_that_crashes_before_c_exit_fails, runner_closed_terminal_hides_no_crash, runner_shell_that_is_killed_on_purpose_passes, runner_failure_is_no_skip, runner_unknown_command_fails, runner_every_pattern_must_select, runner_interrupted_run_leaves_nothing.
+
+## Platform runs
+
+**About these records.** The runs in this section, and the checks and measurements under
+[Release evidence](#release-evidence), were made during the private development of expipe,
+on the states of the tree at the dates given. The commits and CI runs behind them are not
+public, so readers cannot inspect them; a state is identified by its date and by what it
+contained. The results of the public repository's own CI are on its
+[Actions page](https://github.com/patsch1/expipe/actions).
+
+### Release preparation (2026-12-30)
+
+The preparation of the release changed documents, tests, packaging files, and in the
+`Makefile` the installation of the license and the font of the demo recording. The CLI, the
+plugin, the resident runtime and the client are those of the complete CI run of 2026-12-29,
+recorded below in this section. Complete local runs on the prepared tree, with the method of
+the [runs of the day before](#release-candidate-tree-2026-12-29):
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite | Compatibility suite | Smoke | Client under ASan and UBSan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Homebrew Zsh | 5.9.3 | 1.20.5 / 29 | 542 passed | 263 passed, 0 failed, 0 skipped | 220 passed, 0 failed, 0 skipped | passed | 48 passed |
+| the same, system Zsh (`/bin/zsh`) | 5.9 | 1.20.5 / 29 | – | 263 passed, 0 failed, 0 skipped | 220 passed, 0 failed, 0 skipped | – | – |
+| Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 541 passed, 1 skipped | 263 passed, 0 failed, 0 skipped | – | passed | 48 passed |
+| Linux, Debian 13 aarch64, container, OTP 28 | 5.9 | 1.19.5 / 28.5.0.5 | 541 passed, 1 skipped | 263 passed, 0 failed, 0 skipped | – | passed | 48 passed |
+| Linux, Debian 13 aarch64, container, OTP 27 | 5.9 | 1.18.4 / 27.3.4.16 | 541 passed, 1 skipped | 263 passed, 0 failed, 0 skipped | – | passed | 48 passed |
+| Linux, Debian 13 aarch64, container, OTP 26 | 5.9 | 1.18.4 / 26.2.5.21 | 541 passed, 1 skipped | 263 passed, 0 failed, 0 skipped | – | passed | 48 passed |
+
+"–" means not run. Every run passed at the first attempt. On macOS the first row is
+`make ci`, the target of the CI job, followed by `make test-client-sanitize`; the second row is
+`make test-zsh` and `make test-compat` with `EXPIPE_ZSH=/bin/zsh`. Each container ran
+`make check && make test && make test-client-sanitize && zsh scripts/smoke.zsh` without
+network. The test that the containers skip needs a git checkout, and the compatibility suite
+needs its downloaded archives; the containers have neither. Other work was going on on the
+machine during these runs.
+
+Then documents and the tests that read documents were corrected, and the public repository
+was prepared: more changes of documents, stricter checks in the script that makes the Homebrew
+tap, and tests for them. The complete local runs were repeated on the tree after these
+changes, on the same day and with the same commands, in a clone of a repository with a single
+commit, as the public repository has:
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite | Compatibility suite | Smoke | Client under ASan and UBSan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Homebrew Zsh | 5.9.3 | 1.20.5 / 29 | 589 passed | 263 passed, 0 failed, 0 skipped | 220 passed, 0 failed, 0 skipped | passed | 48 passed |
+| the same, system Zsh (`/bin/zsh`) | 5.9 | 1.20.5 / 29 | – | 263 passed, 0 failed, 0 skipped | 220 passed, 0 failed, 0 skipped | – | – |
+| Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 588 passed, 1 skipped | 263 passed, 0 failed, 0 skipped | – | passed | 48 passed |
+| Linux, Debian 13 aarch64, container, OTP 28 | 5.9 | 1.19.5 / 28.5.0.5 | 588 passed, 1 skipped | 263 passed, 0 failed, 0 skipped | – | passed | 48 passed |
+| Linux, Debian 13 aarch64, container, OTP 27 | 5.9 | 1.18.4 / 27.3.4.16 | 588 passed, 1 skipped | 263 passed, 0 failed, 0 skipped | – | passed | 48 passed |
+| Linux, Debian 13 aarch64, container, OTP 26 | 5.9 | 1.18.4 / 26.2.5.21 | 588 passed, 1 skipped | 263 passed, 0 failed, 0 skipped | – | passed | 48 passed |
+
+Again every run passed at the first attempt, the working tree was unchanged after the runs,
+and no runtime was left. The only changes after these runs are this record of them and the
+wording of the statements about AI-assisted development, both in documents.
+
+**GitHub Actions, before the preparation.** The [complete
+matrix](../CONTRIBUTING.md#what-ci-runs) was started by hand on 2026-12-29, on the tree with
+all changes of the program and the last corrections of timing-dependent tests. Two complete
+runs earlier that day, after the one on the
+[release candidate tree](#release-candidate-tree-2026-12-29), had failed, only in macOS jobs:
+the first in two attempts, each at a different test (W23, W16), the second at K01 in the
+compatibility suite. The likely cause in each case is a test that depended on the speed of the
+machine. It was reproduced locally, under load or with a delay added on purpose, but not proven
+for the runner. The tests were corrected, and then all seven jobs passed at the first attempt:
+
+| Job | Elixir / OTP | Zsh | ExUnit | Zsh suite | Smoke | Client under ASan and UBSan |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ubuntu 24.04 x86_64 | 1.20.5 / 29.2.1 | 5.9 | 516 passed | 260 passed, 0 failed, 0 skipped | passed | 48 passed |
+| Ubuntu 24.04 x86_64 | 1.19.7 / 28.5.0.11 | 5.9 | 516 passed | 260 passed, 0 failed, 0 skipped | passed | – |
+| Ubuntu 24.04 x86_64 | 1.18.6 / 27.3.4.21 | 5.9 | 516 passed | 260 passed, 0 failed, 0 skipped | passed | – |
+| Ubuntu 24.04 x86_64 | 1.18.6 / 26.2.5.21 | 5.9 | 516 passed | 260 passed, 0 failed, 0 skipped | passed | – |
+| macOS arm64, Homebrew | 1.20.5 / 29 | 5.9 (`/bin/zsh`) | 515 passed | 260 passed, 0 failed, 0 skipped | passed | 48 passed |
+
+The compatibility suite: on Ubuntu (complete) 220 passed, 0 failed, 0 skipped; on macOS (core
+cases) 29 passed, 0 failed, 0 skipped. Why macOS has one ExUnit test less is explained in
+[CONTRIBUTING.md](../CONTRIBUTING.md#build-and-test). The run on the commit that is tagged
+comes after this text and cannot be recorded in it. The release page links that run; see
+[RELEASING.md](RELEASING.md).
+
+**Homebrew.** An installation from a local copy of the tap was tested on 2026-12-30 in a Linux
+arm64 container with Homebrew 7.0.24. The steps, the results and what is still open are in
+[packaging/homebrew](../packaging/homebrew/README.md#what-was-verified).
+
+### Release candidate tree (2026-12-29)
+
+Complete runs on the tree in which all 18 changes prepared for the release candidate had
+been merged into the version with the first resident runtime. The last two of them were the
+deadlines for the cleanup after a call (W23) and a smaller CI run per push. The CLI, the
+plugin, the runtime and the client did not change afterwards; tests, documents and the CI
+workflow did. The Linux rows ran in containers without network; otherwise the method is that
+of the [runs below](#with-the-resident-runtime-2026-12-28). The compatibility suite is
+described in [COMPATIBILITY.md](COMPATIBILITY.md).
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite | Compatibility suite | Smoke | Client under ASan and UBSan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro) | 5.9.3 (Homebrew) | 1.20.5 / 29 | 515 passed | 260 passed, 0 failed, 0 skipped | 220 passed, 0 failed, 0 skipped | passed | 48 passed, no report |
+| the same, system Zsh | 5.9 (`/bin/zsh`) | 1.20.5 / 29 | – | 260 passed, 0 failed, 0 skipped | 220 passed, 0 failed, 0 skipped in the second of two runs | passed | – |
+| Linux, Debian 13 aarch64, container | 5.9 | 1.20.4 / 29.1.1 | 514 passed, 1 skipped | 260 passed, 0 failed, 0 skipped | – | passed | 48 passed, no report |
+| Linux, Debian 13 aarch64, container | 5.9 | 1.19.5 / 28.5.0.5 | 514 passed, 1 skipped | 260 passed, 0 failed, 0 skipped | – | – | – |
+| Linux, Debian 13 aarch64, container | 5.9 | 1.18.4 / 27.3.4.16 | 514 passed, 1 skipped | 260 passed, 0 failed, 0 skipped | – | – | – |
+| Linux, Debian 13 aarch64, container | 5.9 | 1.18.4 / 26.2.5.21 | 514 passed, 1 skipped | 260 passed, 0 failed, 0 skipped | – | – | – |
+
+"–" means not run. `make check` was clean on macOS and in all four containers. The test
+that the containers skip needs a git checkout, which they do not contain. The
+compatibility suite needs its downloaded archives, which they do not contain either. In
+each container the runtime test files (`runtime*_test.exs`) ran three more times: 187
+passed each time. `make test-editor` on macOS, with either Zsh: 201 passed, 0 failed; the
+other 59 tests need the real CLI and are not run by that target. On macOS and in the
+container with OTP 29 the tests ran through `make ci`, the target of the CI job; there
+`make ci-docs` passed as well (ExUnit 68, Zsh suite 4), and on macOS
+`make test-compat-quick` (45 passed, 0 failed, 0 skipped).
+The compatibility suite with the system Zsh ran twice. In the first run 219 tests passed
+and one failed: `K02 reload omz`, with expipe loaded first, got no prompt after Ctrl+C at
+the end of the test. That test then passed 10 of 10 times alone, and the second complete
+run passed. The plugin, the suite and its harness are the same as on the tree of that
+morning, before the last two changes; the cause is not known.
+
+**One-shot-only build** (`EXPIPE_NATIVE=0`), where `bin/expipe` is the one-shot launcher:
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite | Smoke |
+| --- | --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro) | 5.9.3 (Homebrew) | 1.20.5 / 29 | 456 passed, 59 excluded | 228 passed, 0 failed, 0 skipped, 32 not applicable | passed |
+| the same, system Zsh | 5.9 (`/bin/zsh`) | 1.20.5 / 29 | – | 228 passed, 0 failed, 0 skipped, 32 not applicable | passed |
+| Linux, Debian 13 aarch64, container | 5.9 | 1.20.4 / 29.1.1 | 455 passed, 1 skipped, 59 excluded | 228 passed, 0 failed, 0 skipped, 32 not applicable | passed |
+
+The excluded and not applicable tests need the native client or the runtime.
+
+**Installation by hand** on macOS, in a temporary prefix and home, in addition to the
+automatic tests, on the tree before the last two changes and not repeated on the final one;
+these changes left the install targets, the launchers, the client and the plugin as they
+were. The version with the first resident runtime was installed, used, and replaced by the
+release candidate under the same prefix, which then had the same files with the same
+contents as a new installation. `make uninstall` left only the empty directories `bin`,
+`lib` and `share`; a second one said that there is no installation and exited 0. Staging
+with `DESTDIR` and the removal from there worked, and so did loading, `expipe-zsh status`
+and `expipe-zsh unload` of the installed plugin in an interactive `zsh -f`. No process and
+no socket was left. A runtime of the old version that was running during the replacement
+went on with the old code; see [shells that are open](INSTALL.md#shells-that-are-open).
+
+**GitHub Actions.** The [complete matrix](../CONTRIBUTING.md#what-ci-runs) was started by
+hand on the same day, on a tree that differs from the one of the local runs only in this
+file:
+
+| Job | Elixir / OTP | Zsh | ExUnit | Zsh suite | Smoke | Client under ASan and UBSan |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ubuntu 24.04 x86_64 | 1.20.5 / 29 | 5.9 | 515 passed | 260 passed, 0 failed, 0 skipped | passed | 48 passed |
+| Ubuntu 24.04 x86_64 | 1.19.7 / 28 | 5.9 | 515 passed | 260 passed, 0 failed, 0 skipped | passed | – |
+| Ubuntu 24.04 x86_64 | 1.18.6 / 27 | 5.9 | 515 passed | 260 passed, 0 failed, 0 skipped | passed | – |
+| Ubuntu 24.04 x86_64 | 1.18.6 / 26 | 5.9 | 515 passed | 260 passed, 0 failed, 0 skipped | passed | – |
+| macOS arm64, Homebrew | 1.20.5 / 29 | 5.9 (`/bin/zsh`) | 514 passed | 260 passed, 0 failed, 0 skipped | passed | 48 passed |
+
+The compatibility suite on macOS (core cases): 29 passed, 0 failed, 0 skipped. On Ubuntu
+(complete) the first attempt had 218 passed and 2 failed: `K01 real core p10k`, in both load
+orders, got no prompt within 10 seconds of the start of its shell. The other tests with
+Powerlevel10k passed, and the same test had passed minutes before in the automatic check of
+the change that made CI smaller. That job alone was run again and passed: 220 passed, 0
+failed, 0 skipped. The cause is not known; the plugin, the suite and its harness are the
+same as in the earlier runs of this job, which all passed. The automatic job `check` passed
+for the smaller CI run (all three steps) and for the cleanup deadlines (`make ci`).
+
+Not verified at all: Intel Macs, Linux distributions other than Debian and Ubuntu, musl,
+Zsh versions other than 5.9.x, plugin managers, and real terminal emulators. An installation
+from a Homebrew tap had not been tested on this tree; it was tested
+[later](#release-preparation-2026-12-30) on Linux arm64, and not yet on macOS or x86_64.
+
+**Earlier trees (2026-12-28).** The ten changes that existed on that day had passed the
+same kinds of runs together. On one of those trees, not on the final one, the shell was
+also ended 40 times with two or three hangup signals and 40 times with SIGKILL in the
+OTP 29 container (`scripts/hangup-loop.zsh --runs 40 --load 2`): 40 runtimes were stopped by
+the exit hook, 40 by the session watch, none was left.
+
+### With the resident runtime (2026-12-28)
+
+Complete runs on the tree with the finished first version of the resident runtime, before
+the changes for the release candidate: ExUnit suite, then the Zsh pty suite with
+`EXPIPE_TEST_REQUIRE_REAL=1`, so any skipped test fails the run. The Linux rows ran in
+containers built from `test/container/Containerfile` (podman machine on the same Mac) as an
+unprivileged user with `--network none`, from the same base images as
+[below](#before-the-resident-runtime-2026-12-28).
+
+| Platform | Zsh | Elixir / OTP | C compiler | ExUnit | Zsh suite | Smoke | Client under ASan and UBSan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro) | 5.9.3 (Homebrew) | 1.20.5 / 29 | Apple clang 21 | 282 passed | 165 passed, 0 failed, 0 skipped | passed | 47 passed, no report |
+| the same, `EXPIPE_NATIVE=0` | 5.9.3 (Homebrew) | 1.20.5 / 29 | not used | 271 passed, 11 excluded | 151 passed, 0 failed, 0 skipped, 14 not applicable | – | – |
+| the same, system Zsh | 5.9 (`/bin/zsh`) | 1.20.5 / 29 | Apple clang 21 | – | 165 passed, 0 failed, 0 skipped | – | – |
+| Linux, Debian 13 aarch64, container | 5.9 | 1.20.4 / 29.1.1 | gcc 14.2.0 | 282 passed | 165 passed, 0 failed, 0 skipped | passed | 47 passed, no report |
+| Linux, Debian 13 aarch64, container | 5.9 | 1.18.4 / 27.3.4.16 | gcc 14.2.0 | 282 passed | 165 passed, 0 failed, 0 skipped | passed | 47 passed, no report |
+| Linux, Debian 13 aarch64, container | 5.9 | 1.18.4 / 26.2.5.21 | gcc 14.2.0 | 282 passed | 165 passed, 0 failed, 0 skipped | passed | 47 passed, no report |
+
+`make check` was clean on macOS. "–" means not run. In the build without the
+native client, the 14 tests that need a runtime do not apply; W11 covers that
+build. `make test-editor` on macOS: 126 passed, 0 failed; the 39 end-to-end tests
+are not run by that target.
+
+An earlier container run with OTP 29, on a tree of the same morning, failed one test
+because an asynchronous test changed the working directory of the test VM. That was
+fixed, and the runs above are after the fix.
+
+The GitHub Actions workflow of that time passed on the same tree in all three jobs: Ubuntu
+x86_64 with Elixir 1.18 / OTP 27 and with Elixir 1.20 / OTP 29, and macOS with Homebrew
+Elixir (format, compile, build, full test suite with the real CLI required, sanitizer
+tests). Linux on x86_64 is verified by these jobs only.
+
+The [complete matrix](../CONTRIBUTING.md#what-ci-runs), which is started by hand, has one
+Linux job per supported OTP release, so that OTP 26 and 28 are tested in CI as well; the
+automatic job is one Linux job with OTP 29. Later on 2026-12-28, with the same program code
+and when the workflow had five jobs, all of them passed, each with ExUnit 282 passed, the
+Zsh suite 165 passed, 0 failed, 0 skipped, the client under ASan and UBSan 47 passed, and
+the smoke test:
+
+| Job | Elixir | Erlang/OTP | Zsh |
+| --- | --- | --- | --- |
+| Ubuntu 24.04 x86_64 | 1.18.6 | 26 (erts 14.2.5.15) | 5.9 |
+| Ubuntu 24.04 x86_64 | 1.18.6 | 27 (erts 15.2.7.16) | 5.9 |
+| Ubuntu 24.04 x86_64 | 1.19.7 | 28 (erts 16.4.0.10) | 5.9 |
+| Ubuntu 24.04 x86_64 | 1.20.5 | 29 (erts 17.1.4) | 5.9 |
+| macOS arm64, Homebrew | 1.20.5 | 29 (erts 17.1.3) | 5.9 |
+
+OTP 28 also passed in a local Linux container on the same tree (Debian 13
+aarch64, Elixir 1.19.5 / OTP 28.5.0.5: ExUnit 282, Zsh suite 165 / 0 / 0, smoke
+test, sanitizer 47). It has not run on macOS.
+
+**Oldest versions that work,** checked in Linux containers on the same tree:
+
+- Elixir 1.17.3 (with OTP 27) does not build: Mix stops with `You're trying to
+  run :expipe on Elixir v1.17.3 but it has declared in its mix.exs file it
+  supports only Elixir ~> 1.18`. expipe uses the `JSON` module that Elixir 1.18
+  added.
+- Erlang/OTP 25.3.2.21, the oldest release that Elixir 1.18 runs on, is **not
+  supported**: 4 of 282 ExUnit tests fail. A closed reader of standard output
+  ends the call with status 0 instead of 141, a read-only standard output is not
+  reported as the tests expect, and `:io.put_chars/1` with bytes that are not
+  UTF-8 raises instead of passing them through (one-shot and warm). The Zsh suite
+  was not run there.
+- Erlang/OTP 26 is the oldest supported release.
+
+**Input left to the next program.** Checked on the same tree, on macOS and in the
+three containers, with `{ expipe --one-shot ARG; cat; } < file` and with a pipe
+instead of the file:
+
+| `ARG` | OTP 29 (macOS) and 29.1.1 (Linux) | OTP 27.3.4.16 and 26.2.5.21 (Linux) |
+| --- | --- | --- |
+| `--help`, `--version`, `-x` (usage error) | untouched | untouched |
+| `Enum.map(` (syntax error) | untouched on 29.1.1 and on macOS (OTP 29) | consumed ([known limitation](TROUBLESHOOTING.md#a-syntax-error-uses-up-the-input-on-otp-26-and-27)) |
+
+Not verified with this code: Linux on hardware other than the CI runners, musl,
+Intel Macs, Zsh versions other than 5.9.x, third-party Zsh plugins, real
+terminal emulators (all runs used pseudo-terminals), and a socket that belongs to
+another user. The tests cover the mode of the runtime directory, a symbolic link
+in its place and other file types; the only directory of another user in them is
+the root directory.
+
+### Before the resident runtime (2026-12-28)
+
+Each row is one complete run of `make check && make test` (format check and
+compile with warnings as errors; prod build; ExUnit suite, then the Zsh pty
+suite with `EXPIPE_TEST_REQUIRE_REAL=1`, so any skipped test fails the run),
+followed by the smoke script. The Linux rows ran with
+`scripts/container-test.sh 'make check && make test && zsh scripts/smoke.zsh'`
+in containers built from `test/container/Containerfile`, with
+`--network none`, as an unprivileged user. The images were already present
+locally, the image build step was served from the local layer cache
+(`podman build --pull=never --network=none`), and nothing was pulled. All
+rows ran on the same code and tests on 2026-12-28, before the resident runtime
+was added.
+
+| Platform | Image / install | Arch | Zsh | Elixir / OTP | `make check` | ExUnit | Zsh suite | Smoke |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| macOS 27.2 (Apple M1 Pro) | Homebrew | arm64 | 5.9.3 (Homebrew) | 1.20.5 / 29 | clean | 146 passed, 0 failed | 140 passed, 0 failed, 0 skipped | passed |
+| macOS 27.2 (Apple M1 Pro) | Homebrew Elixir, system Zsh | arm64 | 5.9 (`/bin/zsh`) | 1.20.5 / 29 | – | – | 140 passed, 0 failed, 0 skipped | – |
+| Linux, Debian 13 | `hexpm/elixir:1.18.4-erlang-27.3.4.16-debian-trixie-20260824-slim` | aarch64 | 5.9 | 1.18.4 / 27 | clean | 146 passed, 0 failed | 140 passed, 0 failed, 0 skipped | passed |
+| Linux, Debian 13 | `hexpm/elixir:1.20.4-erlang-29.1.1-debian-trixie-20261005-slim` | aarch64 | 5.9 | 1.20.4 / 29 | clean | 146 passed, 0 failed | 140 passed, 0 failed, 0 skipped | passed |
+| Linux, Debian 13 | `hexpm/elixir:1.18.4-erlang-26.2.5.21-debian-trixie-20260824-slim` | aarch64 | 5.9 | 1.18.4 / 26 | clean | 146 passed, 0 failed | 140 passed, 0 failed, 0 skipped | passed |
+
+The ten H6_recall_only_own_cli tests, and the change of the recall check they
+cover, were added after these runs. With them the Zsh suite was run on macOS
+only, on 2026-12-28: 150 passed, 0 failed, 0 skipped, with Zsh 5.9.3 and with
+`/bin/zsh` 5.9 (`make check`, ExUnit with 146 passed and `make smoke` passed as
+well). On Linux they ran later, with the resident runtime (table above).
+
+The second row is the Zsh suite alone (`EXPIPE_TEST_ZSH=/bin/zsh
+EXPIPE_TEST_REQUIRE_REAL=1 zsh test/zsh/run.zsh`). No test failed in any of
+these runs. The Linux containers ran in a podman machine (libkrun virtual
+machine) on the same Apple M1 Pro host.
+
+A broken CLI fails the run (R01), checked on the macOS host (path of `zsh` shortened):
+
+```text
+$ EXPIPE_TEST_REAL_BIN=/usr/bin/false zsh test/zsh/run.zsh A01; echo "exit=$?"
+# zsh under test: zsh (zsh 5.9.3 (aarch64-apple-darwin27.2.0)), locale C.UTF-8
+# real CLI: FAIL
+not ok 1 - real CLI probe
+  # printf abc | /usr/bin/false -- 'String.upcase()': expected ABC and exit status 0, got exit status 1, output: (none)
+  # end-to-end tests not run: 1
+1..1
+# pass 0, fail 1, skip 0
+exit=1
+```
+
+Not run locally: Linux on x86_64, Linux on real hardware, Intel Macs, other
+distributions, and Zsh versions other than 5.9 and 5.9.3.
+
+The GitHub Actions workflow of that time (two jobs on Ubuntu x86_64, one on macOS)
+ran on the first implementation as it was on 2026-12-27, before the review; all three
+jobs passed, with 141 ExUnit and 81 Zsh tests per job at that time.
+
+### Found and fixed during verification of the first implementation (2026-12-27)
+
+- **Stack frames in exit diagnostics.** An exception in a process linked to the expression, or a failed `Task.await` with exits
+  trapped, was reported with that process's stacktrace, because
+  `Exception.format_exit/1` appends it. The top frame can hold the
+  arguments of the failed call: `printf SECRETINPUT |> then(fn s ->
+  spawn_link(fn -> String.to_integer(s, :bad) end); Process.sleep(500) end)`
+  printed `:erlang.binary_to_integer("SECRETINPUT", :bad)`. The same frames
+  appeared in Logger crash reports whose exit reason nests an exception. Fix:
+  `Expipe.Eval.banner/3` formats exit reasons without stacktraces and is used
+  for the evaluation error and the crash-report line. The new tests (eval:
+  C03 an exception carried in an exit reason shows no stack frames or
+  arguments; log: a crash report whose exit reason carries an exception
+  shows no stack frames or arguments) failed before the fix and pass on every
+  platform above.
+- **Piped UTF-8 rejected on OTP 27.** The first Linux run (Elixir 1.18.4, OTP
+  27) failed `A07 real unicode`: `printf 'äöü\n' |> String.upcase()` reported
+  "input is not valid UTF-8 (first invalid byte at offset 0)". Under a UTF-8
+  locale, OTP 27's terminal driver decodes piped stdin as UTF-8 and the CLI's
+  byte-mode read then re-encoded the characters as latin1. OTP 29 passes the
+  bytes through. The ExUnit test for A07 had not caught it because it asked
+  for `en_US.UTF-8`, which the Debian image does not have, so the test
+  silently ran under the C locale. Fix: the launcher starts the VM with
+  `-kernel standard_io_encoding latin1`, so stdin bytes pass through
+  unchanged on OTP 26, 27 and 29. The CLI still switches the output to
+  Unicode; since a later fix it does so only after the end of the input. The
+  ExUnit tests now pick a UTF-8 locale that exists
+  (`C.UTF-8` or `en_US.UTF-8`) and fail if there is none. Output to a
+  terminal and input typed at a terminal were checked by hand on OTP 27 and
+  29 in both locales when the fix was made; that manual check was not
+  repeated later.
+
+Other defects found during this verification are not listed here. The matrix below names the
+tests that cover the behavior today.
+
+## Coverage matrix
+
+Test files: `ci`, `cli`, `doc_commands`, `doc_links`, `eval`, `helpers`, `input`, `log`,
+`make_tap`, `process`, `process_case`, `render` and `install` are `test/expipe/<name>_test.exs`, and so are `client`,
+`client_runtime`, `makefile`, `runtime`, `runtime_blocked`, `runtime_cleanup`, `runtime_client`,
+`runtime_context`, `runtime_endpoint`, `runtime_parity`, `runtime_session`,
+`runtime_slow_reader`, `runtime_stop`, `runtime_toolchain`, `runtime_unload`,
+`runtime_warm_up`, `upgrade` and `version`; `editor`, `history`, `e2e`, `scan`, `runner`,
+`cookbook`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
+(`runtime.zsh` is `test/zsh/runtime.test.zsh`, `install.zsh` is
+`test/zsh/install.test.zsh`). The compatibility suite, `test/compat/core.test.zsh`
+and `test/compat/editor.test.zsh`, is separate and run by `make test-compat`. Zsh
+test functions are named `test_<ID>_...`.
+
+Status columns: the runs on the
+[release candidate tree](#release-candidate-tree-2026-12-29). **macOS** = Elixir 1.20.5 /
+OTP 29 with Homebrew Zsh 5.9.3; the Zsh tests also ran with `/bin/zsh` 5.9. **Linux** = all
+four containers, with OTP 26, 27, 28 and 29. "pass" means that every listed test passed in
+each of these runs.
+
+| ID | Tests | macOS | Linux |
+| --- | --- | --- | --- |
+| A01 | eval: A01 trims and upcases · process: A01 trim and upcase · render: A01 strings print as plain text · e2e: A01_real_trim_upcase | pass | pass |
+| A02 | eval, helpers, process, render: A02 ... · e2e: A02_real_lines_crlf | pass | pass |
+| A03 | eval, helpers, process: A03 ... · e2e: A03_real_empty_lines | pass | pass |
+| A04 | eval, process: A04 map and sum · e2e: A04_real_sum | pass | pass |
+| A05 | eval, helpers, process, render: A05 ... · e2e: A05_real_json_ints | pass | pass |
+| A06 | eval: A06 uniq and join · process: A06 behind an ordinary Unix pipeline · e2e: A06_real_unix_pipe | pass | pass |
+| A07 | eval, render: A07 ... · process: A07 UTF-8 in and out with exactly one LF (C and UTF-8 locales), A07 multi-byte characters arrive unchanged (input during VM boot) · e2e: A07_real_unicode | pass | pass |
+| A08 | eval, process: A08 ... · e2e: A08_real_marker_in_elixir_string | pass | pass |
+| A09 | eval: A09 regex sigil · process: A09 regex · e2e: A09_real_regex | pass | pass |
+| A10 | eval, process: A10 then/2 ... · e2e: A10_real_then | pass | pass |
+| A11 | eval: A11 frequencies over decoded JSON · process: A11 API response to JSON · e2e: A11_real_api_json | pass | pass |
+| A12 | process: A12 4 MiB of input with and without trailing LF; data never in argv · editor: A12_input_never_in_argv_or_history · e2e: A12_real_large_input | pass | pass |
+| B01 | editor: B01_one_key_workflow · e2e: B01_real_one_key_workflow, B01_real_bundled_cli_resolution | pass | pass |
+| B02 | editor: B02_typed_and_pasted_line | pass | pass |
+| B03 | editor: B03_marker_inside_string · e2e: B03_real_marker_in_string | pass | pass |
+| B04 | editor: B04_ordinary_lines_unchanged (compared with a session without the plugin) | pass | pass |
+| B05 | editor: B05_marker_in_substitution, B05_nested_data_like_stock · e2e: B05_real_marker_in_substitution | pass | pass |
+| B06 | editor: B06_interactive_comments · scan: SCAN_boundary_table, SCAN_lexer_follows_user_options | pass | pass |
+| B07 | editor: B07_key_contexts, B07_key_after_nested_data, X_multibyte_typing, X_multibyte_split_bytes | pass | pass |
+| B08 | editor: B08_load_twice_change_key_unload, B08_user_accept_line_restored, B08_key_restored_user_bindings, B08_key_restored_default_bindings, X_unload_when_wrapped_by_another_widget | pass | pass |
+| B09 | editor: B09_hist_ignore_space · history: H4_hist_ignore_space | pass | pass |
+| B10 | editor: B10_alias_producer_runs_once | pass | pass |
+| B11 | editor: B11_quoting_regression, B11_suffix_bytes_rcquotes_off, B11_suffix_bytes_rcquotes_on, B11_history_expansion_in_producer, B11_history_event_expands_to_boundary, B11_history_expansion_without_boundary_like_stock, B11_history_expansion_hist_verify, B11_history_expansion_options · e2e: B11_real_quoting_regression | pass | pass |
+| B12 | eval: B12 input text that looks like code stays data · process: B12 code-like input lines are joined literally · e2e: B12_real_data_stays_data | pass | pass |
+| C01 | cli: C01 missing / extra / empty expression (3 tests), C01 '\|>' without exactly one non-empty expression exits 2 without reading stdin · process: C01 missing, extra and empty arguments · editor: C01_missing_side_keeps_input | pass | pass |
+| C02 | cli: C02 (2 tests) · eval: C02 syntax errors (5 tests) · process: C02 (2 tests) · e2e: C02_real_syntax_error_status | pass | pass |
+| C03 | cli: C03 (3 tests), a result whose Inspect implementation raises exits 1 with a bounded message · eval: C03 compile and runtime errors (10 tests, including C03 an exception carried in an exit reason shows no stack frames or arguments) · helpers: C03 invalid JSON · input: C03 rejects invalid UTF-8, read errors name the POSIX reason in words · log: a crash report whose exit reason carries an exception shows no stack frames or arguments · render: a raising Inspect implementation raises instead of printing #Inspect.Error · process: C03 invalid JSON, invalid UTF-8 bytes, raise/1, unknown local function, unknown remote function, undefined variable; C03 diagnostics are one line per problem; C03 stdin that cannot be read exits 1 with one short line; C03 the offset of an invalid byte counts the bytes of the input; C03 a result whose Inspect implementation raises exits 1 with nothing on stdout | pass | pass |
+| C04 | editor: C04_unsupported_producer_refused, C04_multiline_refused, C04_continuation_refusal_names_ctrl_c, C04_missing_cli_refused, C04_missing_elixir_refused, C04_near_miss_operator_refused, C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused, C04_direct_accept_line_refused | pass | pass |
+| C05 | editor: C05_pipeline_statuses · e2e: C05_real_pipeline_statuses · process: C07 ... pipestatus of a failing producer | pass | pass |
+| C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143 | pass | pass |
+| C07 | editor: C07_noninteractive_source_is_noop · process: C07 explicit CLI in a zsh -f pipeline | pass | pass |
+| H2 | history: H2_event_after_expipe_line, H2_legacy_entry_plain_format, H2_legacy_entry_extended_format, H2_legacy_event_after_comment, H2_legacy_event_no_bang_hist, H2_continuations_like_stock · editor: C04_continuation_refusal_names_ctrl_c | pass | pass |
+| H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass | pass |
+| H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
+| H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
+| H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
+| N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
+| N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
+| W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |
+| W02 | runtime.zsh: W02_real_same_vm_no_new_processes · runtime: two requests are answered by the same VM, which counts them | pass | pass |
+| W03 | runtime.zsh: W03_real_key_prewarms | pass | pass |
+| W04 | runtime.zsh: W04_real_first_use_and_one_shot · client_runtime: W04 the first call starts the runtime and uses it · client: concurrent first calls start one runtime · runtime: simultaneous launches leave one VM, also over a stale socket; VMs that open a stale socket at the same instant: one takes it for its own · runtime_endpoint: simultaneous starts | pass | pass |
+| W05 | runtime.zsh: W05_real_two_shells · runtime_context: two sessions at the same time see only their own context, nothing of a request is left for the next one | pass | pass |
+| W06 | runtime.zsh: W06_real_ctrl_c · client: SIGINT and SIGTERM end the client; the runtime sees the disconnect · runtime: a disconnect stops a running expression and recycles, a disconnect before the end of the input runs nothing | pass | pass |
+| W07 | runtime.zsh: W07_real_reader_closes_early · client: a closed reader of stdout: status 141, and the runtime sees the disconnect | pass | pass |
+| W08 | runtime.zsh: W08_real_crash_recovery · client: before the end of input: status 69, no second try; before it asked for input: status 69, stdin untouched and the message says so; after it took a part of the input: status 69, and the message says so; after an observed side effect: status 69, no second try; replaces a stale socket | pass | pass |
+| W09 | runtime.zsh: W09_real_busy · runtime: a second request is refused as busy and served after the first | pass | pass |
+| W10 | runtime.zsh: W10_real_unavailable · client: mode, symlink, other owner, other file types; a failing or missing runtime launcher: one-shot at once; after a failed start, calls do not try again for 60 seconds; a successful start, --runtime start and --runtime stop end the cooldown | pass | pass |
+| W11 | runtime.zsh: W11_real_no_client · install: without a C compiler: one-shot bin/expipe, installed without Mix and compiler · process: --runtime on the one-shot launcher is a usage error | pass | pass |
+| W12 | runtime.zsh: W12_real_stops_with_the_shell · client: stop waits until the socket is gone and removes the lock file · runtime: T ends the process and removes socket and lock file, idle expiry ends the process; requests postpone it | pass | pass |
+| W12, the shell is gone without the hook | runtime.zsh: W12_real_shell_is_killed, W12_real_shell_is_killed_during_a_call, W12_real_stopped_shell_keeps_its_runtime, W12_real_two_shells_one_is_killed · runtime: W12 the end of the shell (9 tests) · runtime_session: W12 (4 tests) | pass | pass |
+| W19 | runtime.zsh: W19_real_blocked_file_server, W19_real_shell_ends_while_the_file_server_is_blocked, W19_real_status_of_a_silent_runtime · runtime_blocked: W19 (13 tests) · client: W19 stop succeeds if the runtime has ended without removing its socket | pass | pass |
+| W20 | runtime.zsh: W20_real_upgrade_in_an_open_shell · runtime_toolchain: W20 (23 tests) · runtime_warm_up: the warm-up ends after the reports of all processes that it started, the first call directly after the start has an empty stderr · log: W20 crash reports that Logger has not translated show no arguments | pass | pass |
+| W21 | runtime.zsh: W21_real_unload_during_a_start, W21_real_unload_before_the_start_has_begun, W21_real_reload_during_a_start, W21_real_load_and_unload_cycles, W21_real_shell_ends_during_a_start · runtime_stop: W21 (12 tests) | pass | pass |
+| W22 | runtime_slow_reader: W22 (6 tests) | pass | pass |
+| W23 | runtime_cleanup: W23 (30 tests) | pass | pass |
+| W18 | runtime.zsh: W18_real_exit_in_a_subshell_keeps_the_runtime, W18_real_every_real_exit_stops_the_runtime | pass | pass |
+| W13 | runtime.zsh: W13_real_history_and_editor | pass | pass |
+| W14 | runtime.zsh: W14_real_session_export · client: the conditions that rule the runtime out | pass | pass |
+| W15 | runtime.zsh: W15_real_unusual_options | pass | pass |
+| W15, `ERR` trap | runtime.zsh: W15_real_err_trap | pass | pass |
+| W16 | client_runtime: W16 client of version 1, runtime of version 2 and W16 client of version 2, runtime of version 1: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop · runtime: Q of another version is refused, S and T are answered | pass | pass |
+| W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (4 tests) | pass | pass |
+| R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
+| R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
+| U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
+| U02 | cli: U02 (4 tests) · runtime_parity: U02 suggestions show no argument and no stack trace, one-shot and warm; the one-shot launcher and the runtime agree | pass | pass |
+| U03 | cli: U03 (4 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
+| U04 | cli: U04 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
+| U05 | editor: U05_multiline_paste_names_the_single_line_rule · scan: SCAN_boundary_table | pass | pass |
+| U06 | editor: U06_key_name_refused, U06_invalid_expipe_key_binds_nothing, U06_expipe_key_off | pass | pass |
+| U07 | cli: U07 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
+| U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
+
+### Further tests beyond the listed cases
+
+All of these passed in the runs on the
+[release candidate tree](#release-candidate-tree-2026-12-29), on macOS and Linux, except those
+that were added after them: `readme`, `doc_links`, `doc_commands`, `make_tap` and the test of
+`make-tap.sh` in `install`, all on 2026-12-30, and the test of `sh/3` in `process_case`, later
+on 2026-12-29. One test of the row "Install", for `local-formula.sh`, needs a git checkout and
+ran on macOS only.
+
+| Area | Tests |
+| --- | --- |
+| README examples | e2e: A14_real_readme_frequencies · cookbook: A14_readme_shows_the_tested_example (the README has the line that the first one runs) · readme: A14_readme_format, A14_readme_format_errors, W_readme_real_examples (every example of the README, typed at the prompt with a warm runtime) |
+| Links in the documents | doc_links: every link into the repository, with its `#anchor`, in the Markdown files of the root, `docs/`, `packaging/` and `.github/` |
+| Commands in the documents | doc_commands: no block of commands has a comment, and such comments are found in blocks of commands only |
+| Cookbook | cookbook: K01_cookbook_format, K02_cookbook_format_errors, W_cookbook_real_examples (every example of [COOKBOOK.md](COOKBOOK.md), typed at the prompt with a warm runtime) |
+| History expansion | editor: B11_history_event_expands_to_boundary (raw entries from a history file: `!!`, `!-3`, `^old^new`, Ctrl+O; sentinel byte-identical), B11_history_expansion_without_boundary_like_stock (same files, commands, statuses and history as a shell without the plugin), B11_history_expansion_hist_verify, B11_history_expansion_options (`NO_BANG_HIST`, custom `histchars`), C04_continuation_refusal_names_ctrl_c (`!-2` in continuation lines) |
+| Other accept widgets | editor: X_ctrl_o_and_accept_and_hold_guarded, X_accept_and_infer_next_history_guarded |
+| Next to other plugins, without their code | editor: X_all_widgets_wrapped_by_a_highlighter, X_line_finish_replaced_by_a_framework, X_hooks_saved_by_two_repairs, X_hook_dispatcher_wrapped, X_paste_magic_keeps_the_key, X_paste_magic_twice_without_finish, X_paste_magic_pattern_style, X_paste_magic_and_first_use_rules, X_paste_magic_without_a_key, X_paste_style_* (10 tests), X_paste_interrupted, X_paste_url_quote_magic, X_paste_widget_replaced_or_wrapped, X_paste_name_kept_by_a_user_widget, X_paste_in_a_paste_hook, X_key_twice_around_an_async_widget |
+| A user's `ERR` trap, `ERR_RETURN` and `ERR_EXIT` | editor: X_err_trap_not_run, X_err_function_not_run, X_err_trap_hook_repaired, X_err_return_set, X_err_exit_set |
+| Another version of the plugin already loaded | editor: X_new_file_over_old_version, X_new_version_after_unloading_the_old |
+| Keymaps | editor: X_vi_keymaps (viins key, Enter in vicmd, recall in vicmd), X_vared_untouched, X_unload_copied_keymaps, X_unload_other_keys, X_unload_key_in_copied_keymap |
+| History options and hooks | editor: X_history_options_and_parameters, X_history_inc_append, X_history_share |
+| Display after Enter | editor: X_display_after_enter, X_display_with_line_finish_reset_prompt |
+| CLI lookup and generated line | editor: X_cli_resolution_and_empty_key, X_cli_resolution_order, X_cli_installed_layout, X_generated_line_bare_word, X_generated_line_shadowed_word, X_global_alias_double_dash, X_status_and_usage · install.zsh: X_install_* |
+| Robust loading | editor: X_user_aliases_do_not_break_loading, X_user_options_each_do_not_break_loading, X_user_options_all_do_not_break_loading, X_rc_quotes_in_producer |
+| CLI arguments and streams | cli: --help, --version, unknown options, `--`, `'\|>'` as an equivalent of `--`, blanks around the expression, --help names the plugin's form, a plain expression without `--`, warnings to stderr, IO.puts once; process: `'\|>' EXPRESSION` evaluates padded expressions, `--` ends options, --help/--version work with stdin closed and never read stdin, warnings to stderr, IO.puts once, multi-megabyte output flushed (2 tests), closed downstream pipe (exactly 141, empty stderr), a closed or read-only stdout exits 1 with a message, stdout not double-encoded |
+| Evaluation semantics | eval: semantics of input \|> SUFFIX (5 tests), warnings (1 test) |
+| Helpers, input, rendering | helpers: 6 further tests of lines/1, json/1 and to_json/1; input: 6 further tests of validate/1, read/1 and format_error/1; render: 6 further tests (trailing newline, empty string, other terms, non-UTF-8 binaries, no truncation, width 80) |
+| Installation and upgrade as documented | upgrade: the documented upgrade of a release checkout, of a development checkout; each starts with the documented installation |
+| Version | version: mix.exs, the application file and the CLI have the same version, the documents of a release name its version |
+| Shell of the make targets | makefile: `EXPIPE_ZSH`, `EXPIPE_TEST_ZSH` and `ZSH` for the targets that run a Zsh (5 tests, and one for each Zsh installed in a usual place); `make ci` and `make ci-docs` fail if the native client was not built |
+| Choice of the CI checks | ci: the checks for a list of paths (45 tests) and for two commits (7 tests); the tests that read a document (4 tests) |
+| Test harness | runner: runner_second_session_waits_for_its_own_shell |
+| Lifecycle log | runtime_endpoint: simultaneous starts keep every line, the log starts again once it is large, a log that is not a regular file is replaced (4 tests) |
+| Bounded diagnostics | cli: bounded diagnostics (5 tests); process: bounded diagnostics for errors over a large input |
+| Log output | process: log output and crash reports of processes the expression starts go to stderr, crash reports over a large input are short single lines without stacktraces, Logger.warning in an expression reaches stderr, never stdout, the number of log lines per run is capped; runtime_parity: a crash report still on its way to the log is not lost, a crash report is there as soon as the process has ended; log: all 7 tests |
+| Launcher | process: no implicit code from the current directory, runs in the caller's directory with its PWD, a PATH that is not UTF-8 reaches child processes unchanged, a deleted working directory: the expression runs in /, missing compiled code exits 127, missing elixir exits 127, installed and checkout layouts through a chain of symlinks, one leading --one-shot is dropped by the client or the launcher |
+| Modules after a call | runtime_unload: a module that is just being loaded from disk stays; the next call finds no module from a file that is gone (except of the installation), that was compiled into a directory which is removed again, that took the place of another one, or that it would report as redefined; modules are compared by name, whatever their number (7 exchanges in one test) |
+| Test helpers | process_case: the paths of the helpers do not depend on the working directory, `sh/3` gives a start of the runtime more time, and a test can change it; runtime_client: wait/2 counts the time that the function takes, returns the first truthy value, and asks at least once |
+| Install | install: install, run from elsewhere and through a symlink, uninstall; DESTDIR stages exactly the expected files; uninstall leaves unrelated files alone; upgrade over v0.1; without and with a C compiler; Homebrew layout: runs through the links, also after an upgrade; ELIXIR_PATH, also: one-shot and warm calls see the caller's PATH; with and without ELIXIR_PATH, one-shot and warm calls see the caller's environment; a prefix that is not absolute; a prefix without write permission, also with DESTDIR and ELIXIR_PATH; directories that are there keep their mode; the closing message; quiet recipes and a quote in the prefix; nothing to remove; uninstall without an installation, twice, of a partial installation, and one that fails (4 tests), each with PREFIX and DESTDIR; without Elixir; an old checkout with a tracked bin/expipe; damaged and moved installations, for every module; an Elixir without JSON, one-shot and warm; the Homebrew template and `local-formula.sh` (2 tests) |
+| Homebrew tap generator | make_tap: targets with files of others, symbolic links, bad arguments, the source checkout, a new and an existing release tap, a failure half-way, a local test tap, the usage text, a repository that is not new, two runs at the same time, the locale, the modes of the files, signals and read-only directories · install: make-tap.sh release: the complete tap, only for an https address |
+| Native client | client: arguments, environment, streams and statuses of a warm call; several MiB in both directions; slow and unread producers; closed descriptors, too large requests; a runtime that closes, answers nonsense or not at all; descriptors of the started VM; lock and start timeout; `--runtime` status, start and stop |
+| Runtime, protocol and lifecycle | runtime: malformed, partial and oversized first frames; the slot is free as soon as X was read; SIGTERM; files of a newer VM are left alone; a VM whose socket file disappeared ends; private directory and socket; no distribution; recycling after requests, memory, atoms and leaked processes or ports; leaks with unchanged counts (8 tests): processes and ports left in place of ended ones, a restarted process, connections that open and close, ended processes of the VM, ordinary requests, after a cancelled request |
+| Runtime, context and privacy | client_runtime: one-shot and warm calls see the caller's environment, call by call; variables with the names that the launchers use reach the expression; OLDPWD; a working directory whose name ends in a line feed; an exported SHELLOPTS, also with allexport; runtime_context: directory, environment, protected names, invalid UTF-8, modules, no code from the request's directory; runtime: nothing of a request is written, a crash leaves no dump, no log without EXPIPE_KEEP_LOG |
+
+## Release evidence
+
+### Clean-session smoke test
+
+`make smoke` (`scripts/smoke.zsh`) installs expipe into a temporary prefix,
+starts `zsh -f -i` in a pseudo-terminal with a temporary HOME and no startup
+files, types the session below and renders the terminal output (escape
+sequences applied, temporary directory shown as `$SMOKE`, the `elixir`
+directory as `<elixir-dir>`). The first expipe line was typed as
+`printf 'web\ndb\nweb\n'`, §, `lines() |> Enum.frequencies()`; after Enter the
+terminal shows the generated command. The second was recalled with Up and
+extended; `r printf` then replays it. At the end the script
+checks that one resident runtime served all five calls and that it is gone
+after `exit`. The transcript below is from macOS with the native client; the
+user id and the process ids are shown as `UID` and `PID`. In the Linux container
+with OTP 29 it was identical except for the first line
+(`# zsh 5.9, Linux aarch64, locale C.UTF-8`) and these numbers.
+
+```text
+# zsh 5.9.3, Darwin arm64, locale C.UTF-8
+# install: make install PREFIX=$SMOKE/prefix
+# session: env -i PS1='demo%% ' SMOKE=$SMOKE XDG_RUNTIME_DIR=$RUN HOME=$SMOKE/home PATH=$SMOKE/prefix/bin:<elixir>:/usr/bin:/bin zsh -f -i
+demo% source $SMOKE/prefix/share/expipe/expipe.plugin.zsh
+demo% expipe-zsh status
+key: §
+cli: $SMOKE/prefix/bin/expipe
+elixir: <elixir-dir>/elixir
+accept-line: user:_expipe_accept
+session: $RUN/expipe-UID/PID-7992f2cf.sock
+runtime: not running
+demo% printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
+%{"db" => 1, "web" => 2}
+demo% printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies() |> map_size()'
+2
+demo% fc -ln -2
+printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
+printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies() |> map_size()'
+demo% r printf
+printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies() |> map_size()'
+2
+demo% ls -A
+demo% false | expipe '|>' 'String.length()'
+0
+demo% print -r -- $pipestatus
+1 0
+demo% printf '{"a":1}' | expipe '|>' 'json() |> Map.keys()'
+["a"]
+demo% expipe-zsh status | tail -n 2
+session: $RUN/expipe-UID/PID-7992f2cf.sock
+runtime: running, process PID, 5 calls
+demo% exit
+# screen while the refused line was still in the editor (last 2 lines):
+demo% printf x && printf y |> String.upcase()
+expipe: lists, jobs, heredocs and compound commands are not supported before |>; use: ... | expipe '...'
+# line recalled with Up:
+demo% printf 'web\ndb\nweb\n' |> lines() |> Enum.frequencies()
+# after exit: the resident runtime has stopped
+# smoke: all checks passed
+```
+
+`fc -ln -2` shows that history holds the commands that ran. The recalled line
+shows the first of them as Up displayed it. `ls -A` prints nothing:
+the replay created no file.
+
+### Limitations checked by hand
+
+Run on macOS (Homebrew Zsh 5.9.3) on 2026-12-28 with the session helpers of
+`test/zsh/lib.zsh`: a real interactive `zsh -d -i` in a pseudo-terminal,
+temporary HOME, HISTFILE and working directory, spy CLI, and a file
+`String.upcase` with the content `precious`.
+
+A raw entry, `printf abc |> String.upcase`, was written to the history file
+before the session started:
+
+| Action | CLI calls | `String.upcase` afterwards |
+| --- | --- | --- |
+| `r`, `fc -s`, `fc -e -`, `fc -e true` (one session each) with the plugin loaded | none | `abc`: overwritten |
+| Up, Enter in a shell without the plugin | none | `abc`: overwritten |
+| Up, Enter with the plugin loaded, then `r` | 2 | `precious` |
+| `!printf`, Enter, Enter with the plugin loaded | none after the first Enter, 1 after the second | `precious` |
+| `!!` and Esc a (`accept-and-hold`) with the plugin loaded | none, expanded in the buffer | `precious` |
+
+Lines typed in a session with the plugin loaded:
+
+| Case | Observed |
+| --- | --- |
+| `Ctrl+R`, search text `printf a` | The stored command is shown during the search, the typed line after the match is accepted |
+| Prefix search (`history-beginning-search-backward`) for `printf abc \|>` | No match; `printf abc \|` matches |
+| `zle -N zle-line-pre-redraw` with another function after loading | Up shows the stored command; running it calls the CLI |
+| `expipe-zsh unload` | The dispatcher widgets `zle-history-line-set`, `zle-isearch-update`, `zle-line-finish` and `zle-line-pre-redraw` remain, with no expipe hook in them; `_expipe_paste` remains if `bracketed-paste-magic` is defined |
+| Global alias named `'\|>'`, with the quotes | Expanded in the generated command |
+| A widget that calls `zle .accept-line` directly, at the primary prompt | `printf abc \|> String.upcase` calls the CLI; `true && printf abc \|> String.upcase` is not run and is back in the editor at the next prompt |
+| The same widget on the continuation line after `true &&` | Both lines overwrite the file with `abc` |
+| The same widget at the primary prompt with `SH_GLOB` set at load time | Both lines overwrite the file |
+| The same widget, `zle -N zle-line-finish` with another function after loading | `true && printf abc \|> String.upcase` overwrites the file |
+| `eval 'printf abc \|> String.upcase'`; an alias with that text | The file is overwritten, as in stock Zsh |
+| `echo abc \\|> String.upcase` (escaped bar) | The file receives `abc \|`, as in stock Zsh |
+| `x \|> y` as a line of a heredoc body at the continuation prompt | Refused with the continuation message |
+
+### Comparison of the scanner with stock Zsh
+
+During development, a throwaway program generated about 520,000 command
+lines with nested markers and ran those that the final scanner passed as data
+in stock Zsh, on macOS with Zsh 5.9 and 5.9.3 and with `INTERACTIVE_COMMENTS`
+on and off. It found no line in which Zsh executed a marker that the scanner
+had called data. Lexer options such as `SH_GLOB` and `CSH_JUNKIE_QUOTES` were
+not part of it, it did not run on Linux, and it is random testing, not a
+proof. The program is not in the repository and the run was not repeated for
+the platform table above; cases it found earlier are rows of
+SCAN_boundary_table.
+
+### Install and documentation examples
+
+- Until 2026-12-29, `make install` and `make uninstall` were verified only with
+  temporary prefixes: by the install tests (a prefix path with a space, a `DESTDIR`
+  staging tree) and by `make smoke`.
+- On 2026-12-30 the commands under "Install" and "An Elixir from a version manager" in
+  [INSTALL.md](INSTALL.md#install), and those of a removal, ran from a new clone in a
+  Debian 13 container (arm64), as an ordinary user and with the Elixir package of Debian.
+  A local clone stood in for the one on GitHub.
+- Not tested: a clone from GitHub, and an installation into `/usr/local`.
+- Every CLI command in the sections CLI, Examples and Failure semantics of
+  [USAGE.md](USAGE.md), at that time part of the README, and the CLI form of
+  `printf '["web","db"]' |> JSON.decode!() |> Enum.map(&String.upcase/1) |> Enum.join(",")`,
+  was run on macOS (Elixir 1.20.5 / OTP 29) with the synthetic files shown
+  there; the outputs, messages and statuses matched the text, including the
+  crash-report line `expipe: [error] Task #PID<0.100.0> started from
+  #PID<0.99.0> terminating: ** (ArgumentError) ...`. The `kubectl`, `tail`
+  and `curl` producers are illustrations and were not run. On 2026-12-28 the
+  commands whose output is shown in the CLI and Examples sections and in the
+  first block of Failure semantics (12 commands), and the `JSON.decode!()`
+  line in the form `expipe '|>' ...`, were run again with the same results. After
+  the resident runtime was added, the 12 commands were run once more, one-shot
+  and warm, with the results shown there.
+- The transcript under
+  ["Try it in a clean session"](INSTALL.md#try-it-in-a-clean-session) was recorded on
+  macOS on 2026-12-28: `zsh -f -i` started in the checkout in a
+  pseudo-terminal, with a temporary HOME and a `PATH` without `expipe`, typing
+  `source ./expipe.plugin.zsh`, `expipe-zsh status`, the § workflow and an
+  Up recall; the checkout path is shown as `/path/to/expipe`. It was recorded
+  again with the resident runtime.
+
+### Shells that end without the exit hook
+
+`scripts/hangup-loop.zsh` starts interactive shells, makes a warm call in each, sends
+each 2 or 3 signals with random gaps, and looks for the VM, the socket and the lock
+file for the check interval plus 3 seconds. Run on 2026-12-28 on macOS 27.2 arm64
+(Apple M1 Pro, Zsh 5.9.3, OTP 29) with `EXPIPE_SESSION_CHECK=1`; other programs kept
+the machine busy.
+
+| Runtime | Signal | Busy loops | Shells | Stopped by the hook | Stopped by the watch | Left behind |
+| --- | --- | --- | --- | --- | --- | --- |
+| before the watch | SIGHUP | 0 | 349 | 349 | – | 0 |
+| before the watch | SIGHUP | 8 or 12 | 211 | 211 | – | 0 |
+| before the watch | SIGKILL | 0 | 20 | 0 | – | 20 |
+| with the watch | SIGHUP | 0 | 200 | 200 | 0 | 0 |
+| with the watch | SIGHUP | 4 | 200 | 200 | 0 | 0 |
+| with the watch | SIGKILL | 0 | 200 | 0 | 200 | 0 |
+
+The rare failure with SIGHUP, seen before in 2 of 150 runs under load in a Linux
+container, did not occur on this machine, so these runs do not show it fixed. SIGKILL
+shows the same state, a shell gone without its hook, every time. In the series
+before the watch, 7 further shells were not counted: their first call did not
+return within 10 seconds while the machine was overloaded. The loop was not run on
+Linux with this code.
+
+The commands, in this order: the build, 200 shells that get SIGHUP, the same with 4 busy
+loops, and shells that run no hook because they get SIGKILL:
+
+```sh
+make build
+zsh scripts/hangup-loop.zsh
+zsh scripts/hangup-loop.zsh --load 4
+zsh scripts/hangup-loop.zsh --signal KILL
+```
+
+### Supported keymaps
+
+| Keymap | § key | Enter | Up recall | Tested by |
+| --- | --- | --- | --- | --- |
+| `emacs` | yes | yes | yes | B01, B07, most editor tests |
+| `viins` | yes | yes | not tested separately | X_vi_keymaps |
+| `vicmd` | not bound | yes | yes (`k`) | X_vi_keymaps |
+
+Other keymaps are not bound. `vared` is unaffected (X_vared_untouched).
+
+### Known limitations
+
+The limitations that a user can meet are described in
+[TROUBLESHOOTING.md](TROUBLESHOOTING.md#known-limitations), the exact rules in
+[SPEC.md](SPEC.md). These points concern only what the evidence on this page covers:
+
+- Third-party frameworks, prompts and plugins: only the versions and combinations in
+  [COMPATIBILITY.md](COMPATIBILITY.md) are tested. No plugin manager was tested.
+- Installation: see [above](#install-and-documentation-examples) for what was run and what
+  was not.
+- Linux on x86_64 is covered by the GitHub Actions workflow only. Not run: Intel Macs.
+
+### Benchmark
+
+`make bench-interactive` (`scripts/bench-interactive.sh`, driver
+`bench/ptybench.c`) measures what a user waits for: the time after Enter in a
+real interactive Zsh.
+
+**Method.**
+
+- Every variant gets a new `zsh -d -i` in a pseudo-terminal, with a temporary
+  HOME and no history file. The driver types the line without Enter, waits until
+  its echo is complete and the terminal is quiet, reads the monotonic clock and
+  sends Enter. In the timed window it only waits for data and reads the clock
+  after each read.
+- *first* is the time to the first byte of the command's result, *prompt* the
+  time to the complete next prompt. Echo and redrawn line are not taken for the
+  result.
+- The output and the exit status of every call must be exactly as expected; a
+  wrong one ends the run without a report. A slow call is never an error.
+- In the warm variants the script checks after each case that the VM is still
+  the same process and has counted every call, so a silent one-shot fallback
+  fails the run. In *first use* every call must have started a new VM.
+- `--selftest` checks the measurement itself: commands with a known delay before
+  or after the result, a result that also occurs in the typed or rewritten line,
+  and wrong output, wrong status, a missing prompt and a dead shell, which must be
+  rejected. All ten checks passed on 2026-12-28 on the Mac below.
+- 10 untimed calls (*first use*: 1), then 100 timed ones (*first use*: 20). The
+  median is the middle of the sorted times, p95 the nearest rank.
+
+| Case | Line |
+| --- | --- |
+| ordinary | `printf 'abc\n' \| tr a-z A-Z` |
+| empty | `printf '' \|> lines()` |
+| upcase | `printf 'abc\n' \|> String.upcase()` |
+| a11 | the A11 line on `pods.json` |
+| direct | `printf 'abc\n' \| expipe '\|>' 'String.upcase()'`, plugin not loaded, warm |
+
+**Machine.** Apple M1 Pro, 10 CPUs, macOS 27.2, Zsh 5.9.3, Elixir 1.20.5 / OTP
+29, prod build, client built by Apple clang 21 with `-O2`, 2026-12-28. The
+machine was not idle in any run (load average 5 to 8, background services).
+"Before" is the last state without a resident runtime; "–" means that the variant does
+not exist there. "Final" and the other figures up to and including the Linux run were
+measured on the first complete state with one, of the same morning; for later changes see
+[below](#cost-of-the-later-changes-2026-12-28).
+
+**Enter to next prompt**, median / p95 in milliseconds:
+
+| Variant | Case | Before, run 1 | Before, run 2 | Final, run 1 | Final, run 2 |
+| --- | --- | --- | --- | --- | --- |
+| plugin not loaded | ordinary | 11.80 / 15.87 | 11.86 / 15.11 | 11.78 / 18.47 | 11.90 / 22.12 |
+| plugin loaded | ordinary | 13.11 / 16.08 | 13.38 / 17.18 | 12.70 / 18.14 | 13.16 / 22.43 |
+| one-shot | empty | 225.84 / 245.72 | 225.35 / 239.39 | 226.95 / 243.37 | 228.14 / 247.67 |
+| one-shot | upcase | 225.88 / 243.44 | 225.84 / 238.74 | 226.96 / 239.02 | 227.90 / 246.67 |
+| one-shot | a11 | 235.95 / 260.62 | 229.14 / 245.64 | 231.84 / 250.44 | 231.56 / 241.52 |
+| first use, without § | upcase | – | – | 255.53 / 268.46 | 257.42 / 315.16 |
+| warm | empty | – | – | 16.68 / 19.44 | 15.48 / 21.37 |
+| warm | upcase | – | – | 14.58 / 20.15 | 14.07 / 20.23 |
+| warm | a11 | – | – | 8.97 / 11.70 | 8.84 / 13.13 |
+| generated line typed directly | direct | – | – | 15.96 / 22.19 | 15.94 / 21.29 |
+
+**Enter to first result**, median / p95 in milliseconds:
+
+| Variant | Case | Before, run 1 | Before, run 2 | Final, run 1 | Final, run 2 |
+| --- | --- | --- | --- | --- | --- |
+| plugin not loaded | ordinary | 11.12 / 15.44 | 11.15 / 14.30 | 11.14 / 17.69 | 11.29 / 21.48 |
+| plugin loaded | ordinary | 12.48 / 15.45 | 12.71 / 16.56 | 12.14 / 17.64 | 12.49 / 21.73 |
+| one-shot | empty | 222.73 / 237.12 | 221.82 / 235.35 | 222.74 / 237.02 | 224.18 / 244.40 |
+| one-shot | upcase | 222.40 / 239.11 | 222.16 / 234.64 | 223.81 / 235.67 | 224.73 / 242.78 |
+| one-shot | a11 | 231.91 / 257.84 | 225.80 / 241.83 | 228.34 / 244.20 | 228.19 / 236.62 |
+| first use, without § | upcase | – | – | 254.43 / 267.35 | 256.14 / 314.05 |
+| warm | empty | – | – | 15.21 / 17.94 | 14.03 / 19.51 |
+| warm | upcase | – | – | 13.07 / 18.55 | 12.59 / 18.34 |
+| warm | a11 | – | – | 7.93 / 10.13 | 7.82 / 11.78 |
+| generated line typed directly | direct | – | – | 14.43 / 20.77 | 14.36 / 19.56 |
+
+**Against the proposed target** (set before the resident runtime was built: median at most
+10 ms and p95 at most 25 ms from Enter to the next prompt, small warm cases, on the
+reference Mac):
+
+| Warm case | Median, run 1 / run 2 | Target 10 ms | p95, run 1 / run 2 | Target 25 ms |
+| --- | --- | --- | --- | --- |
+| empty | 16.68 / 15.48 | missed by 5.5 to 6.7 ms | 19.44 / 21.37 | met |
+| upcase | 14.58 / 14.07 | missed by 4.1 to 4.6 ms | 20.15 / 20.23 | met |
+| a11 | 8.97 / 8.84 | met | 11.70 / 13.13 | met |
+
+Warm calls are 14 to 26 times faster than one-shot calls of the same run. Warm
+`upcase` takes 2.2 to 2.8 ms longer than the ordinary command without the plugin
+and 0.9 to 1.9 ms longer than the ordinary command with it.
+
+**What takes the time.** Starting a process from an interactive shell, not the
+runtime:
+
+- The runtime answers a small request in about 0.5 ms, connection included
+  (medians of 200 requests with the Elixir test client: `lines()` 466 to 502 µs,
+  `String.upcase()` 482 to 553 µs, A11 545 to 609 µs).
+- In a tight loop in a non-interactive shell,
+  `printf 'abc\n' | expipe '|>' 'String.upcase()'` takes 4.45 ms per warm call.
+  `/usr/bin/true` alone takes 1.7 ms, the client without a socket 2.5 ms.
+- In the interactive shell a builtin (`print ok`) takes 0.7 ms to the prompt, a
+  subshell (`(print ok)`) about 4.4 ms, and an ordinary pipeline with one external
+  command 9.5 to 11.9 ms. That includes job control, handing over the terminal
+  and a processor that went idle between two keystrokes.
+- On the Mac, typing the generated line directly is not faster than the ` |> `
+  line, so the rewrite on Enter is not the bottleneck. On an ordinary command the
+  plugin adds 0.9 to 1.3 ms.
+
+Not isolated: why a11, which does more work, is faster than the two short lines.
+The producer is not the reason. In a side measurement with the plugin and a warm
+runtime `cat abc.txt |> String.upcase()` took 15.87 ms (p95 20.75) and
+`printf 'abc\n' |> String.upcase()` 15.10 ms (p95 19.81). Likely, but not
+established, is the state of the processor: the long line keeps the shell busy
+with its echo until just before Enter.
+
+To close the gap, a warm call would have to start no process at all, with a
+client inside the shell. That is not implemented; see
+[DESIGN.md](DESIGN.md#open-ends).
+
+**Other figures of the same day and machine.** The runtime launcher returns after
+about 60 ms, and the socket answers 210 to 250 ms after the start. A request
+right after that takes about 30 ms, because it waits for the warm-up. A first
+call without § costs about 30 ms more than a one-shot call. Passing 48 MiB to
+`byte_size()` took 0.15 to 0.25 s warm. With the atom limit set 500 above the
+level of a warmed VM, the VM was replaced after 251 different expressions.
+
+**Linux, one run.** In a *virtualized guest on the same Mac* (container, Debian 13
+aarch64, 5 CPUs, Zsh 5.9, Elixir 1.20.4 / OTP 29, gcc 14.2.0 `-O2`), so not
+comparable with Linux on real hardware. It was taken before the last change to
+the plugin, which affects only the exit hook, not Enter. Median / p95 in
+milliseconds:
+
+| Variant | Case | Enter to first result | Enter to next prompt |
+| --- | --- | --- | --- |
+| plugin not loaded | ordinary | 5.80 / 14.24 | 6.19 / 14.65 |
+| plugin loaded | ordinary | 7.38 / 16.27 | 7.99 / 17.97 |
+| one-shot | empty | 181.15 / 192.86 | 185.04 / 197.97 |
+| one-shot | upcase | 180.01 / 187.48 | 183.69 / 191.58 |
+| one-shot | a11 | 183.30 / 193.57 | 187.02 / 197.92 |
+| first use, without § | upcase | 221.84 / 232.99 | 222.59 / 233.80 |
+| warm | empty | 11.52 / 20.65 | 13.89 / 23.18 |
+| warm | upcase | 12.21 / 19.09 | 14.36 / 26.87 |
+| warm | a11 | 10.96 / 22.05 | 13.04 / 23.67 |
+| generated line typed directly | direct | 9.26 / 19.46 | 11.93 / 21.70 |
+
+There the generated line typed directly was 2.4 ms faster than the ` |> ` line,
+unlike on the Mac. The reason was not examined.
+
+#### Cost of the later changes (2026-12-28)
+
+After the figures above, the client began to read input only when the runtime asks
+for it, the runtime to identify leaked processes and ports, and both modes to wait
+for outstanding log events. Two measurements on macOS compare the builds.
+
+**Paired, client process only.** Native client and a warm runtime of each build,
+`byte_size()` with empty input and with 1 KiB, wall time of the client process.
+The calls alternate between the builds, so that drift affects all alike; 3 rounds
+of 1,500 calls per build and case. Medians; every row includes the changes of the
+rows above it:
+
+| Build | Median |
+| --- | --- |
+| before the changes | 2.52 to 2.53 ms |
+| the same, second copy as noise control | 0.01 to 0.02 ms lower |
+| request for input (protocol version 2) | +0.025 to +0.043 ms |
+| leak check by identity | +0.021 to +0.037 ms |
+| complete log flush | +0.123 to +0.150 ms |
+| all changes | +0.125 to +0.138 ms |
+
+The client process of a warm call takes about 5 % longer than before; p95 moved
+by +0.1 to +0.2 ms. About 0.10 ms of this is the log flush, one message through
+the emulator's own queue (52 µs in isolation). The leak check has no measurable
+cost of its own.
+
+**Interactive.** `make bench-interactive`, run alternately on a build from before these
+changes and on one with all of them, three runs each within the same half hour. Unlike the
+paired baseline, the "before" build also lacks a change to history recall in the plugin,
+which does not run on Enter; 100 calls per row (*first use*: 20). Enter to next prompt in
+milliseconds, run 1 / run 2 / run 3:
+
+| Variant | Case | Median, before | Median, after | p95, before | p95, after |
+| --- | --- | --- | --- | --- | --- |
+| plugin not loaded | ordinary | 10.98 / 11.66 / 10.96 | 11.78 / 11.86 / 10.64 | 15.54 / 13.34 / 16.78 | 16.99 / 15.01 / 14.06 |
+| plugin loaded | ordinary | 12.88 / 12.69 / 13.06 | 12.57 / 12.98 / 11.29 | 16.37 / 16.21 / 16.48 | 19.12 / 15.25 / 14.04 |
+| one-shot | empty | 226.98 / 226.61 / 226.40 | 226.69 / 229.64 / 225.76 | 238.87 / 238.24 / 236.00 | 241.49 / 243.69 / 234.58 |
+| one-shot | upcase | 229.72 / 228.78 / 228.31 | 230.32 / 228.88 / 225.61 | 254.22 / 254.78 / 265.72 | 258.02 / 238.25 / 240.38 |
+| one-shot | a11 | 230.88 / 231.63 / 231.29 | 231.38 / 231.47 / 227.62 | 242.77 / 243.97 / 249.76 | 241.66 / 253.72 / 237.26 |
+| first use, without § | upcase | 267.24 / 258.91 / 255.67 | 259.11 / 255.50 / 251.43 | 290.27 / 267.45 / 306.15 | 267.67 / 270.13 / 260.63 |
+| warm | empty | 16.88 / 16.65 / 14.39 | 16.98 / 9.66 / 14.81 | 20.04 / 19.84 / 17.79 | 20.62 / 13.62 / 19.09 |
+| warm | upcase | 15.56 / 15.43 / 13.00 | 14.54 / 15.36 / 12.82 | 20.88 / 19.02 / 17.53 | 18.11 / 19.02 / 16.92 |
+| warm | a11 | 9.34 / 9.10 / 8.10 | 8.96 / 9.18 / 8.04 | 17.37 / 11.20 / 9.72 | 11.41 / 10.86 / 9.52 |
+| generated line typed directly | direct | 8.78 / 15.50 / 13.25 | 15.93 / 16.07 / 14.02 | 15.07 / 18.26 / 15.83 | 19.71 / 20.92 / 17.52 |
+
+Runs of one build differ by more than the builds differ from each other: typed
+directly, the generated line took 8.78 ms in one run and 15.50 ms in another on the
+same build. This benchmark therefore does not resolve the cost of these changes;
+the paired measurement does. No improvement is claimed.
+
+**Ending with blocked files (W19), paired as above.** The same Mac, busy (load average 37 to
+88). `byte_size()` with 1 KiB, client process, 3 rounds of 1,500 calls per build,
+alternating; the base is the tree of that afternoon without the change. Difference of the
+medians to the base in the three rounds: -0.062, +0.007 and -0.013 ms with the change,
+-0.036, -0.001 and -0.017 ms for a second copy of the base. From `expipe --runtime start` to
+the answering socket, median of 25 starts each: 252.7 ms with the change, 253.4 and 252.4 ms
+for the two copies of the base. No difference beyond the noise.
+
+#### Cost of the look at the code on disk (W20, 2026-12-28)
+
+Paired as above, on macOS with the same machine: the builds without W20 (before) and with it
+side by side, the first one twice as noise control, `byte_size()` with empty input and with
+1 KiB. 1,200 to 2,000 calls per build and case, 30 first calls. The machine was busy (load
+average 15 to 48 on 10 cores), so all times are higher than in the tables above; only the
+differences count. Medians:
+
+| Case | Before | Second copy | W20 |
+| --- | --- | --- | --- |
+| warm call, client process | 4.86 to 4.99 ms | -0.03 to +0.02 ms | +0.03 to +0.05 ms |
+| first call, including the start of the VM | 290.9 ms | -3.2 ms | +7.3 ms |
+
+A warm call takes about 1 % longer, little more than the noise. The first call takes
+about 3 % longer, because the warm-up also exercises crash reports. The VM reported
+about 1 MB more memory. Not measured on Linux, and not with the interactive benchmark,
+which does not resolve such differences.
+
+#### Cost of the stop during a start (W21, 2026-12-29)
+
+macOS, the same machine, busy (load average 20 to 44): the builds without W21 (before)
+and with it in random order, the first one twice as noise control, 18 rounds. Medians:
+
+| Case | Before | Second copy | W21 |
+| --- | --- | --- | --- |
+| `expipe-zsh unload`, no runtime | 2.60 ms | 2.59 ms | 2.52 ms |
+| `expipe-zsh unload`, runtime starting | 4.52 ms | 4.58 ms | 4.50 ms |
+| `expipe-zsh unload`, runtime running | 5.61 ms | 5.66 ms | 5.58 ms |
+| `expipe --runtime start` until the socket answers | 234.5 ms | 237.1 ms | 234.5 ms |
+| first call, including the start of the VM | 271.7 ms | 270.0 ms | 276.5 ms |
+| warm call, client process, 1 KiB, 1,080 calls | 4.44 ms | 4.39 ms | 4.49 ms |
+
+No clear difference. Only the first call is outside the range of the two copies, by 5 ms
+in 18 samples, while the start alone shows nothing. Not measured on Linux. A later change
+made `expipe-zsh unload` slower: without a runtime it now takes about 4 ms, see
+[below](#cost-of-the-release-candidate-2026-12-29).
+
+#### Cost of the release candidate (2026-12-29)
+
+The release candidate tree of that morning, still without the cleanup deadlines ("after"),
+against the tree with the ten changes of 2026-12-28 ("before"), that is, without the later
+fixes. macOS, the same machine, not idle (load average about 4.5 to 7.5 on 10 cores).
+
+**Interactive.** `make bench-interactive` in the order before, after, before, after; 100
+calls per row (*first use*: 20). Enter to next prompt in milliseconds, run 1 / run 2:
+
+| Variant | Case | Median, before | Median, after | p95, before | p95, after |
+| --- | --- | --- | --- | --- | --- |
+| one-shot | empty | 231.41 / 227.61 | 227.46 / 229.08 | 260.53 / 244.58 | 237.89 / 241.59 |
+| one-shot | upcase | 232.21 / 230.41 | 228.49 / 229.53 | 245.88 / 254.03 | 243.61 / 243.63 |
+| one-shot | a11 | 230.82 / 232.11 | 232.22 / 232.61 | 252.36 / 244.44 | 246.31 / 246.17 |
+| first use, without § | upcase | 254.77 / 254.87 | 266.62 / 267.22 | 269.52 / 264.03 | 277.54 / 276.52 |
+| warm | empty | 17.36 / 16.97 | 17.32 / 16.92 | 23.11 / 21.99 | 23.49 / 24.52 |
+| warm | upcase | 14.33 / 15.30 | 14.52 / 15.81 | 18.84 / 22.05 | 19.14 / 23.63 |
+| warm | a11 | 9.95 / 8.98 | 9.43 / 9.56 | 13.25 / 11.83 | 13.84 / 14.27 |
+
+The rows without `|>` and the generated line typed directly are left out: two runs of one
+tree differed by more than the trees.
+
+**Editor and lifecycle.** Two runs per tree with each Zsh (5.9.3 and 5.9), alternating.
+The first call through the client alone: 20 alternating rounds. Medians:
+
+| Case | Before | After |
+| --- | --- | --- |
+| first call, client process, including the start of the VM | 245.9 ms | 254.5 ms |
+| `expipe-zsh unload`, no runtime | 2.14 to 2.19 ms | 4.01 to 4.14 ms |
+| `expipe --runtime stop` | 5.97 to 6.68 ms | 4.88 to 5.16 ms |
+| loading the plugin | 4.07 to 4.12 ms | 4.19 to 4.33 ms |
+
+- The first call in a shell takes about 9 to 12 ms longer. The runtime now loads at its
+  start what it needs to report errors and to end after its files are gone
+  ([W20](#cost-of-the-look-at-the-code-on-disk-w20-2026-12-28)).
+- `expipe-zsh unload` takes about 2 ms longer, because it first removes every binding to its
+  widgets from every keymap.
+- `expipe --runtime stop` is about 1.3 ms faster.
+- Loading the plugin takes about 0.15 ms longer, in all four pairs.
+- Warm and one-shot calls, the start of a shell, the key and `expipe --runtime start` show no
+  difference beyond the noise.
+- Measured separately, after the figures above: the deadline for every step of the cleanup
+  after a call (W23) costs a warm call 0.03 to 0.07 ms. The final tree against the one
+  without that deadline, the real client, six kinds of call, 500 alternating pairs each: the
+  medians of the paired differences are +0.027 to +0.069 ms (+0.4 % to +1.3 %) for calls of
+  4 to 10 ms and -0.130 ms (-0.2 %) for 1 MB of output in 67 ms. The same build against
+  itself gave -0.072 to +0.010 ms. The interactive figures above were not measured again.
+
+**Memory and idle load,** after the changes only: a shell with a runtime started by the key
+has 69.2 MiB of private memory (`footprint`), and five such shells 72.0 MiB each; after a
+small call it is 68.5 and 68.9 MiB. A plain Zsh has 2.1 MiB, and the plugin adds 0.4 MiB.
+The check for the shell every 5 seconds is most of the idle load: with one runtime 118 ms
+of CPU time per minute, 0.2 % of one core.
+
+Not measured: Linux, and more than five shells.
+
+### Cold start of the first implementation (2026-12-27)
+
+These are the figures of the first CLI, before the native client and the
+resident runtime. They were not measured again. A one-shot call today also runs
+the native client first; the one-shot rows above include it.
+
+`make bench` (`scripts/bench.sh`) ran each case as real CLI invocations, each
+a new BEAM: one first call, then 30 timed calls. Median and p95 (nearest rank)
+are over the 30 timed calls; wall clock in milliseconds, measured with Zsh's
+`EPOCHREALTIME`. Cases: **empty** = `expipe -- 'lines()'` with an empty
+file on stdin; **A11** = the A11 expression on `pods.json`; **elixir** =
+`elixir -e ':ok'`, the VM boot alone, for reference. Prod build, run from the
+checkout. Measured on 2026-12-27, before the changes of 2026-12-28, on the same
+machine and images as the platform runs [before the resident
+runtime](#before-the-resident-runtime-2026-12-28).
+
+| Machine | Elixir / OTP | Case | First call | Median | p95 |
+| --- | --- | --- | --- | --- | --- |
+| Apple M1 Pro, 10 CPUs, macOS 27.2 | 1.20.5 / 29 | empty | 230.9 | 233.8 | 258.3 |
+| | | A11 | 243.2 | 241.8 | 266.9 |
+| | | elixir | 199.0 | 206.1 | 257.6 |
+| Linux container, 5 vCPUs on the same host, Debian 13 | 1.18.4 / 27 | empty | 179.7 | 180.3 | 205.3 |
+| | | A11 | 185.2 | 182.4 | 191.0 |
+| | | elixir | 172.2 | 152.6 | 161.9 |
+| Linux container, 5 vCPUs on the same host, Debian 13 | 1.20.4 / 29 | empty | 182.1 | 187.4 | 199.2 |
+| | | A11 | 207.7 | 194.4 | 217.0 |
+| | | elixir | 164.3 | 167.9 | 180.0 |
+| Linux container, 5 vCPUs on the same host, Debian 13 | 1.18.4 / 26 | empty | 187.2 | 188.1 | 207.6 |
+| | | A11 | 190.4 | 191.4 | 205.0 |
+| | | elixir | 162.4 | 161.8 | 180.4 |
+
+The "first call" is the first invocation of the run, not a cold start after a
+reboot: the operating system's file cache was warm from the preceding test
+runs. A truly cold first call was not measured.
+
+### Resident BEAM decision
+
+**First implementation, 2026-12-27.** An expipe call cost 180.3 to 241.8 ms (median) on the
+machines measured. Booting the VM alone (`elixir -e ':ok'`) cost 152.6 to 206.1
+ms, so expipe added 19.5 to 35.7 ms; 84 to 90 percent of every call was `elixir`
+boot, which no change inside expipe can remove. This implementation, which was
+never published, had no resident VM, because that needs owner-only local IPC, cancellation, isolation, a scoped
+environment and working directory, resource limits and restart behavior first.
+
+**Superseded 2026-12-28.** The resident runtime supplies these; see
+[SPEC section 6](SPEC.md#6-resident-runtime). It brings the median of a warm call
+to 9 to 17 ms on the reference Mac.

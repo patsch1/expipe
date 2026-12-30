@@ -1,0 +1,23 @@
+{"apiVersion": "v1", "kind": "List", "items": [
+  {"metadata": {"namespace": "shop", "name": "web-7c9d-abcde"},
+   "spec": {"nodeName": "node-a", "containers": [
+     {"name": "web", "resources": {"requests": {"cpu": "250m", "memory": "256Mi"}}},
+     {"name": "proxy", "resources": {"requests": {"cpu": "50m", "memory": "64Mi"}}}]},
+   "status": {"phase": "Running", "containerStatuses": [
+     {"name": "web", "restartCount": 0, "state": {"running": {}}},
+     {"name": "proxy", "restartCount": 1, "state": {"running": {}}}]}},
+  {"metadata": {"namespace": "shop", "name": "worker-5f6b-fghij"},
+   "spec": {"nodeName": "node-b", "containers": [
+     {"name": "worker", "resources": {"requests": {"cpu": "1", "memory": "1Gi"}}}]},
+   "status": {"phase": "Running", "containerStatuses": [
+     {"name": "worker", "restartCount": 14, "state": {"waiting": {"reason": "CrashLoopBackOff"}}}]}},
+  {"metadata": {"namespace": "metrics", "name": "collector-0"},
+   "spec": {"nodeName": "node-b", "containers": [
+     {"name": "collector", "resources": {"requests": {"cpu": "500m", "memory": "512Mi"}}}]},
+   "status": {"phase": "Running", "containerStatuses": [
+     {"name": "collector", "restartCount": 0, "state": {"running": {}}}]}},
+  {"metadata": {"namespace": "metrics", "name": "report-1"},
+   "spec": {"containers": [
+     {"name": "report", "resources": {}}]},
+   "status": {"phase": "Pending"}}
+]}

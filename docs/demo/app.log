@@ -1,0 +1,5 @@
+2026-12-01T10:00:01Z INFO web started
+2026-12-01T10:00:02Z ERROR db timeout after 5000 ms
+2026-12-01T10:00:03Z WARN web slow request /api/items 1200 ms
+2026-12-01T10:00:04Z ERROR web upstream returned 502
+2026-12-01T10:00:05Z INFO web request /api/items 35 ms

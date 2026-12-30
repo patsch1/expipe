@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stand-in for `elixir` on PATH in spy sessions. The plugin only checks that
+# it exists; it must never be run by the editor tests.
+echo "elixir stub must not run" >&2
+exit 99

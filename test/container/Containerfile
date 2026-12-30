@@ -1,0 +1,24 @@
+# Linux test image for expipe: Elixir (from the base image), zsh, make, a C
+# compiler for the native client, and git for the examples of the cookbook.
+#
+# The image holds only the toolchain. scripts/container-test.sh mounts the
+# checkout read-only, copies it into the container and runs the suites with
+# networking disabled. Network access is needed only here, at build time,
+# to pull the base image and install zsh, make, gcc and git from Debian.
+#
+#   podman build --build-arg BASE_IMAGE=docker.io/hexpm/elixir:<tag> \
+#     -f test/container/Containerfile -t expipe-test test/container
+
+ARG BASE_IMAGE=docker.io/hexpm/elixir:1.20.4-erlang-29.1.1-debian-trixie-20261005-slim
+FROM ${BASE_IMAGE}
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      zsh make gcc git libc6-dev ca-certificates procps \
+ && rm -rf /var/lib/apt/lists/*
+
+# Run the tests as an ordinary user, as a contributor would.
+RUN useradd --create-home --uid 1000 --shell /bin/sh tester
+USER tester
+WORKDIR /home/tester
+ENV LANG=C.UTF-8 LC_ALL=C.UTF-8

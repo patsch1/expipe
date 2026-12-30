@@ -1,0 +1,16 @@
+/_build/
+/bin/
+/cover/
+/deps/
+/doc/
+erl_crash.dump
+*.ez
+/tmp/
+.DS_Store
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+.elixir_ls/
+.claude/settings.local.json

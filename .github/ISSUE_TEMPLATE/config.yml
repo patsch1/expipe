@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/patsch1/expipe/security
+    about: Please report it privately with "Report a vulnerability", not as an issue.
+  - name: Messages and known limitations
+    url: https://github.com/patsch1/expipe/blob/main/docs/TROUBLESHOOTING.md
+    about: Many messages and the known limitations are explained here.

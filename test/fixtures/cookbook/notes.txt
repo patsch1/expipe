@@ -1,0 +1,3 @@
+The deploy failed because the queue was full.
+Restart the worker, then check the queue again.
+If the queue is empty, close the ticket.

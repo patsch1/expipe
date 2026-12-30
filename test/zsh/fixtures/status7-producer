@@ -1,0 +1,5 @@
+#!/bin/sh
+# C05: abc on stdout, a notice on stderr, exit status 7.
+printf 'abc'
+echo 'producer-notice' >&2
+exit 7

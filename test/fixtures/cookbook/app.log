@@ -1,0 +1,10 @@
+2026-12-01T10:00:01Z INFO web started
+2026-12-01T10:00:02Z ERROR db timeout after 5000 ms
+2026-12-01T10:00:03Z WARN web slow request 1200 ms
+2026-12-01T10:00:31Z ERROR web upstream returned 502
+2026-12-01T10:01:04Z ERROR db timeout after 5003 ms
+2026-12-01T10:01:10Z ERROR web upstream returned 502
+2026-12-01T10:01:12Z ERROR worker job 8841 failed
+2026-12-01T10:03:40Z INFO worker job 8842 done
+2026-12-01T10:03:41Z ERROR db timeout after 5001 ms
+2026-12-01T10:03:59Z INFO web stopped

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Wrapper for end-to-end tests: runs the real CLI ($EXPIPE_REAL) with the
+# same argv and stdin, records stdout, stderr and the exit status under
+# $REC_DIR, then replays them to the terminal.
+dir=${REC_DIR:?REC_DIR not set}
+n=$(( $(cat "$dir/count" 2>/dev/null || echo 0) + 1 ))
+printf '%s' "$n" > "$dir/count"
+"${EXPIPE_REAL:?EXPIPE_REAL not set}" "$@" > "$dir/$n.out" 2> "$dir/$n.err"
+rc=$?
+printf '%s' "$rc" > "$dir/$n.rc"
+cat "$dir/$n.out"
+cat "$dir/$n.err" >&2
+exit "$rc"

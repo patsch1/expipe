@@ -1,0 +1,12 @@
+{"Reservations": [
+  {"Instances": [
+    {"InstanceId": "i-example-0001", "InstanceType": "t3.small", "State": {"Name": "running"},
+     "Tags": [{"Key": "Name", "Value": "web-1"}, {"Key": "team", "Value": "shop"}]},
+    {"InstanceId": "i-example-0002", "InstanceType": "t3.small", "State": {"Name": "stopped"},
+     "Tags": [{"Key": "Name", "Value": "web-2"}, {"Key": "team", "Value": "shop"}]}]},
+  {"Instances": [
+    {"InstanceId": "i-example-0003", "InstanceType": "m6i.large", "State": {"Name": "running"},
+     "Tags": [{"Key": "Name", "Value": "db-1"}]},
+    {"InstanceId": "i-example-0004", "InstanceType": "t3.nano", "State": {"Name": "running"}},
+    {"InstanceId": "i-example-0005", "InstanceType": "t3.micro", "State": {"Name": "running"}, "Tags": []}]}
+]}

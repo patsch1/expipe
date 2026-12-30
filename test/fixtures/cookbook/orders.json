@@ -1,0 +1,8 @@
+{"page": 1, "orders": [
+  {"id": 101, "status": "paid", "customer": {"name": "Example Bakery"}, "lines": [
+    {"sku": "A-1", "qty": 2, "cents": 450}, {"sku": "B-7", "qty": 1, "cents": 1999}]},
+  {"id": 102, "status": "open", "customer": {"name": "Sample Cafe"}, "lines": [
+    {"sku": "A-1", "qty": 10, "cents": 450}]},
+  {"id": 103, "status": "paid", "customer": {"name": "Example Bakery"}, "lines": [
+    {"sku": "C-3", "qty": 3, "cents": 250}]}
+]}

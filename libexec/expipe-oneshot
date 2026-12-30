@@ -1,0 +1,184 @@
+#!/bin/sh
+# expipe one-shot launcher: evaluates `input |> EXPRESSION` on a fresh local
+# BEAM.
+#
+#   printf 'a\nb\na\n' | expipe 'lines() |> Enum.uniq() |> Enum.join(",")'
+#
+# The native client (client/expipe.c) runs it whenever a call does not go to
+# the resident runtime. Without a C compiler bin/expipe is a symlink to it.
+#
+# POSIX sh. Starts exactly one `elixir` process; no Mix, no project discovery,
+# no network. Exit 127 if `elixir` or the compiled code cannot be found.
+
+die() {
+  printf 'expipe: %s\n' "$1" >&2
+  exit 127
+}
+
+# Options of the native client that also reach this script when it is
+# installed as `expipe` itself.
+case ${1-} in
+  --one-shot) shift ;;
+  --runtime)
+    printf 'expipe: the resident runtime needs the native client; this is the one-shot launcher\n' >&2
+    exit 2
+    ;;
+esac
+
+# The expression must see the environment of the caller, as in the resident
+# runtime. But sh exports a variable again, with the new value, when a script
+# assigns to one that it got from its environment. So the caller's values of all
+# names that are assigned below (first line; a test compares it with this file)
+# and by the script `elixir` (second line) travel as __EXPIPE_SAVED_NAME, and
+# Expipe.CLI.main/1 puts them back. `erl` also extends PATH, and `cd` sets
+# OLDPWD. Names that start with __EXPIPE_ are reserved for this.
+# SHELLOPTS: bash, as /bin/sh, takes its options from it if it is exported, and
+# writes every `set` back, also that of the script `elixir`. bash always has
+# this variable; main/1 puts it back only if it is exported.
+for __EXPIPE_NAME in SHELLOPTS PATH OLDPWD self link libexecdir fix base ebin elixir_path user_cwd blank \
+  ELIXIR_VERSION ERL ERL_EXEC MODE I E LENGTH S C VAL SELF SCRIPT_PATH ERTS_BIN; do
+  eval "unset __EXPIPE_SAVED_$__EXPIPE_NAME
+    [ -z \"\${$__EXPIPE_NAME+x}\" ] ||
+      export __EXPIPE_SAVED_$__EXPIPE_NAME=\"\$$__EXPIPE_NAME\""
+done
+unset __EXPIPE_NAME
+
+# After the copies, which must have the options of the caller. +a: with an
+# allexport from SHELLOPTS the expression would see the variables of this script.
+set +a -u
+
+# Resolve this script's real directory through any chain of symlinks without
+# relying on `readlink -f`, which older macOS releases lack.
+self=$0
+while [ -h "$self" ]; do
+  link=$(readlink -- "$self") || die "cannot resolve symlink $self"
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname -- "$self")/$link ;;
+  esac
+done
+# The cd error output is discarded: in a deleted current directory bash, as
+# /bin/sh, complains on every cd although the target exists.
+libexecdir=$(CDPATH='' cd -- "$(dirname -- "$self")" 2>/dev/null && pwd -P) ||
+  die "cannot locate $self"
+
+# Compiled modules: explicit override, installed layout, git checkout.
+fix="run 'make build' in the expipe checkout"
+base=${libexecdir%/*}
+if [ -n "${EXPIPE_EBIN:-}" ]; then
+  ebin=$EXPIPE_EBIN
+elif [ -f "$base/ebin/Elixir.Expipe.CLI.beam" ]; then
+  ebin=$base/ebin
+elif [ -d "$base/_build" ] || [ -f "$base/mix.exs" ]; then
+  ebin=$base/_build/prod/lib/expipe/ebin
+else
+  ebin=$base/ebin
+  fix='install expipe again'
+fi
+if [ ! -f "$ebin/Elixir.Expipe.CLI.beam" ]; then
+  die "compiled code not found in $ebin; $fix"
+fi
+ebin=$(CDPATH='' cd -- "$ebin" 2>/dev/null && pwd -P) || die "cannot access $ebin"
+
+# Directories of the `elixir` and `erl` to use, for example those that a package
+# depends on; they go in front of PATH. `make install ELIXIR_PATH=DIR:DIR` fills
+# this in. Empty: PATH decides. The expression sees the PATH of the caller.
+elixir_path=''
+[ -z "$elixir_path" ] || PATH=$elixir_path:${PATH-}
+command -v elixir >/dev/null 2>&1 ||
+  die "elixir not found on PATH; install Elixir 1.18 or newer and make sure 'elixir' is on PATH"
+
+# Erlang's interactive code path contains "." (the current directory): first
+# on OTP 26 and older, last on newer releases. A planted .beam file there
+# could be loaded instead of a module that is not loaded yet, even during VM
+# boot and even for standard library modules. So the VM starts in the
+# trusted ebin directory; Expipe.CLI.main/1 removes "." from the code path
+# and only then changes back to the caller's directory, __EXPIPE_CWD. The
+# shells that start erl reset PWD, so it is passed on as __EXPIPE_PWD. When
+# the current directory is gone (deleted) or cannot be resolved, the
+# expression runs in /.
+# The x keeps line feeds at the end of the name.
+if user_cwd=$(pwd -P 2>/dev/null && printf x) && user_cwd=${user_cwd%?x} &&
+  [ -n "$user_cwd" ] && [ -d "$user_cwd" ]; then
+  __EXPIPE_PWD=${PWD:-$user_cwd}
+  __EXPIPE_CWD=$user_cwd
+else
+  __EXPIPE_PWD=/
+  __EXPIPE_CWD=/
+fi
+export __EXPIPE_CWD __EXPIPE_PWD
+cd -- "$ebin" 2>/dev/null || die "cannot enter $ebin"
+
+# With descriptor 1 closed (`>&-`) the VM would open /dev/null in its place
+# and the result would vanish with status 0. `true 3>&1` fails exactly when
+# descriptor 1 is not open; true is a regular builtin, so the failed
+# redirection does not end the script.
+if ! { true 3>&1; } 2>/dev/null; then
+  printf 'expipe: cannot write to standard output\n' >&2
+  exit 1
+fi
+
+# True if the CLI answers these arguments without an expression: --help,
+# --version and every usage error. This must stay in step with parse_args/1 in
+# lib/expipe/cli.ex. It may be true only if the CLI is certain not to evaluate,
+# because the input is then withheld. So only ASCII whitespace counts as blank
+# here, while the CLI also trims other Unicode whitespace.
+without_expression() {
+  case ${1-} in
+    -- | '|>') shift ;;
+    -*) return 0 ;;
+  esac
+  [ "$#" -eq 1 ] || return 0
+  blank=$(printf ' \t\r\v\f\n.')
+  blank=${blank%.}
+  case $1 in
+    *[!"$blank"]*) return 1 ;;
+  esac
+}
+
+# The VM's terminal driver starts reading stdin during boot, on OTP 26 and 27
+# whether or not the CLI asks for it. A call that needs no input therefore gets
+# /dev/null, whatever stdin is. Syntax errors are found only in the VM.
+if without_expression "$@"; then
+  exec </dev/null
+# On a directory the reader crashes, and OTP 26 and 27 then hang instead of
+# reporting it.
+elif [ -d /dev/stdin ]; then
+  printf 'expipe: cannot read standard input: illegal operation on a directory\n' >&2
+  exit 1
+fi
+
+# A crash dump could contain the input; never write one to the current directory.
+ERL_CRASH_DUMP_SECONDS=${ERL_CRASH_DUMP_SECONDS:-0}
+export ERL_CRASH_DUMP_SECONDS
+
+# +Bd: Ctrl+C (SIGINT) terminates the VM at once instead of opening the
+# BREAK menu, which would otherwise read from the terminal.
+# +fnu: treat file names as UTF-8 even in a C/POSIX locale. On Linux Elixir
+# otherwise prints a latin1 "native name encoding" warning on every call.
+# -kernel standard_io_encoding latin1: the terminal driver passes stdin bytes
+# through unchanged. Under a UTF-8 locale OTP 27 otherwise decodes piped
+# input as UTF-8 before Expipe.Input reads it, so valid UTF-8 was rejected
+# or re-encoded. Expipe.Input.read/1 switches output to unicode after the end
+# of the input, not earlier: OTP 26 and 27 read stdin from boot on.
+# Expipe.CLI reports other modules that are missing or that this Erlang cannot
+# load, and an Elixir that is too old. It cannot do so for itself, so the second
+# expression does. The first one means
+#   if Expipe.CLI can be loaded, Expipe.CLI.main(argv), else :erlang.is_list(argv)
+# and main/1 never returns, so the second one is normally not even parsed. The
+# first one has only calls of functions because `if`, `case`, `&` and the like
+# make the VM load more of the compiler, 2 to 3 ms in every call.
+# Everything after `--` reaches Expipe.CLI unchanged via System.argv/0; the
+# elixir script passes it behind -extra, so erl does not interpret it either.
+# +u: with an exported SHELLOPTS the script `elixir` would inherit nounset, and it
+# reads variables that are not set.
+set +u
+exec elixir --erl "+Bd +fnu -kernel standard_io_encoding latin1" \
+  -pa "$ebin" \
+  -e ':erlang.apply(
+  :proplists.get_value(:module, [:code.ensure_loaded(Expipe.CLI)], :erlang),
+  :proplists.get_value(:erlang.element(1, :code.ensure_loaded(Expipe.CLI)), [module: :main], :is_list),
+  [System.argv()])' \
+  -e '
+IO.puts(:stderr, "expipe: the compiled code in #{File.cwd!()} is incomplete or was built for a newer Erlang/OTP than #{System.otp_release()}; build and install expipe again")
+System.halt(127)' -- "$@"

@@ -1,0 +1,420 @@
+defmodule Expipe.CLITest do
+  use ExUnit.Case, async: true
+
+  alias Expipe.CLI
+
+  # Runs the CLI core with injected devices. `stdin` is a binary, or :forbidden
+  # to assert that standard input is never read.
+  defp cli(argv, stdin) do
+    {:ok, out} = StringIO.open("")
+    {:ok, err} = StringIO.open("")
+    test = self()
+
+    read =
+      case stdin do
+        :forbidden -> fn -> {send(test, :stdin_read), {:ok, ""}} |> elem(1) end
+        data -> fn -> {:ok, data} end
+      end
+
+    code = CLI.run(argv, stdin: read, stdout: out, stderr: err)
+    {_, out_s} = StringIO.contents(out)
+    {_, err_s} = StringIO.contents(err)
+    {code, out_s, err_s}
+  end
+
+  describe "arguments" do
+    test "--help prints usage on stdout, exits 0 and never reads stdin" do
+      assert {0, out, ""} = cli(["--help"], :forbidden)
+      assert out =~ "Usage: expipe [--] EXPRESSION"
+      refute_received :stdin_read
+    end
+
+    test "--version prints the version, exits 0 and never reads stdin" do
+      version = Mix.Project.config()[:version]
+      assert {0, "expipe #{version}\n", ""} == cli(["--version"], :forbidden)
+      refute_received :stdin_read
+    end
+
+    test "C01 missing expression exits 2 without reading stdin" do
+      assert {2, "", err} = cli([], :forbidden)
+      assert err =~ "expipe: missing EXPRESSION"
+      assert err =~ "Usage:"
+      refute_received :stdin_read
+    end
+
+    test "C01 extra arguments exit 2 without reading stdin" do
+      assert {2, "", err} = cli(["lines()", "extra"], :forbidden)
+      assert err =~ "exactly one EXPRESSION"
+      assert {2, "", _} = cli(["--", "lines()", "extra"], :forbidden)
+      refute_received :stdin_read
+    end
+
+    test "C01 empty or whitespace-only expression exits 2 without reading stdin" do
+      assert {2, "", err} = cli([""], :forbidden)
+      assert err =~ "empty EXPRESSION"
+      assert {2, "", _} = cli(["  \n\t"], :forbidden)
+      assert {2, "", _} = cli(["--", ""], :forbidden)
+      refute_received :stdin_read
+    end
+
+    test "unknown options exit 2" do
+      assert {2, "", err} = cli(["-x"], :forbidden)
+      assert err =~ "unknown option"
+      refute_received :stdin_read
+    end
+
+    test "-- ends option parsing so an expression may start with -" do
+      # Piping into a unary operator is an Elixir error, which proves the
+      # expression reached Elixir instead of being taken as an option.
+      assert {1, "", err} = cli(["--", "-String.to_integer()"], "3")
+      assert err =~ "piping into a unary operator"
+      assert {2, "", _} = cli(["-String.to_integer()"], :forbidden)
+      assert {0, "--help\n", ""} = cli(["--", "then(fn _ -> \"--help\" end)"], "")
+      assert {0, ~s(["b"]\n), ""} = cli(["--", ~s{lines() |> Kernel.--(["a"])}], "a\nb\n")
+    end
+
+    test "'|>' marks the next argument as the expression, exactly like --" do
+      for {expr, input} <- [
+            {~s{lines() |> Enum.join(",")}, "a\nb\n"},
+            {"-String.to_integer()", "3"},
+            {~s{then(fn _ -> "--help" end)}, ""},
+            {"Enum.map(", "a"},
+            {"nope()", "a"}
+          ] do
+        assert cli(["|>", expr], input) == cli(["--", expr], input)
+      end
+
+      assert {0, "a,b\n", ""} = cli(["|>", ~s{lines() |> Enum.join(",")}], "a\nb\n")
+    end
+
+    test "C01 '|>' without exactly one non-empty expression exits 2 without reading stdin" do
+      assert {2, "", err} = cli(["|>"], :forbidden)
+      assert err =~ "missing EXPRESSION"
+      assert err =~ "Usage:"
+      assert {2, "", err} = cli(["|>", "lines()", "extra"], :forbidden)
+      assert err =~ "exactly one EXPRESSION"
+      assert {2, "", err} = cli(["|>", "  "], :forbidden)
+      assert err =~ "empty EXPRESSION"
+      refute_received :stdin_read
+    end
+
+    test "blanks around the expression keep the result; columns count them" do
+      for marker <- ["--", "|>"] do
+        assert {0, "AB\n", ""} = cli([marker, "  String.trim() |> String.upcase() \t "], " ab ")
+        assert {0, "AB\n", ""} = cli([marker, "\tString.upcase()  "], "ab")
+
+        assert {2, "", err} = cli([marker, "   Enum.map(  "], :forbidden)
+        assert err =~ ~r/^expipe: 1:12: syntax error: missing terminator: \)/
+
+        assert {1, "", err} = cli([marker, "   lines() |> nope()  "], "a")
+        assert err =~ "expipe: 1:15: error: undefined function nope/1"
+
+        assert {0, "1\n", err} = cli([marker, "   then(fn x -> 1 end)  "], "a")
+        assert err =~ ~r/^expipe: 1:12: warning: variable "x" is unused/
+      end
+
+      refute_received :stdin_read
+    end
+
+    test "--help names the form written by the Zsh plugin" do
+      assert {0, out, ""} = cli(["--help"], :forbidden)
+      assert out =~ ~r/^ +'\|>' .*Zsh plugin$/m
+    end
+
+    test "--help describes the resident runtime; its options are not parsed here" do
+      assert {0, out, ""} = cli(["--help"], :forbidden)
+      assert out =~ "Resident runtime"
+      assert out =~ ~r/^ +--one-shot /m
+      assert out =~ ~r/^ +--runtime status\|start\|stop /m
+      assert {2, "", err} = cli(["--one-shot", "lines()"], :forbidden)
+      assert err =~ "unknown option --one-shot"
+      assert {2, "", err} = cli(["--runtime", "status"], :forbidden)
+      assert err =~ "unknown option --runtime"
+      refute_received :stdin_read
+    end
+
+    test "a plain expression without --" do
+      assert {0, "a,b\n", ""} = cli([~s{lines() |> Enum.uniq() |> Enum.join(",")}], "a\nb\na\n")
+    end
+  end
+
+  describe "exit codes and streams" do
+    test "C02 syntax error exits 2 with a location and no stdout, before reading stdin" do
+      assert {2, "", err} = cli(["Enum.map("], :forbidden)
+      assert err =~ ~r/^expipe: 1:9: syntax error: missing terminator: \)/
+      refute_received :stdin_read
+    end
+
+    test "C02 a second top-level expression exits 2" do
+      assert {2, "", err} = cli(["String.trim(); String.upcase()"], :forbidden)
+      assert err =~ "exactly one expression"
+    end
+
+    test "C03 invalid UTF-8 input exits 1 without echoing input" do
+      assert {1, "", err} = cli(["String.length()"], <<"secret", 0xFF>>)
+      assert err == "expipe: input is not valid UTF-8 (first invalid byte at offset 6)\n"
+    end
+
+    test "C03 compile error exits 1 with location" do
+      assert {1, "", err} = cli(["lines() |> nope()"], "a")
+      assert err =~ "expipe: 1:12: error: undefined function nope/1"
+    end
+
+    test "C03 runtime error exits 1 with banner only" do
+      assert {1, "", "expipe: ** (RuntimeError) boom\n"} =
+               cli([~s{then(fn _ -> raise "boom" end)}], "a")
+    end
+
+    test "warnings go to stderr and keep exit 0" do
+      assert {0, "1\n", err} = cli(["then(fn x -> 1 end)"], "a")
+      assert err =~ ~r/^expipe: 1:9: warning: variable "x" is unused/
+    end
+
+    test "a result whose Inspect implementation raises exits 1 with a bounded message" do
+      expr = ~S|then(&%Date{year: &1, month: 1, day: 1, calendar: Calendar.ISO})|
+      assert {1, "", err} = cli([expr], String.duplicate("SECRET", 1_000))
+      assert err =~ ~r/\Aexpipe: cannot render result: /
+      refute err =~ "Inspect.Error"
+      assert [_] = String.split(err, "\n", trim: true)
+      assert byte_size(err) < 400
+    end
+
+    test "IO.puts/1 output appears once and its :ok result is printed" do
+      # IO.puts writes to the group leader, not to the injected device.
+      output =
+        ExUnit.CaptureIO.capture_io(fn ->
+          assert {0, ":ok\n", ""} = cli(["IO.puts()"], "hi")
+        end)
+
+      assert output == "hi\n"
+    end
+  end
+
+  describe "bounded diagnostics" do
+    test "a huge exception message is cut on a character boundary" do
+      input = String.duplicate("ä", 100_000)
+      assert {1, "", err} = cli(["then(&raise/1)"], input)
+      assert String.valid?(err)
+      assert byte_size(err) < 1_000
+      assert err =~ "…\n"
+      assert [_] = String.split(err, "\n", trim: true)
+    end
+
+    test "KeyError over a large map does not dump the input" do
+      input = JSON.encode!(Map.new(1..5_000, &{"key#{&1}", String.duplicate("v", 50)}))
+      assert {1, "", err} = cli(["json() |> Map.fetch!(\"missing\")"], input)
+      assert err =~ "KeyError"
+      assert byte_size(err) < 1_000
+    end
+
+    test "to_json on a tuple over a large input does not dump it" do
+      input = String.duplicate("line\n", 100_000)
+      assert {1, "", err} = cli(["lines() |> List.to_tuple() |> to_json()"], input)
+      assert byte_size(err) < 1_000
+    end
+
+    test "control characters from data are escaped" do
+      assert {1, "", err} = cli(["then(&raise/1)"], "a\e[31mred\nb")
+      refute err =~ "\e"
+      assert err =~ "\\x1B[31mred b"
+    end
+
+    test "format_message/1 caps length" do
+      msg = CLI.format_message(String.duplicate("x", 10_000))
+      assert String.length(msg) <= 301
+      assert String.ends_with?(msg, "…")
+    end
+  end
+
+  # The compiler asks for the callbacks, too; it gets an answer.
+  defmodule Broken do
+    def behaviour_info(_),
+      do: if(:persistent_term.get(__MODULE__, false), do: raise("boom"), else: [])
+  end
+
+  defmodule UsesBroken do
+    @behaviour Broken
+    def abc, do: 1
+  end
+
+  describe "first use" do
+    @shell_hint "expipe: everything after |> is Elixir; to continue in the shell use: " <>
+                  "COMMAND | expipe 'ELIXIR' > FILE\n"
+    @enum_hint "expipe: a string is not a list; divide it first, " <>
+                 "for example with lines() or json()\n"
+
+    test "U02 a misspelled function names the similar ones, without arguments" do
+      assert {1, "", err} = cli(["Enum.frequences()"], "secret-input")
+
+      assert err =~
+               ~r"^expipe: \*\* \(UndefinedFunctionError\) function Enum.frequences/1 is undefined or private\. Did you mean: \* frequencies/1( \* \w+/\d)*\n$"
+    end
+
+    test "U02 no suggestion for a missing module or a message of the user" do
+      assert {1, "", err} = cli(["NoSuch.lenght()"], "secret-input")
+      refute err =~ "Did you mean"
+      refute err =~ "secret"
+
+      raised =
+        ~s{%UndefinedFunctionError\{message: "mine", module: Enum, function: :mapp, arity: 2\}}
+
+      assert {1, "", err} = cli(["then(fn _ -> raise #{raised} end)"], "")
+      assert err == "expipe: ** (UndefinedFunctionError) mine\n"
+
+      incomplete = "then(fn _ -> raise UndefinedFunctionError, module: Enum, function: 1 end)"
+      assert {1, "", "expipe: ** (UndefinedFunctionError) " <> _} = cli([incomplete], "")
+    end
+
+    # blame/2 asks the behaviours of the module for their callbacks.
+    test "U02 a behaviour that raises does not replace the error" do
+      :persistent_term.put(Expipe.CLITest.Broken, true)
+      assert {1, "", err} = cli(["then(fn _ -> Expipe.CLITest.UsesBroken.abd() end)"], "")
+
+      assert err ==
+               "expipe: ** (UndefinedFunctionError) function " <>
+                 "Expipe.CLITest.UsesBroken.abd/0 is undefined or private\n"
+    after
+      :persistent_term.erase(Expipe.CLITest.Broken)
+    end
+
+    test "U02 other errors get no blame details" do
+      assert {1, "", err} = cli(["then(&Integer.parse(&1, :bad))"], "secret-input")
+      refute err =~ "attempted function clauses"
+      refute err =~ "secret"
+    end
+
+    test "U03 shell syntax after the expression adds one hint" do
+      for tail <- [
+            " > out.txt",
+            " >out.txt",
+            " >> out.txt",
+            " > /tmp/x",
+            " > ~/x",
+            " > ./x",
+            " > $DIR/x",
+            " > logs/out.txt",
+            " 2>/dev/null",
+            " 2> err.txt",
+            " 2>&1",
+            " > out.txt 2>&1",
+            " &> out.txt",
+            " > out.tar.gz",
+            " < in.txt",
+            " >| out.txt",
+            " >> out",
+            " 2> err",
+            " 2>err",
+            " &> log",
+            " >| out",
+            " > out",
+            " >out ",
+            " | sort | uniq -c | sort -rn | head -5 | tee x | cat | cat > out.txt 2>&1",
+            " | grep ERROR",
+            " | wc -l",
+            " | sort | uniq -c",
+            " | awk '{print $1}'",
+            " | grep '[a]' > out.txt",
+            " | less",
+            " &",
+            " & "
+          ] do
+        assert {^tail, {status, "", err}} = {tail, cli(["lines() |> length()" <> tail], "a")}
+        assert status in [1, 2]
+        assert {tail, true} == {tail, String.ends_with?(err, "\n" <> @shell_hint)}
+        assert length(String.split(err, @shell_hint)) == 2
+        assert err =~ ~r/^expipe: 1:\d+: /
+      end
+    end
+
+    test "U03 an ordinary Elixir error gets no hint" do
+      for expression <- [
+            "lines() |> nope()",
+            "Enum.map(",
+            "String.trim())",
+            "lines() |> lenght() > length([1])",
+            "lines() |> nope() <> to_string(1)",
+            "then(fn s -> s > limit end)",
+            "lines() |> lenght() > 1.5",
+            "lines() |> lenght() > 3",
+            ~s{lines() |> lenght() > String.length("a.b")},
+            "lines() |> lenght() >= 3 && true",
+            "nope() || true",
+            "lines() |> Enum.map(fn [h | t] -> tt end)",
+            "json() |> then(&%{&1 | a: nope})",
+            "json() |> then(&%{&1 | a: nope}",
+            ~s{nope("a | grep b")},
+            ~s{nope("a > out.txt")},
+            ~s{nope("a > out.txt},
+            "nope(~r/a | b/)",
+            "nope() # as in | sort > out.txt",
+            "Enum.map(&",
+            "lines() | length()",
+            "lines() | Enum.count()",
+            "lines() |> Enum.map(& &1 > ab.c)",
+            "String.trim(); String.upcase()"
+          ] do
+        assert {status, "", err} = cli([expression], "a")
+        assert {expression, true} == {expression, status in [1, 2]}
+        assert {expression, false} == {expression, err =~ "everything after"}
+      end
+    end
+
+    # Regression: every operator had the text before it parsed again.
+    test "U03 the check for the hint is short for a long expression" do
+      for n <- [400, 5_000] do
+        expression = "nope([" <> String.duplicate("[1 | a ], ", n) <> "0])"
+        {time, {1, "", err}} = :timer.tc(fn -> cli([expression], "a") end)
+        refute err =~ "everything after"
+        assert time < 3_000_000
+      end
+    end
+
+    test "U03 valid Elixir stays silent, a runtime error gets no hint" do
+      assert {0, "true\n", ""} = cli(["lines() |> length() > 0"], "a")
+      assert {0, "false\n", ""} = cli([~s{String.trim() > "out.txt"}], "a")
+      assert {0, "[\"2\"]\n", ""} = cli(["lines() |> then(fn [_ | t] -> t end)"], "1\n2")
+      assert {1, "", err} = cli([~s{then(fn _ -> raise "a" end) # | grep b}], "a")
+      refute err =~ "everything after"
+      assert {1, "", err} = cli([~s{then(fn _ -> raise "a | grep b" end)}], "a")
+      refute err =~ "everything after"
+    end
+
+    test "U04 Enum on a string adds one hint and no more of the input" do
+      for expression <- [
+            "Enum.count()",
+            "String.trim() |> Enum.map(& &1)",
+            "then(&for(x <- &1, do: x))"
+          ] do
+        assert {1, "", err} = cli([expression], "secret")
+
+        # Elixir 1.18 says "for type BitString"; the list of implementations
+        # that can follow has another form there, too.
+        assert [error, hint] = String.split(err, "\n", parts: 2)
+        assert error =~ ~r/^expipe: .*Enumerable not implemented for (type )?BitString/
+        assert length(String.split(err, "secret")) <= 2
+        assert hint == @enum_hint
+      end
+    end
+
+    test "U04 no hint for other values and protocols" do
+      for expression <- [
+            "String.to_integer() |> Enum.count()",
+            "then(fn s -> Enum.count({s}) end)",
+            "then(&Enum.into([1], &1))",
+            "then(fn s -> to_string({s}) end)"
+          ] do
+        assert {1, "", err} = cli([expression], "1")
+        refute err =~ "divide"
+      end
+    end
+
+    test "U07 the warning about an ambiguous pipe is a complete sentence" do
+      assert {1, "", err} = cli(["grep app"], "a b\n")
+      assert [warning, error, ""] = String.split(err, "\n")
+      assert warning =~ ~r/^expipe: 1:1: warning: parentheses are required/
+      assert String.ends_with?(warning, "should be written as foo(1) |> bar(2) |> baz(3)")
+      refute err =~ "found at"
+      assert error =~ "undefined function grep/2"
+    end
+  end
+end

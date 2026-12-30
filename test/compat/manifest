@@ -1,0 +1,19 @@
+# Upstream code for the compatibility tests, pinned. One item per line:
+#
+#   name  version  platform  sha256-of-the-archive  url
+#
+# platform: `any`, or OS-ARCH as printed by `uname -sm`. An archive with one
+# top directory is unpacked without it. The checksums of Starship are the ones
+# published with the release. GitHub generates the source archives and
+# publishes no checksum for them; theirs were recorded on 2026-12-28.
+#
+# scripts/fetch-compat.sh downloads and verifies; the tests use no network.
+ohmyzsh aa66aabd6b64e90c66d9e177bcd0d8e01c0201a5 any ee3a643986ede2ccc91252d121b419843468eea36ecd6ab0f3cdfdd99acf1789 https://github.com/ohmyzsh/ohmyzsh/archive/aa66aabd6b64e90c66d9e177bcd0d8e01c0201a5.tar.gz
+powerlevel10k v1.21.0 any 352e277a60dbdda0a2005758b0c20b35e04a315b98f06bb8a75ef649e9b8c881 https://github.com/romkatv/powerlevel10k/archive/refs/tags/v1.21.0.tar.gz
+zsh-autosuggestions v0.7.1 any 0df7affff21cd87ed298e6a3970ed08a1dd66a6efa676454ee5b091ad503badf https://github.com/zsh-users/zsh-autosuggestions/archive/refs/tags/v0.7.1.tar.gz
+zsh-syntax-highlighting 0.8.0 any 5981c19ebaab027e356fe1ee5284f7a021b89d4405cc53dc84b476c3aee9cc32 https://github.com/zsh-users/zsh-syntax-highlighting/archive/refs/tags/0.8.0.tar.gz
+fast-syntax-highlighting v1.56 any 9e5045510ef86beae658b5fcf58e7b6c76f5b63788498b956d54bc1038faa806 https://github.com/zdharma-continuum/fast-syntax-highlighting/archive/refs/tags/v1.56.tar.gz
+zsh-vi-mode v0.14.0 any 0305acf14a28fb45f7cc1f12e45f7985d9ddc78c8c488838f004667b22e44f86 https://github.com/jeffreytse/zsh-vi-mode/archive/refs/tags/v0.14.0.tar.gz
+starship v1.28.1 Darwin-arm64 96fa6d873e164a4a426bdf4189858c6b8ccf7d29375ca2f5b2e6f8082509c8e5 https://github.com/starship/starship/releases/download/v1.28.1/starship-aarch64-apple-darwin.tar.gz
+starship v1.28.1 Linux-x86_64 e37c84a07c3ed34da273934c2474380ddac1f1c67a6593051e8a938b04e3e168 https://github.com/starship/starship/releases/download/v1.28.1/starship-x86_64-unknown-linux-musl.tar.gz
+starship v1.28.1 Linux-aarch64 d75976c3c9dc52da148657e7615ac04f7aa93ae0c87e5c67cd938e252812bdb4 https://github.com/starship/starship/releases/download/v1.28.1/starship-aarch64-unknown-linux-musl.tar.gz

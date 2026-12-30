@@ -1,0 +1,7 @@
+service,region,cpu_hours
+search,north,12.5
+checkout,north,3.0
+search,south,7.25
+billing,south,1.5
+checkout,south,4.5
+search,north,2.25

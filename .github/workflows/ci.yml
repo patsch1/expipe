@@ -1,0 +1,174 @@
+# An ordinary pull request push costs one Linux job, whose steps depend on the
+# changed paths; draft pull requests start no runner. A push to main runs all steps
+# of that job. The complete matrix runs only when it is started by hand, which is
+# mandatory before a release (docs/RELEASING.md):
+#   gh workflow run ci.yml --ref BRANCH -f scope=full
+# What runs when, and how to run it locally: CONTRIBUTING.md.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "full: every platform and OTP release. check: one Linux job with all its steps."
+        type: choice
+        options: [full, check]
+        default: full
+
+permissions:
+  contents: read
+
+# The Zsh suite must run its end-to-end tests: a missing or broken CLI, or any
+# skipped test, fails the run.
+env:
+  EXPIPE_TEST_REQUIRE_REAL: "1"
+
+# A newer push replaces the run of an older one. A complete run has a group of
+# its own, so that neither kind cancels the other.
+concurrency:
+  group: ci-${{ inputs.scope || 'check' }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Always there, and run or skipped, not left out by a path filter: if it becomes a
+  # required check, one that is left out would wait forever. So would one that
+  # `[skip ci]` in the last commit of a pull request leaves out.
+  check:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'workflow_dispatch' && inputs.scope == 'check')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # with the parents of a merge, for the comparison below
+      # A pull request is checked out as its merge into the base branch, so the
+      # first parent is the base. Without a base everything runs: for a push to
+      # main, whose run may have cancelled the one before, and for a manual run.
+      - name: Choose the checks
+        id: changes
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: |
+          sh scripts/ci-changes.sh "$BASE" HEAD > "$RUNNER_TEMP/changes"
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/changes"
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.20"
+          otp-version: "29"
+      - name: Install zsh
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
+      - name: Tests that read documents
+        if: steps.changes.outputs.docs == 'true'
+        run: make ci-docs
+      - name: Check, build, test, smoke test
+        if: steps.changes.outputs.docs != 'true'
+        run: make ci
+      - name: Native client under ASan and UBSan
+        if: steps.changes.outputs.sanitize == 'true'
+        run: make test-client-sanitize
+      - uses: actions/cache@v4
+        if: steps.changes.outputs.compat == 'true'
+        with:
+          path: _build/compat
+          key: compat-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/compat/manifest') }}
+      - name: Zsh plugins, quick run
+        if: steps.changes.outputs.compat == 'true'
+        run: make fetch-compat test-compat-quick
+
+  # The complete matrix: the three jobs below, only by hand.
+  linux:
+    name: Ubuntu, Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}
+    if: github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every supported OTP release, each with an Elixir release that
+        # supports it. Elixir 1.18 is the oldest that works (built-in JSON).
+        include:
+          - { elixir: "1.18", otp: "26" } # oldest supported pair
+          - { elixir: "1.18", otp: "27" }
+          - { elixir: "1.19", otp: "28" }
+          - { elixir: "1.20", otp: "29" } # current release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+      - name: Install zsh
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
+      - name: Check, build, test, smoke test
+        run: make ci
+      # Once per platform: the C code does not depend on the OTP release.
+      - name: Native client under ASan and UBSan
+        if: matrix.otp == '29'
+        run: make test-client-sanitize
+
+  macos:
+    name: macOS, Homebrew Elixir
+    if: github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Elixir
+        run: brew install elixir
+      # One ExUnit case per core instead of two: most tests of the runtime start
+      # BEAMs of their own, and limits of the product are seconds of real time.
+      - name: Check, build, test, smoke test
+        run: EXPIPE_TEST_MAX_CASES="$(sysctl -n hw.logicalcpu)" make ci
+      - name: Native client under ASan and UBSan
+        run: make test-client-sanitize
+
+  # Real frameworks, prompts and plugins, pinned: docs/COMPATIBILITY.md. Only
+  # the fetch step uses the network for them. macOS runs the core cases.
+  compat:
+    name: Zsh plugins, ${{ matrix.os }}
+    if: github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            tests: ""
+          - os: macos-latest
+            tests: K01
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@v1
+        if: runner.os == 'Linux'
+        with:
+          elixir-version: "1.20"
+          otp-version: "29"
+      - name: Install zsh
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
+      - name: Install Elixir
+        if: runner.os == 'macOS'
+        run: brew install elixir
+      - uses: actions/cache@v4
+        with:
+          path: _build/compat
+          key: compat-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/compat/manifest') }}
+      - name: Fetch the pinned plugins
+        run: make fetch-compat
+      - name: Test with the plugins
+        run: make test-compat COMPAT_TESTS=${{ matrix.tests }}

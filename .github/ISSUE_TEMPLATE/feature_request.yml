@@ -1,0 +1,25 @@
+name: Feature request
+description: Something you want to do and cannot do well today
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        expipe is small on purpose. Not planned for 0.1.0 are other interactive shells (Bash, Fish, PowerShell) and streaming of endless input; Bash and streaming are candidates on the [roadmap](https://github.com/patsch1/expipe/blob/main/docs/SPEC.md#7-roadmap-after-the-first-release) for later. A language of its own is out of scope: what follows `|>` is ordinary Elixir. See the [known limitations](https://github.com/patsch1/expipe#known-limitations).
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What do you want to do, and what gets in the way? A real situation helps more than a solution. Use made-up data.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today
+      description: The line or the commands you use now.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: Optional. What would the line look like, and what would it print?

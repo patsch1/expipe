@@ -1,0 +1,5 @@
+#!/bin/sh
+# Producer with a visible side effect: bumps ./producer-count, prints abc.
+n=$(( $(cat producer-count 2>/dev/null || echo 0) + 1 ))
+printf '%s' "$n" > producer-count
+printf 'abc'

@@ -1,0 +1,6 @@
+{"level":"info","service":"web","ms":35}
+{"level":"error","service":"db","ms":5000}
+{"level":"info","service":"web","msg":"config reloaded"}
+{"level":"info","service":"web","ms":41}
+{"level":"error","service":"web","ms":310}
+{"level":"info","service":"db","ms":4}

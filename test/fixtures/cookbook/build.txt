@@ -1,0 +1,10 @@
+cc -Wall -Wextra -c cart.c -o cart.o
+cart.c:14:9: warning: unused variable 'total' [-Wunused-variable]
+cart.c:52:17: warning: comparison of integer expressions of different signedness: 'int' and 'size_t' [-Wsign-compare]
+cc -Wall -Wextra -c order.c -o order.o
+order.c:8:22: warning: unused parameter 'ctx' [-Wunused-parameter]
+order.c:31:9: warning: unused variable 'rc' [-Wunused-variable]
+order.c:77:12: warning: unused variable 'tmp' [-Wunused-variable]
+order.c:90:14: warning: format '%d' expects argument of type 'int', but argument 2 has type 'long int' [-Wformat=]
+cc cart.o order.o -o shop
+/usr/bin/ld: warning: cart.o: missing .note.GNU-stack section implies executable stack

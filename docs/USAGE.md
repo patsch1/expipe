@@ -15,7 +15,7 @@ with the [README](../README.md); for ready-made lines, see the
 - [Configuration](#configuration), [keys](#keys-and-load-order) and
   [another key](#another-key)
 - [Failure semantics](#failure-semantics) and [checks in CI](#checks-in-scripts-and-ci)
-- [History](#history)
+- [What the screen shows](#what-the-screen-shows) and [History](#history)
 - [Trust boundary](#trust-boundary)
 - [Performance](#performance)
 
@@ -55,9 +55,9 @@ What happens on Enter: the line is rewritten to an ordinary pipeline,
 printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
 ```
 
-and Zsh runs it. The screen and the history show this command; it is safe to
-replay in any shell that has the same CLI. Up shows the line as you typed it.
-See [History](#history).
+and Zsh runs it. The history has this command, which is safe to replay in any shell that
+has the same CLI. The screen and Up show the line as you typed it.
+See [What the screen shows](#what-the-screen-shows) and [History](#history).
 
 ## CLI
 
@@ -410,9 +410,11 @@ For anything longer, an `.exs` script or `mix run` in your project is the better
 | Setting | When read | Effect |
 | --- | --- | --- |
 | `EXPIPE_KEY` | when the plugin is sourced | Key that inserts ` \|> ` in bindkey notation. Default `§`. Empty or `off`: no key; typed ` \|> ` still works. |
+| `EXPIPE_DISPLAY` | when the plugin is sourced | What the screen shows after Enter: `typed` (default), the line as you typed it, or `command`, the rewritten line. |
 | `EXPIPE_BIN` | on every Enter | CLI to run, a path or a command name. |
 | `expipe-zsh key <KEY>` | now | Bind a different key, e.g. `'^Xp'`. `expipe-zsh key off` removes the binding. |
-| `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, and the state of the resident runtime. |
+| `expipe-zsh display typed` | now | Change what the screen shows after Enter; the other value is `command`. |
+| `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, the state of the resident runtime, and the display. |
 | `expipe-zsh unload` | now | Restore the previous widgets and bindings, remove the line editor hooks, stop the resident runtime. [Limits](COMPATIBILITY.md#limitations) |
 | `EXPIPE_ONESHOT` | on every call, and when the plugin is sourced | Not empty and not `0`: no resident runtime. Must be exported. |
 | `EXPIPE_IDLE_TIMEOUT` | when the runtime starts | Seconds without a call until it ends. Default 600. Must be exported. |
@@ -431,7 +433,7 @@ Without `EXPIPE_BIN`, the CLI is looked up as `expipe` on `PATH`, then
 `bin/expipe` next to the plugin (checkout), then `$PREFIX/bin/expipe` when the
 plugin lives in `$PREFIX/share/expipe`; the path by which it was sourced counts
 before its real path, if they differ. [Installing](INSTALL.md#which-cli-the-plugin-uses)
-shows how to try a checkout while another version is installed. The rewritten line shows
+shows how to try a checkout while another version is installed. The rewritten line has
 the bare word `expipe` when it comes from `PATH` and nothing shadows it, otherwise its
 quoted path.
 
@@ -596,14 +598,31 @@ The rewritten line is an ordinary pipeline, so Zsh's rules apply unchanged:
 `$?` is the status of `expipe`, `$pipestatus` holds every stage, and with
 `setopt pipefail` a failing producer makes the whole line fail. A producer's
 stderr goes to the terminal as usual. From the smoke-test session, where
-`false |> String.length()` was typed (the screen shows the rewritten line):
+`false |> String.length()` was typed:
 
 ```text
-demo% false | expipe '|>' 'String.length()'
+demo% false |> String.length()
 0
 demo% print -r -- $pipestatus
 1 0
 ```
+
+## What the screen shows
+
+After Enter the line stays on the screen as you typed it, also with a transient prompt:
+
+```text
+demo% printf abc |> String.upcase()
+ABC
+```
+
+Zsh runs the [rewritten line](#the-interaction). To see that instead, for example in a
+recording for people without expipe, put `EXPIPE_DISPLAY=command` before the `source` line in
+`~/.zshrc`, or type `expipe-zsh display command` for the current shell. `fc -l` always shows
+the command that ran.
+
+A line that you copy from the screen has the ` |> ` in it. Paste it only into a shell with
+the plugin; for a script or somebody else's shell, copy it from `fc -ln -1`.
 
 ## History
 

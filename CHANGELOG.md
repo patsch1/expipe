@@ -8,6 +8,18 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ## [Unreleased]
 
+### Added
+
+- `EXPIPE_DISPLAY=command` and `expipe-zsh display command` show the generated command on the
+  screen after Enter, as 0.1.0-rc.1 did. `expipe-zsh status` has a line for it.
+
+### Changed
+
+- After Enter the screen keeps the line as it was typed, with ` |> `, instead of showing the
+  generated command; also with transient prompts
+  ([details](docs/USAGE.md#what-the-screen-shows)). The history and the command that runs are
+  the same as before. Other plugins' `zle-line-finish` hooks now see the typed line.
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

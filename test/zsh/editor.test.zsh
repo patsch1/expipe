@@ -1333,34 +1333,39 @@ test_X_multibyte_split_bytes() {
   t_expect_buffer 'echo °§'
 }
 
-# Scrollback: Enter replaces the typed line in place with the generated
-# command (one row, no duplicate), then the output follows.
-_t_display_check() {  # prompt shown for the accepted line
+# Scrollback: the typed line stays (one row, no duplicate), then the output follows;
+# with EXPIPE_DISPLAY=command, Enter replaces it in place with the generated command.
+# display.test.zsh has the cases in detail.
+_t_display_check() {  # prompt shown for the accepted line, end of the line
   t_run 'printf abc |> String.upcase()'
   t_spy_calls; t_eq $REPLY 1 "one invocation"
   t_screen
   local s=${REPLY%SPY-OUT-1*}; s=${s##*"$1"}
-  [[ $s == *"'|>' 'String.upcase()'"$'\n' ]] || t_fail "generated command is not the last text before the output: ${(qqqq)s}"
+  [[ $s == *"$2"$'\n' ]] || t_fail "not the last text before the output: ${(qqqq)2}: ${(qqqq)s}"
   [[ ${s%$'\n'} != *$'\n'* ]] || t_fail "the command line spans more than one row: ${(qqqq)s}"
   t_type $'\e[A'; t_expect_buffer 'printf abc |> String.upcase()'
   t_type $'\C-U'
   t_exit
   t_history_file; t_eq "${(F)reply}" "printf abc | '$T/bin/spy' '|>' 'String.upcase()'" "history"
 }
-test_X_display_after_enter() { t_session; _t_display_check 'PROMPT% ' }
+test_X_display_after_enter() {
+  t_session; _t_display_check 'PROMPT% ' 'printf abc |> String.upcase()'
+  T=; t_session -e EXPIPE_DISPLAY=command; _t_display_check 'PROMPT% ' "'|>' 'String.upcase()'"
+}
 
 # Transient-prompt themes redraw the accepted line from zle-line-finish.
 test_X_display_with_line_finish_reset_prompt() {
-  t_session -a '_t_fin() { PS1="T> "; zle reset-prompt }; zle -N zle-line-finish _t_fin' \
-    -a '_t_restore() { PS1="PROMPT%# " }; precmd_functions+=(_t_restore)'
-  _t_display_check 'T> '
+  local -a fin=(-a '_t_fin() { PS1="T> "; zle reset-prompt }; zle -N zle-line-finish _t_fin'
+    -a '_t_restore() { PS1="PROMPT%# " }; precmd_functions+=(_t_restore)')
+  t_session $fin; _t_display_check 'T> ' 'printf abc |> String.upcase()'
+  T=; t_session $fin -e EXPIPE_DISPLAY=command; _t_display_check 'T> ' "'|>' 'String.upcase()'"
 }
 
 test_X_status_and_usage() {
   t_session
   t_run 'expipe-zsh status > st; expipe-zsh bogus 2> err; print $? >> err'
   t_file st
-  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
+  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n'"display: typed"$'\n' "status"
   t_file err; [[ $REPLY == *usage:*$'\n2\n' ]] || t_fail "usage error: $REPLY"
 }
 

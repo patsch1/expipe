@@ -272,19 +272,48 @@ test_K02_highlighter_loaded_at_the_prompt() {
 
 # --- Prompts ---
 
-# Transient prompt: Enter leaves the short prompt and the command that runs.
 # Nothing of expipe disturbs the instant prompt.
-_c_p10k_screen() {  # configuration order
+_c_p10k_instant() {  # configuration order
   c_session $1 $2
   t_screen
   [[ $REPLY != *(WARNING|'console output'|expipe:)* ]] || t_fail "output during the start"
-  _t_drain 5; T_OUT=
-  t_type 'printf abc |> String.upcase()'; c_settle
-  t_run ''; c_settle
-  t_screen
-  local s=${REPLY%%$'\n'SPY-OUT-1$'\n'*}
-  [[ $s != $REPLY ]] || t_fail "no result line"
-  [[ $s == *"❯ printf abc | '$T/bin/spy' '|>' 'String.upcase()'"* ]] || t_fail "no transient prompt with the command: ${(qqqq)s}"
+  t_eq "$(<$T/ctl/instant)" 1 "the instant prompt was used"
+}
+
+# After Enter the typed line stays, once, with the prompt that the theme leaves there
+# (with the transient prompt of Powerlevel10k the short one), directly above the
+# output. The generated command is not drawn, not even for a moment; with
+# EXPIPE_DISPLAY=command it is drawn instead of the typed line.
+_c_display() {  # configuration order
+  local l='printf abc |> String.upcase()' low when p='*' want
+  c_session $1 $2
+  low="printf abc | '$T/bin/spy' '|>' 'String.upcase()'"
+  c_has 'p10k*' && p='❯ '
+  local -i n=0
+  local -a cut
+  for when in typed typed command; do
+    [[ $when == typed ]] || t_run 'expipe-zsh display command'
+    c_settle
+    t_type "$l"; c_settle; t_run ''; c_settle
+    (( ++n )); t_spy_calls; t_eq $REPLY $n "one call"
+    c_line; t_eq "$REPLY" "$low" "executed line"
+    t_vt
+    cut=("${(@)VT[1,(r)SPY-OUT-$n]}")
+    [[ $when == typed ]] || l=$low
+    [[ $cut[-2] == $~p"$l" ]] || t_fail "the row above the output: ${(qqqq)cut[-2]}"
+    # Right prompts and earlier lines aside: no other copy of this line.
+    [[ $when == typed ]] && want=$n || want=1
+    t_eq ${#${(@M)VT:#*"$l"*}} $want "copies of the line, $when"
+    t_screen
+    [[ $when == command || $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn"
+  done
+  # A long line, over several rows.
+  t_run 'expipe-zsh display typed'; c_settle
+  l="printf abc |> f(\"äé€ ${(l:450::z:)}\")"
+  t_type "$l"; c_settle; t_run ''; c_settle
+  t_vt; cut=("${(@)VT[1,(r)SPY-OUT-4]}")
+  [[ ${(j::)cut} == *"${l}SPY-OUT-4" ]] || t_fail "long line: ${(F)cut}"
+  t_eq ${#${(@M)VT:#*'z")'*}} 1 "the end of the long line, once"
 }
 
 # --- Highlighting ---
@@ -355,7 +384,8 @@ _c_magic_space() {  # configuration order
     two_shells 'plain omz omz_full p10k_full'
     suggest 'as omz_full p10k_full starship_full vi_full omz_vi_full'
     reload "$C_CONFIGS"
-    p10k_screen 'p10k p10k_full'
+    p10k_instant 'p10k p10k_full'
+    display "$C_CONFIGS $C_EXTRA"
     cd 'plain omz p10k_full'
     colours 'sh fsh omz_full'
     magic_space omz

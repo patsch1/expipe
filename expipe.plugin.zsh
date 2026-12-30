@@ -13,7 +13,7 @@
 # path. Zsh itself records this command in its history, under the user's
 # history options and hooks, so replaying an entry is safe in any shell. When
 # the line editor recalls an entry that the plugin would write in the same way
-# now, it shows the line as typed. Lines without a top-level `|>` are
+# now, it shows the line as typed, and so does the screen after Enter. Lines without a top-level `|>` are
 # passed to the previous accept-line widget untouched, unless a history event
 # in them expands to such a line (an entry of an older version; then the
 # expansion is shown first) or they hold a `|>` that is not shown to be data
@@ -29,13 +29,15 @@
 #   EXPIPE_ONESHOT  not empty and not 0: no resident runtime. Checked when the
 #                plugin is loaded and before it starts a runtime early; the
 #                native client checks it on every call, so export it.
+#   EXPIPE_DISPLAY  what the screen shows after Enter: typed (default) or command.
+#                Read only when the plugin is loaded.
 #
 # With the native client as CLI, calls of this shell share one resident Elixir
 # VM. The plugin exports EXPIPE_SOCKET and EXPIPE_SESSION_PID, by which the
 # client finds or starts it, starts it early when the key is pressed, and
 # stops it when the shell exits.
 #
-# Run `expipe-zsh` for the subcommands key, status and unload.
+# Run `expipe-zsh` for the subcommands key, display, status and unload.
 #
 # A command below that may fail without being tested ends in `|| :`: a status
 # that nobody looks at would run the user's ERR trap (`emulate -L` keeps traps).
@@ -69,6 +71,10 @@ typeset -g _expipe_moved=      # a history entry was put into the buffer
 typeset -g _expipe_ins= _expipe_ins_at=     # last ` |> ` inserted by the key
 typeset -g _expipe_last=                    # widget of the last key since then
 typeset -g _expipe_checked=    # line that Enter has just checked
+typeset -g _expipe_display=typed    # what stays on the screen: typed or command
+typeset -g _expipe_typed= _expipe_line=     # accepted line: as shown, as run
+typeset -g _expipe_held=${widgets[._expipe_finish_next]+1}    # zle-line-finish is
+                               # _expipe_show for this line, or hidden in a wrapper
 typeset -g _expipe_socket=     # the session of this shell, once exported
 typeset -g _expipe_client=     # native client that can stop its runtime
 typeset -g _expipe_cold=       # why calls do not use a resident runtime
@@ -564,10 +570,70 @@ _expipe_accept() {
   fi
   # The CLI may have been installed after the plugin was loaded.
   [[ -n $_expipe_socket ]] || { _expipe_cli; _expipe_warm "$REPLY" || : }
+  local typed=$BUFFER
+  local -i cur=$CURSOR rc
   _expipe_lower "$BUFFER" $cli
   BUFFER=$REPLY
   _expipe_checked=$BUFFER
   zle ._expipe_orig_accept-line -- "$@"
+  rc=$?
+  _expipe_hold "$typed" $cur
+  return rc
+}
+
+# Keep the typed line on the screen. Zsh draws the line for the last time after the
+# hook zle-line-finish, and reads it after that. `zle -I` at the end of the hook makes
+# it draw at once and not again; the command can then take the place of the line
+# unseen. This must come after every other hook, because prompt themes redraw the
+# line in theirs. So _expipe_show stands in for the whole widget, for this line only.
+# Until then the buffer holds the typed line, since Zsh also draws it before the hook.
+# If anything is not as expected, the command stays in the buffer and is shown.
+_expipe_hold() {  # typed-line cursor
+  [[ $_expipe_display == typed && $BUFFER == "$_expipe_checked" ]] || return 0
+  (( ${+_expipe_hooks[line-finish]} )) || return 0
+  if [[ ${widgets[zle-line-finish]-} != user:_expipe_show ]]; then
+    # Another plugin has wrapped _expipe_show: saving that would make a loop.
+    [[ -z $_expipe_held ]] || return 0
+    [[ -n ${widgets[zle-line-finish]-} ]] && zle -A zle-line-finish ._expipe_finish_next || return 0
+    zle -N zle-line-finish _expipe_show || return 0
+    _expipe_held=1
+  fi
+  _expipe_line=$BUFFER _expipe_typed=$1
+  BUFFER=$1 CURSOR=$2
+}
+
+# Stands in for zle-line-finish. The hooks run under the user's options. One that
+# fails or is interrupted must not leave the typed line for Zsh to read.
+_expipe_show() {
+  local _expipe_showing=$_expipe_typed _expipe_next=._expipe_finish_next
+  if [[ ${widgets[zle-line-finish]-} == user:_expipe_show ]]; then
+    _expipe_release
+    _expipe_next=zle-line-finish
+  fi
+  {
+    zle $_expipe_next -- "$@" || :
+  } always {
+    [[ -z $_expipe_showing ]] || _expipe_swap || _expipe_finish
+  }
+}
+# Give the widget back. The copy must go each time: Zsh loses count of the uses of a
+# widget name that `zle -A` binds to the same widget again, and keeps it after `zle -D`.
+_expipe_release() {
+  zle -A ._expipe_finish_next zle-line-finish
+  zle -D ._expipe_finish_next
+  _expipe_held=
+}
+_expipe_swap() {
+  emulate -L zsh
+  local typed=$_expipe_typed line=$_expipe_line
+  _expipe_typed= _expipe_line= _expipe_checked= _expipe_showing=
+  # Not that line any more: look at it like at any other.
+  [[ $BUFFER == "$typed" ]] || return 1
+  # After a `zle reset-prompt` in a hook the next drawing starts anew, and Zsh then
+  # forgets that `zle -I` was called and draws once more. So get that over with first.
+  zle -R || :
+  zle -I || :
+  BUFFER=$line
 }
 
 # Other accept widgets run the buffer through stock Zsh; refuse a |> line.
@@ -620,6 +686,24 @@ _expipe_guard_accept-line-and-down-history() { _expipe_guard accept-line-and-dow
 _expipe_guard_accept-and-hold() { _expipe_guard accept-and-hold "$@" }
 _expipe_guard_accept-and-infer-next-history() { _expipe_guard accept-and-infer-next-history "$@" }
 
+# The typed line of the history entry $1 -> REPLY, with the index of its boundary in
+# _expipe_off; status 1 if the entry is to be shown as it is.
+_expipe_view() {
+  [[ $1 == *" '|>' '"*"'" ]] || return 1
+  local pre arg
+  _expipe_lex "$1"
+  reply=("${(@)reply[-4,-1]}")
+  [[ ${reply[1]} == '|' && ${reply[3]} == "'|>'" ]] || return 1
+  pre=${1%"${(j: :)reply}"} arg=${(Q)reply[4]}
+  [[ $pre != $1 ]] || return 1
+  [[ $arg == [$' \t']* ]] || arg=" $arg"
+  _expipe_scan "$pre|>$arg"
+  [[ $REPLY == ok && $_expipe_off == $(( $#pre + 1 )) ]] && _expipe_cli || return 1
+  _expipe_lower "$pre|>$arg" "${reply[1]}"
+  [[ $REPLY == "$1" ]] || return 1
+  REPLY="$pre|>$arg"
+}
+
 # Recall: show an entry as the typed line if Enter would lower that line to the
 # same entry again, byte for byte. The shape alone is not enough: any program
 # can be called with '|>' and one more argument. An entry with another CLI
@@ -639,30 +723,26 @@ _expipe_isearch() { : }
 # widget in LASTWIDGET for the next key, so keep the name of the key's widget.
 _expipe_recall() {
   _expipe_last=$LASTWIDGET
+  # After Enter: if _expipe_show will not run after all, Zsh must get the command.
+  if [[ -n $_expipe_typed && ${widgets[zle-line-finish]-} != user:_expipe_show ]]; then
+    [[ $BUFFER != "$_expipe_typed" ]] || BUFFER=$_expipe_line
+    _expipe_typed= _expipe_line=
+  fi
   [[ -n $_expipe_moved && $LASTWIDGET != zle-isearch-update && $ISEARCHMATCH_ACTIVE != 1 ]] || return 0
   _expipe_moved=
   [[ $CONTEXT == start && $BUFFER == *" '|>' '"*"'" && $BUFFER == "${history[$HISTNO]-}" ]] || return 0
   local -a _expipe_on=(${(k)options[(R)on]})
-  local REPLY _expipe_off _expipe_msg pre arg
+  local REPLY _expipe_off _expipe_msg
   local -a reply
-  local -i cur=$CURSOR len=$#BUFFER
+  local -i cur=$CURSOR len=$#BUFFER pre
   emulate -L zsh
-  _expipe_lex "$BUFFER"
-  reply=("${(@)reply[-4,-1]}")
-  [[ ${reply[1]} == '|' && ${reply[3]} == "'|>'" ]] || return 0
-  pre=${BUFFER%"${(j: :)reply}"} arg=${(Q)reply[4]}
-  [[ $pre != $BUFFER ]] || return 0
-  [[ $arg == [$' \t']* ]] || arg=" $arg"
-  _expipe_scan "$pre|>$arg"
-  [[ $REPLY == ok && $_expipe_off == $(( $#pre + 1 )) ]] && _expipe_cli || return 0
-  _expipe_lower "$pre|>$arg" "${reply[1]}"
-  [[ $REPLY == "$BUFFER" ]] || return 0
-  BUFFER="$pre|>$arg"
+  _expipe_view "$BUFFER" || return 0
+  BUFFER=$REPLY pre=$(( _expipe_off - 1 ))
   # A search leaves the cursor inside the line: keep it on the same character
   # (counted from the end, without the closing quote, in the expression).
-  if (( cur > $#pre )); then
+  if (( cur > pre )); then
     cur=$(( $#BUFFER - (len - 1 - cur) ))
-    (( cur < $#pre )) && cur=$#pre
+    (( cur < pre )) && cur=pre
     (( cur > $#BUFFER )) && cur=$#BUFFER
     [[ $KEYMAP == vicmd ]] && (( cur == $#BUFFER )) && cur+=-1
   fi
@@ -676,6 +756,7 @@ _expipe_recall() {
 # may start as a history entry (accept-line-and-down-history); mark that, too.
 _expipe_finish() {
   _expipe_moved=1
+  [[ -z ${_expipe_showing-} ]] || return 0      # _expipe_show does it afterwards
   [[ $CONTEXT == start && -z $PREBUFFER ]] || return 0
   if [[ $BUFFER == "$_expipe_checked" ]]; then _expipe_checked=; return 0; fi
   _expipe_checked=
@@ -920,9 +1001,17 @@ _expipe_unload() {
     fi
   done
   _expipe_delete $gone
+  if [[ -n $_expipe_held && ${widgets[zle-line-finish]-} != user:_expipe_show ]]; then
+    # Another plugin has wrapped it (see _expipe_hold): a pass-through stays.
+    _expipe_show() { zle ._expipe_finish_next -- "$@" }
+  else
+    [[ -z $_expipe_held ]] || _expipe_release
+    unfunction _expipe_show
+  fi
   unfunction expipe-zsh _expipe_insert _expipe_term _expipe_literal _expipe_bind _expipe_unbind \
     _expipe_unload _expipe_cli _expipe_which _expipe_lower \
     _expipe_mark _expipe_isearch _expipe_recall _expipe_finish \
+    _expipe_view _expipe_hold _expipe_release _expipe_swap \
     _expipe_status _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete 2>/dev/null
@@ -932,7 +1021,8 @@ _expipe_unload() {
   (( ! ${+functions[bracketed-paste-magic]} )) || _expipe_paste() { bracketed-paste-magic "$@" }
   unset _expipe_enabled _expipe_key _expipe_saved_keys _expipe_hooks \
     _expipe_moved _expipe_ins _expipe_ins_at _expipe_last _expipe_checked \
-    _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting
+    _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting \
+    _expipe_display _expipe_typed _expipe_line _expipe_held
   if [[ -n $neutral ]]; then
     # Another plugin wrapped our widget after us; removing it would break
     # Enter. It stays in the chain as a pure pass-through.
@@ -971,6 +1061,9 @@ expipe-zsh() {
     (key)
       if [[ $# != 2 ]]; then print -u2 "usage: expipe-zsh key <KEY>|off"; return 2; fi
       if [[ $2 == off ]]; then _expipe_unbind; else _expipe_bind $2; fi ;;
+    (display)
+      if [[ $# != 2 || $2 != (typed|command) ]]; then print -u2 "usage: expipe-zsh display typed|command"; return 2; fi
+      _expipe_display=$2 ;;
     (status)
       print -r -- "key: ${_expipe_key:-(none)}"
       if _expipe_cli; then print -r -- "cli: $REPLY"
@@ -978,9 +1071,10 @@ expipe-zsh() {
       if _expipe_which elixir; then print -r -- "elixir: $REPLY"
       else print -r -- "elixir: not found"; fi
       print -r -- "accept-line: ${widgets[accept-line]}"
-      _expipe_status ;;
+      _expipe_status
+      print -r -- "display: $_expipe_display" ;;
     (unload) _expipe_unload ;;
-    (*) print -u2 "usage: expipe-zsh key <KEY>|off | status | unload"; return 2 ;;
+    (*) print -u2 "usage: expipe-zsh key <KEY>|off | display typed|command | status | unload"; return 2 ;;
   esac
 }
 
@@ -1011,6 +1105,11 @@ expipe-zsh() {
   add-zsh-hook precmd _expipe_hook
   [[ $EXPIPE_KEY == off ]] ||
     _expipe_bind "${EXPIPE_KEY-§}" "; EXPIPE_KEY is ignored and no key is bound"
+  case ${EXPIPE_DISPLAY-} in
+    (''|typed) ;;
+    (command) _expipe_display=command ;;
+    (*) print -ru2 -- "expipe: EXPIPE_DISPLAY is typed or command, not '$EXPIPE_DISPLAY'; it is ignored" ;;
+  esac
   local REPLY
   local -a reply
   _expipe_cli search || REPLY=

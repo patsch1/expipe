@@ -10,6 +10,8 @@
 typeset -g C_ROOT=$T_REPO/_build/compat
 $T_REPO/scripts/fetch-compat.sh --check || exit 1
 
+source $T_ROOT/vt.zsh
+
 # The helpers for a live runtime, without the tests in that file.
 source $T_ROOT/runtime.test.zsh
 unfunction -m 'test_*'

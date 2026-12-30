@@ -183,7 +183,7 @@ Four hooks are installed with `add-zle-hook-widget`:
 | Hook | Purpose |
 | --- | --- |
 | `zle-history-line-set` | Marks that the editor moved to a history entry |
-| `zle-line-pre-redraw` | Converts a marked, unmodified entry; keeps the name of the last key's widget |
+| `zle-line-pre-redraw` | Converts a marked, unmodified entry; keeps the name of the last key's widget; after Enter, checks that the [display](#why-the-screen-shows-the-typed-line) works |
 | `zle-isearch-update` | Only shows that an incremental search is active; no conversion then |
 | `zle-line-finish` | Lowers a valid `\|>` line that bypassed `accept-line` and withholds one that Enter would not run; marks the next line, which may start as a history entry |
 
@@ -241,13 +241,57 @@ until aliases are off. The result is a silent load that leaves options and
 aliases as they were, tested with `KSH_ARRAYS` and the other options and
 aliases listed in SPEC section 1.
 
-## Why the screen shows the generated line
+## Why the screen shows the typed line
 
-After Enter, ZLE redraws the accepted buffer, so the scrollback shows
-`printf abc | expipe '|>' 'String.upcase()'`. Showing the typed line instead
-needs a redraw after acceptance. A prototype did that, and broke with prompt
-themes that redraw the prompt in `zle-line-finish` (for example transient
-prompts). v0.1 keeps the honest, predictable display; Up shows the typed line.
+Zsh reads the buffer after `accept-line`, so it must then hold the generated command.
+But Zsh also draws the buffer after that, twice: once when the widget has returned, and
+once more after the hook `zle-line-finish`, when it leaves the editor. Up to 0.1.0-rc.1 the
+screen therefore showed the generated command.
+
+The plugin now separates what is drawn from what is read, with means of the line editor
+only. It counts no rows and sends no escape sequences:
+
+1. `accept-line` runs with the generated command in the buffer, as before. Then
+   `_expipe_hold` puts the typed line back, and `_expipe_show` in the place of the widget
+   `zle-line-finish`, for this one line.
+2. Zsh draws the typed line and calls `zle-line-finish`. `_expipe_show` gives the widget
+   back to its owner and calls it. All other hooks run, see the typed line, and may redraw
+   the prompt.
+3. Then `zle -R` and `zle -I` make Zsh draw the line and leave it *now*. Zsh notes that this
+   is done and does not repeat it.
+4. The generated command takes the place of the typed line in the buffer. Zsh reads it.
+
+An earlier prototype that redrew the line broke with transient prompts. The failure comes back
+if step 3 is `zle -I` alone: the line is on the screen twice, typed and generated. The reason
+is in the source of Zsh 5.9: `zle reset-prompt` only notes that
+the next drawing has to start anew, and starting anew clears the note of `zle -I` that the
+line has been left. So Zsh drew once more, with the new buffer. That is what the `zle -R` is
+for: it uses up the first note before `zle -I` sets the second. It helps only if no hook
+redraws the prompt afterwards, and the order of hooks is not under expipe's control. Hence
+step 1 takes the whole widget and not a place in the list of hooks.
+
+The typed line must not reach Zsh, which would run `|> word` as a redirection. While it is in
+the buffer after `accept-line`, these keep it out:
+
+- The swap is in an `always` block, so it also happens if a hook fails. After an interrupt
+  Zsh drops the line.
+- If a hook has changed the line, it is checked and lowered like one from a widget that calls
+  `.accept-line`.
+- If another plugin replaces `zle-line-finish` between steps 1 and 2, the redraw hook notices
+  and puts the command back. The hook in the ordinary list, which lowers a `|>` line in any
+  case, is the last resort.
+- If another plugin has wrapped `_expipe_show` itself, which needs a line that was held but not
+  accepted, expipe stops showing typed lines in this shell rather than make a loop.
+
+In each of these cases the worst result is that the screen shows the generated command.
+
+Rejected:
+
+- Printing over the generated line with cursor movements. That needs the number of
+  rows, which depends on wrapping, wide characters, prompts and the size of the terminal.
+- Hiding the command with `region_highlight` or `POSTDISPLAY`. The buffer is always drawn.
+- Leaving the typed line in the history and lowering it later, for example in `preexec`:
+  Zsh has parsed the line by then.
 
 ## One-shot launcher
 

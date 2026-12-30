@@ -116,6 +116,24 @@ each one byte for byte as stored, and Enter runs the program it names with the
 same arguments. An entry with the CLI that this shell would write now is shown as
 the typed line.
 
+## D · What the screen shows
+
+Added 2026-12-30. The tests follow the cursor through the output of the session with a small
+terminal emulator, `test/zsh/vt.zsh`, so that a line drawn twice or left over is seen. It is no
+test in a real terminal program.
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| D01 | Run ` \|> ` lines, also with quotes and special characters, after a recall, with a failing expression, and typed ahead | The typed line stays on the screen, once, directly above the output. The generated command is never drawn. Zsh runs and records the generated command, once. |
+| D02 | Lines over several rows, with wide and combining characters, one at the edge, and one exactly as wide as the screen | The same |
+| D03 | A prompt of two rows, `RPS1`, `TRANSIENT_RPROMPT` | The same, with the prompt that an ordinary line leaves |
+| D04 | A theme that redraws the prompt in `zle-line-finish`: three ways to do it, as a hook and in place of the widget, loaded before and after expipe, and wrapped at the first prompt | The line stays once, with the short prompt |
+| D05 | Enter below a message, after a refused line, Ctrl+L and Ctrl+C, in vi command mode, and after the terminal has changed its size | The same as D01 |
+| D06 | A `zle-line-finish` hook that fails, is interrupted, changes the line, or is replaced, removed or wrapped between Enter and its call; unload in the last case | A file named like the first Elixir word is not written. The command runs once, or not at all after an interrupt or if the changed line is refused. The hook is given back. |
+| D07 | An `accept-line` widget of the user that does not accept the line | The line stays in the editor. The next Enter works, and nothing is left behind after Ctrl+C. |
+| D08 | The same lines with `EXPIPE_DISPLAY=typed` and `command`, and ordinary lines also without the plugin | History file, `fc -l` and executed commands are the same. For ordinary lines the terminal gets the same bytes in all three. |
+| D09 | `EXPIPE_DISPLAY`, `expipe-zsh display`, `status`, `unload` | Both values work, a wrong one is reported, nothing is left after unload. |
+
 ## N · Nested markers
 
 Added 2026-12-28, after the same review had found that Zsh could execute a `|>` inside a
@@ -164,7 +182,7 @@ configurations, versions, results and limits are in
 | ID | Exercise | Acceptance |
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
-| K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, two shells, suggestions, reading the startup file again, instant and transient prompt, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
 
 ## U · First use
 
@@ -535,7 +553,7 @@ Test files: `ci`, `cli`, `doc_commands`, `doc_links`, `eval`, `helpers`, `input`
 `runtime_context`, `runtime_endpoint`, `runtime_parity`, `runtime_session`,
 `runtime_slow_reader`, `runtime_stop`, `runtime_toolchain`, `runtime_unload`,
 `runtime_warm_up`, `upgrade` and `version`; `editor`, `history`, `e2e`, `scan`, `runner`,
-`cookbook`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
+`cookbook`, `display`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
 (`runtime.zsh` is `test/zsh/runtime.test.zsh`, `install.zsh` is
 `test/zsh/install.test.zsh`). The compatibility suite, `test/compat/core.test.zsh`
 and `test/compat/editor.test.zsh`, is separate and run by `make test-compat`. Zsh
@@ -585,6 +603,7 @@ each of these runs.
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
 | H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
+| D01 to D09 | display: D01_... to D09_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | pass | – |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |

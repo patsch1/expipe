@@ -144,8 +144,17 @@ loaded or was unloaded, `SH_GLOB` was set when it was loaded, or another plugin
 or theme replaced a line editor hook with a plain `zle -N`. The command is safe
 to run as shown.
 
-**The screen shows `... | expipe '|>' '...'` after Enter.** That is expected in
-this version; Up shows the line you typed.
+**The screen shows `... | expipe '|>' '...'` after Enter.** `expipe-zsh status` says
+`display: command`: see [What the screen shows](USAGE.md#what-the-screen-shows). With
+`display: typed` it happens if a widget of another plugin accepts the line without calling
+`accept-line`, if `SH_GLOB` was set when the plugin was loaded, or if another plugin has
+wrapped `zle-line-finish` at an unlucky moment; then open a new shell. The right command has
+run in any case.
+
+**The typed line is there twice, or the prompt looks wrong after Enter.** This is not known to
+happen. `expipe-zsh display command` switches the new display off. Please
+[report it](https://github.com/patsch1/expipe/issues/new/choose) with the name of your prompt
+theme.
 
 **With a framework or another plugin:**
 
@@ -303,8 +312,8 @@ its own; the others are in the lists.
   [Trust boundary](USAGE.md#trust-boundary).
 - A history event before `|>`, such as `!!`, is shown expanded first and needs a second
   Enter.
-- After Enter the screen and `fc -l` show the generated command, not the typed
-  line. History searches match the generated command.
+- `fc -l`, `preexec` hooks and window titles that they set show the generated command, not
+  the typed line. History searches match the generated command.
 - Entries with a raw `|>` from other sources keep stock Zsh semantics with `r`,
   `fc` or without the plugin; see [History](USAGE.md#history).
 - In a few places § stays literal although an operator would fit, or offers one that makes

@@ -98,7 +98,8 @@ Further automated cases, in both load orders:
 | Two shells sharing a history file (`SHARE_HISTORY`, `EXTENDED_HISTORY`) | plain, Oh My Zsh, both large combinations | pass |
 | Paste with `bracketed-paste-magic` and `url-quote-magic` | all with Oh My Zsh in the column *Paste* | pass |
 | The same with dynamic `paste-init` and `paste-finish` styles (`zstyle -e`), which `expipe-zsh unload` leaves as they were | Oh My Zsh, Oh My Zsh with both plugins | pass |
-| Screen after Enter with the transient prompt; no output during the instant prompt | both with Powerlevel10k | pass |
+| No output during the instant prompt | both with Powerlevel10k | pass |
+| Screen after Enter: the typed line once, above the output, also over several rows; the generated command never drawn; with `EXPIPE_DISPLAY=command` the reverse | every configuration | pass |
 | `cd`, `cd -`, `AUTO_CD`, `AUTO_PUSHD` between warm calls | plain, Oh My Zsh, Oh My Zsh with Powerlevel10k and both plugins | pass |
 | A development version from before the fixes [below](#found-and-fixed) unloaded, then this one loaded (one order) | zsh-autosuggestions, Oh My Zsh with both plugins | pass |
 | fast-syntax-highlighting loaded by hand at a later prompt, then expipe unloaded and loaded (one order) | Oh My Zsh loaded after expipe | pass |
@@ -126,8 +127,10 @@ Starship: an empty configuration file.
   also in the expression: `!!` followed by a space becomes the previous command.
   The result is visible before Enter. `!q` and `!=` stay as typed unless history has a
   matching entry. To switch it off: `bindkey ' ' self-insert`.
-- **Transient prompt.** The line that stays on the screen is the generated
-  command, as without a prompt theme.
+- **Screen after Enter.** The typed line stays, also with a transient prompt. For one
+  ` |> ` line expipe puts a widget of its own in the place of `zle-line-finish` and gives it
+  back before the other hooks run ([how](DESIGN.md#why-the-screen-shows-the-typed-line)). To
+  switch this off: `EXPIPE_DISPLAY=command`.
 - **Unload.** With autosuggestions or fast-syntax-highlighting, `expipe-zsh
   unload` can leave a pass-through widget, because the other plugin has wrapped
   `accept-line`. expipe says so.

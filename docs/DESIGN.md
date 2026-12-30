@@ -251,6 +251,37 @@ The arrow keys, Home and End are refused for a second reason: many configuration
 the terminal to application mode while a line is edited, and these keys send something else then
 (`^[OA`) than while a command runs (`^[[A`). The chosen key would not work.
 
+### The second default key
+
+Many keyboards have no §, so Ctrl+X followed by p is bound as well if the user has not chosen
+a key. `^X` alone is unbound in the `emacs`, `viins` and `vicmd` keymaps of Zsh 5.9 and 5.9.3. In
+`emacs` it begins 16 sequences, and after `compinit` some more; `compinit` adds its own to the
+keymap that is `main` at that time. Zsh waits for the next key after such a prefix, without a
+limit if the prefix itself is unbound. None of the sequences is `^Xp`:
+
+| Source | `^X` alone | Sequences with `^X` | How checked |
+| --- | --- | --- | --- |
+| Zsh 5.9, 5.9.3: `emacs` | unbound | `^X` and `^B ^F ^J ^K ^N ^O ^U ^V ^X * = G g r s u` | run |
+| Zsh 5.9, 5.9.3: `viins`, `vicmd` | unbound | none | run |
+| `compinit`, in `main` | unbound | `^X` and `^R ? C a c d e h m n t ~` | run |
+| Oh My Zsh (default bindings and its `vi-mode`) | unbound | `^X^E` | run, code searched |
+| Powerlevel10k, zsh-autosuggestions, zsh-syntax-highlighting, fast-syntax-highlighting | unbound | none | run, code searched |
+| zsh-vi-mode | `vicmd` only | `^X.` in `viins`; `^Xk` for manual pages | run, code searched |
+| Prezto, module `editor` | unbound | `^X^B`, `^X^]`, `^X^E`, `^X^S` | read only, on 2026-12-30 |
+| fzf, Atuin | unbound | none (`^T`, `^R`, `^[c`, arrow keys, `/` and `k`) | read only, on 2026-12-30 |
+
+"Run" means the compatibility suite with the versions in
+[COMPATIBILITY.md](COMPATIBILITY.md#versions), or `bindkey` in that Zsh. Bindings that a user has
+made, and plugins that are not in the table, are unknown. Therefore the key is bound only where
+it is free, together with `^X` alone: a widget on `^X` would otherwise have to wait for
+`KEYTIMEOUT` first. What remains is a widget bound to `^X` alone in `viins` after expipe was
+loaded: it works, but with that delay
+([limitation](COMPATIBILITY.md#limitations)). In `emacs` it has the delay in any case.
+
+A chosen key is the only one. So `EXPIPE_KEY='§'` turns the second key off, and no further
+setting is needed. Rejected: a second key that stays next to a chosen one, because whoever has
+chosen a key does not need it.
+
 ## Loading
 
 Sourcing parses one command at a time, so the plugin first saves the user's

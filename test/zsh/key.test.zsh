@@ -1,5 +1,5 @@
 # Choosing a key: `expipe-zsh key` without an argument, what a key did before, the
-# and an EXPIPE_KEY that comes too late.
+# second default key, and an EXPIPE_KEY that comes too late.
 #
 # All keys here are synthetic: the bytes that a terminal sends for a key are written to
 # a pseudo-terminal. No keyboard, keyboard layout or terminal program is involved.
@@ -287,6 +287,75 @@ test_U09_paste_with_a_chosen_key() {
     t_spy_calls; t_eq $REPLY 0 "nothing ran"
     t_exit; rm -f $T/ctl/*
   done
+}
+
+# --- The second default key ---
+
+test_U11_second_default_key() {
+  t_session -n
+  _t_bindings b0
+  local i
+  for i in 1 2; do
+    t_run "source ${(qq)T_PLUGIN} > load 2>&1"; t_file load; t_eq "$REPLY" '' "loading prints nothing"
+    _t_inserts '§'; _t_inserts $_t_ctrl_xp
+    t_type 'printf abc'; t_type $_t_ctrl_xp; t_type 'f()'; t_type $_t_ctrl_xp; t_type 'g()'
+    t_expect_buffer 'printf abc |> f() |> g()'; t_type $'\C-U'
+    # Pressed twice, the operator goes again. In quotes nothing is inserted.
+    t_type 'printf abc'; t_type $_t_ctrl_xp; t_type $_t_ctrl_xp; t_expect_buffer 'printf abc'; t_type $'\C-U'
+    t_type "printf 'a"; t_type $_t_ctrl_xp; t_expect_buffer "printf 'a"; t_type $'\C-U'
+    t_run 'bindkey -v'; _t_inserts $_t_ctrl_xp; _t_inserts '§'; t_run 'bindkey -e'
+    t_run 'bindkey -M vicmd "^Xp" > k'; t_file k; t_eq "$REPLY" $'"^Xp" undefined-key\n' "not in vicmd"
+    t_run 'expipe-zsh status > st'; t_file st
+    t_eq "${(F)${(f)REPLY}[1,2]}" $'key: §\nsecond key: ^Xp (emacs, viins)' "status"
+    t_run 'expipe-zsh unload'
+    _t_bindings b1; _t_same b0 b1 "all bindings after unload ($i)"
+  done
+}
+
+# Every choice of a key, also of the default one, is the only key.
+test_U11_a_chosen_key_is_the_only_one() {
+  local set
+  for set in "EXPIPE_KEY='§'" "EXPIPE_KEY='^T'" 'EXPIPE_KEY=off' 'EXPIPE_KEY='; do
+    t_session -r "$set"
+    t_run 'bindkey "^Xp" > k; expipe-zsh status > st'
+    t_file k; t_eq "$REPLY" $'"^Xp" undefined-key\n' "$set"
+    t_file st; [[ $REPLY != *'second key'* && $REPLY != *EXPIPE_KEY* ]] || t_fail "status with $set: $REPLY"
+    t_exit; rm -f $T/ctl/*
+  done
+  for set in 'expipe-zsh key §' "expipe-zsh key '^T'" 'expipe-zsh key off'; do
+    t_session -a "$set"
+    t_run 'bindkey "^Xp" > k; bindkey -M viins "^Xp" >> k'
+    t_file k; t_eq "$REPLY" $'"^Xp" undefined-key\n"^Xp" undefined-key\n' "$set"
+    t_exit; rm -f $T/ctl/*
+  done
+}
+
+# It takes nothing: neither the sequence nor Ctrl+X alone, which would get a delay.
+test_U11_second_key_takes_no_binding() {
+  local dump='for m in emacs viins; do bindkey -L -M $m "^X"; bindkey -L -M $m "^Xp"; done'
+  t_session -r 'bindkey -M emacs "^Xp" undo; bindkey -M viins "^X" redo' -r "{ $dump; } > \$T/ctl/k0"
+  t_run "{ $dump; } > k1; expipe-zsh status > st"
+  t_file k1; t_eq "$REPLY" "$(<$T/ctl/k0)"$'\n' "bindings of the user"
+  t_file st; [[ $REPLY != *'second key'* ]] || t_fail "status: $REPLY"
+  _t_inserts '§'
+  t_exit; rm -f $T/ctl/*
+  # In use in one keymap only; a macro counts as well.
+  t_session -r 'bindkey -M viins -s "^Xp" MACRO'
+  t_run 'expipe-zsh status > st; bindkey -M viins "^Xp" > k'
+  t_file st; [[ $REPLY == *$'\nsecond key: ^Xp (emacs)\n'* ]] || t_fail "status: $REPLY"
+  t_file k; t_eq "$REPLY" $'"^Xp" "MACRO"\n' "the macro"
+  # Bound by the user afterwards: it is theirs, also after unload.
+  t_run 'bindkey -M emacs "^Xp" undo; expipe-zsh status > st; expipe-zsh unload; bindkey -M emacs "^Xp" > k'
+  t_file st; [[ $REPLY != *'second key'* ]] || t_fail "status: $REPLY"
+  t_file k; t_eq "$REPLY" $'"^Xp" undo\n' "binding made later"
+}
+
+test_U11_second_key_in_a_paste() {
+  t_session -r 'autoload -Uz bracketed-paste-magic; zle -N bracketed-paste bracketed-paste-magic'
+  t_type $'\e[200~print a§b\C-Xpc\e[201~'; t_settle
+  t_buffer; [[ $T_BUF != *'|>'* && $T_BUF == 'print a§b'* ]] || t_fail "pasted: ${(qqqq)T_BUF}"
+  t_type $'\C-U'
+  _t_inserts '§'; _t_inserts $_t_ctrl_xp
 }
 
 # --- EXPIPE_KEY that comes too late ---

@@ -13,7 +13,10 @@ have no dates: the date of a release is the date of its tag, listed on the
 - `expipe-zsh key` without an argument lets you choose the key by pressing it. It works at
   once, and the command prints the line for `~/.zshrc`. Ctrl+C changes nothing
   ([details](docs/USAGE.md#another-key), [#7](https://github.com/patsch1/expipe/issues/7)).
-- `expipe-zsh status` says so when `EXPIPE_KEY` was set too late to have an effect.
+- Ctrl+X, then p, is a second default key for keyboards without §. It is bound only where these
+  keys are free, and not if you choose a key yourself. `EXPIPE_KEY='§'` turns it off.
+- `expipe-zsh status` says so when `EXPIPE_KEY` was set too late to have an effect, and shows
+  the second key.
 
 ### Changed
 

@@ -10,6 +10,10 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ### Added
 
+- `expipe --check EXPRESSION` for scripts and CI: the exit status is 3 if the result is `false`
+  or `nil`. The result is printed as before, and errors keep their statuses
+  ([#8](https://github.com/patsch1/expipe/issues/8),
+  [details](docs/USAGE.md#checks-in-scripts-and-ci)).
 - After an error of `json()`, a second line says what the input looks like where that is
   clear: empty, an HTML page, text, one JSON document per line, or several documents. It
   quotes nothing of the input

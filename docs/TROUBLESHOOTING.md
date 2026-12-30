@@ -272,7 +272,7 @@ Exit statuses are explained under [Failure semantics](USAGE.md#failure-semantics
 | --- | --- | --- |
 | `missing EXPRESSION`, `empty EXPRESSION` | 2 | Give the Elixir part as one argument |
 | `expected exactly one EXPRESSION argument` | 2 | The expression is not quoted, so the shell divided it. Put it in single quotes |
-| `unknown option ...` | 2 | Write `--` before an expression that begins with `-` |
+| `unknown option ...` | 2 | Write `--` before an expression that begins with `-`. For `--check`: a runtime of an older version still answers, see [below](#another-build-is-selected-while-a-runtime-is-running), or `expipe` itself is older |
 | `usage: expipe --runtime status\|start\|stop` | 2 | `--runtime` takes one of these three words |
 | `the resident runtime needs the native client; this is the one-shot launcher` | 2 | expipe was built without a C compiler. Run `make build` with one, and `make install` |
 | `cannot start the resident runtime: REASON` | 1 | REASON is one of the [reasons above](#why-a-call-runs-one-shot) |

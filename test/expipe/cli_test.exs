@@ -138,6 +138,83 @@ defmodule Expipe.CLITest do
     end
   end
 
+  describe "check mode" do
+    test "U10 --check exits 3 for false and nil, 0 for every other value, and prints the result" do
+      for {expression, status, out} <- [
+            {"then(fn _ -> false end)", 3, "false\n"},
+            {"then(fn _ -> nil end)", 3, "nil\n"},
+            {"json() |> Enum.all?(&(&1 > 2))", 3, "false\n"},
+            {"json() |> get_in([Access.at(9)])", 3, "nil\n"},
+            {"json() |> Enum.all?(&(&1 > 0))", 0, "true\n"},
+            {"then(fn _ -> 0 end)", 0, "0\n"},
+            {"then(fn _ -> [] end)", 0, "[]\n"},
+            {"then(fn _ -> %{} end)", 0, "%{}\n"},
+            {"then(fn _ -> \"\" end)", 0, "\n"},
+            {"then(fn _ -> \"false\" end)", 0, "false\n"},
+            {"then(fn _ -> :error end)", 0, ":error\n"}
+          ],
+          marker <- [[], ["--"], ["|>"]] do
+        assert {expression, cli(["--check" | marker] ++ [expression], "[1,2,3]")} ==
+                 {expression, {status, out, ""}}
+
+        # Without the option nothing changes.
+        assert {expression, cli(marker ++ [expression], "[1,2,3]")} == {expression, {0, out, ""}}
+      end
+    end
+
+    test "U10 with --check errors keep their status, and warnings do not change it" do
+      for expression <- [
+            "then(fn _ -> raise \"boom\" end)",
+            "nope()",
+            "Enum.map(",
+            "String.trim(); false",
+            "then(fn x -> 1 end)"
+          ] do
+        assert {status, _, err} = result = cli([expression], "a")
+        assert err != "" and status in [0, 1, 2]
+        assert cli(["--check", expression], "a") == result
+      end
+
+      assert {1, "", "expipe: input is not valid UTF-8" <> _} =
+               cli(["--check", "lines()"], <<255>>)
+
+      assert {3, "false\n", "expipe: 1:9: warning: " <> _} =
+               cli(["--check", "then(fn x -> false end)"], "a")
+    end
+
+    test "U10 a result that cannot be written is an error, not a failed check" do
+      {:ok, out} = StringIO.open("")
+      StringIO.close(out)
+      {:ok, err} = StringIO.open("")
+      io = [stdin: fn -> {:ok, ""} end, stdout: out, stderr: err]
+      assert CLI.run(["--check", "then(fn _ -> false end)"], io) == 1
+      assert {_, "expipe: cannot write to standard output\n"} = StringIO.contents(err)
+    end
+
+    test "U10 --check with other arguments" do
+      assert {2, "", "expipe: missing EXPRESSION\n" <> _} = cli(["--check"], :forbidden)
+      assert {2, "", "expipe: missing EXPRESSION\n" <> _} = cli(["--check", "--"], :forbidden)
+      assert {2, "", "expipe: empty EXPRESSION\n" <> _} = cli(["--check", " "], :forbidden)
+      assert {2, "", "expipe: unknown option -x\n" <> _} = cli(["--check", "-x"], :forbidden)
+      assert {2, "", "expipe: expected" <> _} = cli(["--check", "lines()", "b"], :forbidden)
+      assert {2, "", "expipe: expected" <> _} = cli(["lines()", "--check"], :forbidden)
+      assert {2, "", "expipe: expected" <> _} = cli(["|>", "--check", "lines()"], :forbidden)
+      assert cli(["--check", "--help"], :forbidden) == cli(["--help"], :forbidden)
+      assert cli(["--check", "--version"], :forbidden) == cli(["--version"], :forbidden)
+      # Behind the end of options it is an expression, as before.
+      assert {2, "", "expipe: 1:1: syntax error before: '--'\n"} = cli(["--", "--check"], "a")
+      # -e means "evaluate" for some programs and "set the exit status" for others.
+      assert {2, "", "expipe: unknown option -e\n" <> _} = cli(["-e", "lines()"], :forbidden)
+      refute_received :stdin_read
+    end
+
+    test "U10 --help describes --check and its status" do
+      assert {0, out, ""} = cli(["--help"], :forbidden)
+      assert out =~ ~r/^ +--check .*3.*false or nil$/m
+      assert out =~ ~r/^Exit status: .*\b3\b/ms
+    end
+  end
+
   describe "exit codes and streams" do
     test "C02 syntax error exits 2 with a location and no stdout, before reading stdin" do
       assert {2, "", err} = cli(["Enum.map("], :forbidden)

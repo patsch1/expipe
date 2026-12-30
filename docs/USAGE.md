@@ -63,7 +63,8 @@ See [History](#history).
 
 ```text
 expipe [--] EXPRESSION
-expipe --one-shot [--] EXPRESSION
+expipe --check [--] EXPRESSION
+expipe --one-shot [--check] [--] EXPRESSION
 expipe --help
 expipe --version
 expipe --runtime status|start|stop
@@ -83,7 +84,8 @@ printf 'a\nb\na\n' | expipe 'lines() |> Enum.uniq() |> Enum.join(",")'
 a,b
 ```
 
-`--one-shot` must be the first argument. It evaluates in a VM of its own,
+`--check` makes the exit status follow the result:
+[Checks in scripts and CI](#checks-in-scripts-and-ci). `--one-shot` must be the first argument. It evaluates in a VM of its own,
 whether or not a resident runtime is there. The `--runtime` commands belong to
 the [resident runtime](#resident-runtime).
 
@@ -502,6 +504,7 @@ Recommended: framework and prompt, then expipe, then the syntax highlighter.
 | 0 | Success |
 | 1 | Input not valid UTF-8 or not readable, compile error, runtime error, the result's `Inspect` implementation raised, stdout closed or not writable |
 | 2 | Usage error, empty expression, syntax error, more than one top-level expression |
+| 3 | Only with `--check`: the expression was evaluated, and its result is `false` or `nil` |
 | 69 | The resident runtime was lost after it had accepted the call; see below |
 | 127 | A launcher, `elixir` or the compiled code cannot be found; in a one-shot call also: Elixir is older than 1.18, or the compiled code is incomplete or was built for a newer Erlang/OTP |
 | 141 | The reader of stdout went away (`expipe ... \| head -c 1`); no message |
@@ -560,8 +563,40 @@ next call starts a new runtime.
 
 ### Checks in scripts and CI
 
-The exit status says whether the expression ran. A result of `false` or `nil` is printed, and
-the status is 0. To make a job fail on a result, raise an error:
+Without an option the exit status says whether the expression ran: a result of `false` or `nil`
+is printed, and the status is 0. With `--check` the status follows the result:
+
+```sh
+printf '[1,2,3]' | expipe --check 'json() |> Enum.all?(&(&1 > 2))'; echo "status=$?"
+```
+
+```text
+false
+status=3
+```
+
+| Exit status with `--check` | Meaning |
+| --- | --- |
+| 0 | The result is anything but `false` and `nil`. `0`, `""`, `[]` and `%{}` count as true, as everywhere in Elixir |
+| 3 | The result is `false` or `nil` |
+| 1, 2 and others | The check itself did not work, for example because the input is not JSON; the [table above](#failure-semantics) has them |
+
+The result is printed as usual; add `> /dev/null` if only the status matters. So a job that
+only has to stop needs no more than this, and a script can tell the two kinds of failure apart:
+
+```sh
+cat services.json | expipe --check 'json() |> Enum.all?(&(&1["status"] == "up"))' > /dev/null
+case $? in
+  0) echo "all services are up" ;;
+  3) echo "a service is down" ;;
+  *) echo "the check did not work" ;;
+esac
+```
+
+There is no short form, because `-e` means "evaluate this code" for `elixir` and "set the exit
+status" for `jq`. The `|>` notation of the prompt has no options; use the command there, too.
+
+To fail with a message of your own, raise an error, with or without `--check`:
 
 ```sh
 cat services.json | expipe 'json() |> Enum.all?(&(&1["status"] == "up")) || raise "a service is down"'
@@ -574,8 +609,8 @@ expipe: ** (RuntimeError) a service is down
 | In the expression | One-shot, as in every script | Resident runtime |
 | --- | --- | --- |
 | `raise "text"` | 1, with the message | the same |
-| `exit(3)` | 1, `** (exit) 3` | the same |
-| `System.halt(3)` | 3, no message | 69, and the runtime is lost |
+| `exit(4)` | 1, `** (exit) 4` | the same |
+| `System.halt(4)` | 4, no message | 69, and the runtime is lost |
 
 `expipe` does not know whether the command before it failed. It evaluates what arrived, so
 `false | expipe 'lines() |> length()'` prints 0 and exits with 0. After `set -o pipefail`, in

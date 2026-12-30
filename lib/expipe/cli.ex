@@ -2,8 +2,8 @@ defmodule Expipe.CLI do
   @moduledoc """
   Command-line entry point: argument parsing, orchestration and exit codes.
 
-      expipe [--] EXPRESSION
-      expipe '|>' EXPRESSION
+      expipe [--check] [--] EXPRESSION
+      expipe [--check] '|>' EXPRESSION
 
   The second form means the same as `--`. The Zsh plugin writes it to the
   shell history, where the marker shows that the line editor quoted the
@@ -14,7 +14,8 @@ defmodule Expipe.CLI do
   halts the VM with the exit code.
 
   Exit codes: 0 success; 1 input, compile, evaluation or output error;
-  2 usage error, empty expression or syntax error; 141 (128 + SIGPIPE) when
+  2 usage error, empty expression or syntax error; 3 with `--check` for a
+  result of `false` or `nil`; 141 (128 + SIGPIPE) when
   the reader of stdout went away. The launcher uses 127 when it cannot find
   `elixir` or the compiled code, and 1 for a closed stdout or a directory on
   stdin. The native client, never this module, uses 69: resident runtime lost
@@ -30,11 +31,15 @@ defmodule Expipe.CLI do
   @max_message_chars 300
   @max_diagnostics 20
 
+  # Exit code of --check for a result that is false or nil.
+  @check_failed 3
+
   # Exit code of the launcher, too, when it finds no Elixir or no code.
   @broken 127
 
   @usage """
   Usage: expipe [--] EXPRESSION
+         expipe --check [--] EXPRESSION
 
   Reads all of standard input as one UTF-8 string and evaluates
 
@@ -49,6 +54,7 @@ defmodule Expipe.CLI do
     to_json()  encode a value as JSON
 
   Options:
+    --check    exit with status 3 if the result is false or nil
     --help     print this help and exit
     --version  print the version and exit
     --         end of options; the next argument is the expression
@@ -59,7 +65,7 @@ defmodule Expipe.CLI do
     --runtime status|start|stop   show, start or stop this session's VM
 
   Exit status: 0 success, 1 input/compile/runtime/output error,
-  2 usage or syntax error, 69 resident runtime lost (never retried),
+  2 usage or syntax error, 3 result false or nil with --check, 69 resident runtime lost (never retried),
   127 elixir or compiled code not found, 141 the reader of standard output
   went away.
 
@@ -237,34 +243,35 @@ defmodule Expipe.CLI do
 
         2
 
-      {:ok, expression} ->
-        execute(expression, stdin, stdout, stderr)
+      {:ok, expression, check?} ->
+        execute(expression, check?, stdin, stdout, stderr)
     end
   end
 
   # without_expression in libexec/expipe-oneshot must stay in step with this: it
   # withholds standard input from calls that are answered without an expression.
-  defp parse_args(argv) do
+  defp parse_args(argv, check? \\ false) do
     case argv do
       [] -> {:usage, "missing EXPRESSION"}
-      [marker | rest] when marker in ["--", "|>"] -> expression(rest)
+      ["--check" | rest] -> parse_args(rest, true)
+      [marker | rest] when marker in ["--", "|>"] -> expression(rest, check?)
       ["--help" | _] -> :help
       ["--version" | _] -> :version
       ["-" <> _ = option | _] -> {:usage, "unknown option #{format_message(option)}"}
-      args -> expression(args)
+      args -> expression(args, check?)
     end
   end
 
-  defp expression([]), do: {:usage, "missing EXPRESSION"}
-  defp expression([_, _ | _]), do: {:usage, "expected exactly one EXPRESSION argument"}
+  defp expression([], _), do: {:usage, "missing EXPRESSION"}
+  defp expression([_, _ | _], _), do: {:usage, "expected exactly one EXPRESSION argument"}
 
-  defp expression([expression]) do
+  defp expression([expression], check?) do
     if String.trim(expression) == "",
       do: {:usage, "empty EXPRESSION"},
-      else: {:ok, expression}
+      else: {:ok, expression, check?}
   end
 
-  defp execute(expression, stdin, stdout, stderr) do
+  defp execute(expression, check?, stdin, stdout, stderr) do
     with {:parse, {:ok, parsed}} <- {:parse, Eval.parse(expression)},
          # Every call needs these two. If one is missing, the call fails here,
          # before the input is read and the expression runs.
@@ -274,7 +281,8 @@ defmodule Expipe.CLI do
          {:eval, {:ok, value, warnings}} <- {:eval, Eval.eval(parsed, input)},
          {:render, {:ok, output}} <- {:render, render(value)} do
       print_diagnostics(stderr, warnings)
-      write_output(stdout, output, stderr)
+      status = write_output(stdout, output, stderr)
+      if check? and status == 0 and value in [false, nil], do: @check_failed, else: status
     else
       {:parse, {:error, :syntax, diags}} ->
         print_diagnostics(stderr, diags)

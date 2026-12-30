@@ -368,7 +368,7 @@ The VM stops accepting and ends
   seconds); a running request finishes first, unless its client has gone as well;
 - when a directory with the code of its Elixir, Erlang or expipe was changed. It looks when
   a request arrives, which it then refuses with code 4, and after a call that
-  failed. Such a call gets no `X`: the runtime sends an explanation as `E` and
+  failed (any status but 0, 2 and 3). Such a call gets no `X`: the runtime sends an explanation as `E` and
   closes, so that the client reports a lost runtime (exit 69). It looks only at the
   directories, so a new time, attribute or unrelated file there counts as well;
 - when its socket file is gone or belongs to another VM (checked one second

@@ -89,8 +89,9 @@ Three differences to jq and awk:
   [example 17](#17-sum-and-average-of-a-csv-column) for numbers of both kinds.
 - A JSON `null` becomes `nil`, and `"#{nil}"` is empty text, where jq prints `null`. Write
   `#{x || "null"}` to see it; this also replaces `false`.
-- There is no equivalent of `jq -e`: a result of `false` or `nil` does not change the exit
-  status. [Raise an error](USAGE.md#checks-in-scripts-and-ci) instead.
+- `jq -e` is `expipe --check`: a result of `false` or `nil` gives exit status 3, where jq has 1
+  or 4 ([checks in scripts and CI](USAGE.md#checks-in-scripts-and-ci)). A `|>` line has no such
+  option.
 
 If `json()` stops with `invalid byte ...`, the next line usually says what the input looks
 like. More about it is under

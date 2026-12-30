@@ -520,6 +520,18 @@ defmodule Expipe.ProcessTest do
       end
     end
 
+    test "U10 --check with the client, with --one-shot and with the launcher alone", %{tmp_dir: d} do
+      oneshot = Path.join(root(), "libexec/expipe-oneshot")
+
+      for exe <- [launcher(), oneshot], first <- [[], ["--one-shot"]] do
+        call = &pipe(d, "[1,2,3]", first ++ ["--check" | &1], env: [{"L", exe}])
+
+        assert call.(["json() |> Enum.all?(&(&1 > 2))"]) == %{status: 3, out: "false\n", err: ""}
+        assert call.(["|>", "json() |> Enum.all?()"]) == %{status: 0, out: "true\n", err: ""}
+        assert %{status: 1, out: "", err: "expipe: ** " <> _} = call.(["json() |> Map.keys()"])
+      end
+    end
+
     # On some OTP releases a VM reads standard input from boot on, so the
     # launcher does not give it to a VM that needs none. The stand-in for
     # `elixir` takes all it can get.
@@ -573,7 +585,18 @@ defmodule Expipe.ProcessTest do
       ["--", "a", "b"],
       ["|>", "a", "b"],
       ["--", "--", "lines()"],
-      ["|>", "--", "lines()"]
+      ["|>", "--", "lines()"],
+      ["--check"],
+      ["--check", "--"],
+      ["--check", " "],
+      ["--check", "-x"],
+      ["--check", "--help"],
+      ["--check", "--version"],
+      ["--check", "a", "b"],
+      ["--check", "|>", "a", "b"],
+      ["--check", "--check"],
+      ["lines()", "--check"],
+      ["|>", "--check", "lines()"]
     ]
     @expression [
       ["lines()"],
@@ -604,6 +627,11 @@ defmodule Expipe.ProcessTest do
       ["'"],
       ["ä"],
       ["\u00A0x"],
+      ["--check", "lines()"],
+      ["--check", "--", "lines()"],
+      ["--check", "|>", "-x"],
+      ["--check", "--check", "lines()"],
+      ["--", "--check"],
       # Only the parser in the VM finds these errors.
       ["Enum.map("],
       ["# nothing"]

@@ -44,6 +44,17 @@ defmodule Expipe.ParityCases do
     {["-ä\e[31m"], ""},
     {["--one-shot"], ""},
     {["--runtime", "status"], ""},
+    # Check mode (U10)
+    {["--check", "json() |> Enum.all?(&(&1 > 2))"], "[1,2,3]"},
+    {["--check", "|>", "then(fn _ -> nil end)"], ""},
+    {["--check", "--", "String.length()"], ""},
+    {["--check", "then(fn x -> false end)"], "a"},
+    {["--check", "json()"], "x"},
+    {["--check", "Enum.map("], ""},
+    {["--check"], ""},
+    {["--check", "--help"], ""},
+    {["--check", "-x"], ""},
+    {["-e", "lines()"], ""},
     # Syntax, compile and input errors
     {["|>", "Enum.map("], "a"},
     {["String.trim(); String.upcase()"], "a"},

@@ -124,6 +124,7 @@ fi
 # because the input is then withheld. So only ASCII whitespace counts as blank
 # here, while the CLI also trims other Unicode whitespace.
 without_expression() {
+  while [ "${1-}" = --check ]; do shift; done
   case ${1-} in
     -- | '|>') shift ;;
     -*) return 0 ;;

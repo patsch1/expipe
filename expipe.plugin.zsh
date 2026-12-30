@@ -738,6 +738,7 @@ _expipe_recall() {
   local -i cur=$CURSOR len=$#BUFFER pre
   emulate -L zsh
   _expipe_view "$BUFFER" || return 0
+  local entry=$BUFFER
   BUFFER=$REPLY pre=$(( _expipe_off - 1 ))
   # A search leaves the cursor inside the line: keep it on the same character
   # (counted from the end, without the closing quote, in the expression).
@@ -748,6 +749,15 @@ _expipe_recall() {
     [[ $KEYMAP == vicmd ]] && (( cur == $#BUFFER )) && cur+=-1
   fi
   CURSOR=$cur
+  # Enter in an incremental search accepts the entry without calling accept-line, and
+  # this hook cannot tell it from another key that ends the search. So prepare the
+  # display; if the line is not accepted now, the next Enter begins anew.
+  if [[ $LASTWIDGET == *incremental*search* ]]; then
+    local typed=$BUFFER
+    BUFFER=$entry _expipe_checked=$entry
+    _expipe_hold "$typed" $cur
+    BUFFER=$typed CURSOR=$cur _expipe_checked=
+  fi
 }
 
 # Last stop before Zsh reads the line, for widgets that accept it without

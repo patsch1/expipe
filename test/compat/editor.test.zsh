@@ -340,12 +340,21 @@ _c_display() {  # configuration order
     t_screen
     [[ $when == command || $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn"
   done
+  # Enter in an incremental search (see _c_history for the configurations with a key).
+  if ! c_vi || c_has 'omz*'; then
+    t_run 'expipe-zsh display typed'; t_run 'print z'; c_settle
+    l='printf abc |> String.upcase()'
+    t_type $'\C-R'; t_type 'upcase'; t_settle 0.5; t_run ''; c_settle
+    (( ++n )); t_spy_calls; t_eq $REPLY $n "one call from the search"
+    t_vt; cut=("${(@)VT[1,(r)SPY-OUT-$n]}")
+    [[ $cut[-2] == $~p"$l" ]] || t_fail "the row above the output after a search: ${(qqqq)cut[-2]}"
+  fi
   # A long line, over several rows.
   t_run 'expipe-zsh display typed'; c_settle
   l="printf abc |> f(\"äé€ ${(l:450::z:)}\")"
   t_type "$l"; c_settle; t_run ''; c_settle
-  t_vt; cut=("${(@)VT[1,(r)SPY-OUT-4]}")
-  [[ ${(j::)cut} == *"${l}SPY-OUT-4" ]] || t_fail "long line: ${(F)cut}"
+  t_vt; cut=("${(@)VT[1,(r)SPY-OUT-$(( n + 1 ))]}")
+  [[ ${(j::)cut} == *"${l}SPY-OUT-$(( n + 1 ))" ]] || t_fail "long line: ${(F)cut}"
   t_eq ${#${(@M)VT:#*'z")'*}} 1 "the end of the long line, once"
 }
 

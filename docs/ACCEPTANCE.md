@@ -124,13 +124,13 @@ test in a real terminal program.
 
 | ID | Action | Acceptance condition |
 | --- | --- | --- |
-| D01 | Run ` \|> ` lines, also with quotes and special characters, after a recall, with a failing expression, and typed ahead | The typed line stays on the screen, once, directly above the output. The generated command is never drawn. Zsh runs and records the generated command, once. |
+| D01 | Run ` \|> ` lines, also with quotes and special characters, after a recall in six ways, among them Enter in an incremental search, with a failing expression, and typed ahead | The typed line stays on the screen, once, directly above the output. The generated command is never drawn. Zsh runs and records the generated command, once. |
 | D02 | Lines over several rows, with wide and combining characters, one at the edge, and one exactly as wide as the screen | The same |
 | D03 | A prompt of two rows, `RPS1`, `TRANSIENT_RPROMPT` | The same, with the prompt that an ordinary line leaves |
 | D04 | A theme that redraws the prompt in `zle-line-finish`: three ways to do it, as a hook and in place of the widget, loaded before and after expipe, and wrapped at the first prompt | The line stays once, with the short prompt |
 | D05 | Enter below a message, after a refused line, Ctrl+L and Ctrl+C, in vi command mode, and after the terminal has changed its size | The same as D01 |
 | D06 | A `zle-line-finish` hook that fails, is interrupted, changes the line, or is replaced, removed or wrapped between Enter and its call; unload in the last case | A file named like the first Elixir word is not written. The command runs once, or not at all after an interrupt or if the changed line is refused. The hook is given back. |
-| D07 | An `accept-line` widget of the user that does not accept the line | The line stays in the editor. The next Enter works, and nothing is left behind after Ctrl+C. |
+| D07 | An `accept-line` widget of the user that does not accept the line; an incremental search left without Enter, then an edited line, another line, Ctrl+C or unload | The line stays in the editor. The next Enter works, and nothing is left behind after Ctrl+C. |
 | D08 | The same lines with `EXPIPE_DISPLAY=typed` and `command`, and ordinary lines also without the plugin | History file, `fc -l` and executed commands are the same. For ordinary lines the terminal gets the same bytes in all three. |
 | D09 | `EXPIPE_DISPLAY`, `expipe-zsh display`, `status`, `unload` | Both values work, a wrong one is reported, nothing is left after unload. |
 

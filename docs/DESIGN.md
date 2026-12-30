@@ -309,6 +309,12 @@ the buffer after `accept-line`, these keep it out:
 
 In each of these cases the worst result is that the screen shows the generated command.
 
+Enter during an incremental search does not call `accept-line`: Zsh accepts the match itself.
+The redraw hook runs once more before that line is drawn. It converts the entry, as after any
+recall, and also takes step 1, with the entry as the command. The hook cannot tell Enter from
+another key that ends the search, so the line can go on being edited. The next Enter then
+begins with step 1 again, and any other line only gives the widget back.
+
 Rejected:
 
 - Printing over the generated line with cursor movements. That needs the number of

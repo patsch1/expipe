@@ -159,7 +159,8 @@ History must recall the user's mixed-language line with the visible operator, wi
   - Lines without a boundary are not affected: the terminal gets the same bytes as without the plugin.
   - Other `zle-line-finish` hooks see the typed line in `BUFFER`; with `command` they see the generated one. If a hook changes the line, the result is judged like a line from a widget that bypasses `accept-line`.
   - The typed line never reaches Zsh. If a step fails, the generated command is shown and run.
-  - The generated command is shown after all: for a line that a widget accepts with `zle .accept-line`, with `SH_GLOB` set when the plugin was loaded, and after another plugin has wrapped `zle-line-finish` at a moment when an expipe line was held but not accepted.
+  - Enter on a match of `Ctrl+R` leaves the typed line on the screen, too. While the search is active it shows the stored command.
+  - The generated command is shown after all: for a history event such as `!!`, which Zsh prints expanded itself; for a line that a widget accepts with `zle .accept-line`, with `SH_GLOB` set when the plugin was loaded, and after another plugin has wrapped `zle-line-finish` at a moment when an expipe line was held but not accepted.
 - **v0.1 decision, load order:** expipe wraps whatever `accept-line` exists when it is sourced, and a widget that wraps `accept-line` later calls expipe's in turn. Both orders are tested with real frameworks, prompts and plugins; [COMPATIBILITY.md](COMPATIBILITY.md) has the versions, the results and the recommended order.
 - **Tested keymaps:** `emacs` and `viins` (key and Enter), `vicmd` (Enter and history recall). `vared` is not affected.
 

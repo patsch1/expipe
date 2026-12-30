@@ -52,6 +52,25 @@ test_D01_failing_expression() {
   _d_never
 }
 
+# Enter on an entry, however it was found. In an incremental search Enter runs the match
+# at once, while the stored command is still in the editor.
+test_D01_recalled_line() {
+  local l='printf abc |> f()' keys; local -i n=1
+  t_session -r 'bindkey "^Xb" history-beginning-search-backward; bindkey "^Xo" history-incremental-pattern-search-backward'
+  t_run "$l"
+  for keys in $'\e[A' $'\C-Rabc\C-E' $'\C-Rabc' $'\C-Xoa*c' $'printf\C-Xb' $'\e<'; do
+    t_run "print z$n"; t_cancel; T_OUT=; t_run ''
+    [[ $keys == $'\e[A' ]] && t_type $keys
+    t_type $keys; t_settle 0.2; t_run ''
+    (( ++n )); _d_ran "$l" $n
+    t_rows 200 "PROMPT% $l" SPY-OUT-$n
+  done
+  # The generated form typed by hand is a typed line, too.
+  _d_low "$l"; l=$REPLY
+  t_type "$l"; t_run ''
+  t_rows 200 "PROMPT% $l" SPY-OUT-$(( n + 1 ))
+}
+
 # Lines typed ahead, while a command still runs.
 test_D01_typeahead() {
   t_session
@@ -269,6 +288,28 @@ test_D07_not_accepted() {
   t_rows 200 "PROMPT% T_GO=1"
   t_spy_calls; t_eq $REPLY 1 "one call"
   _d_never
+}
+
+# An incremental search that ends without Enter: the display is prepared, but the line
+# is edited, given up, or replaced by an ordinary one.
+test_D07_search_left_without_enter() {
+  t_session -a '_t_direct() { zle .accept-line }; zle -N _t_direct; bindkey "^Xd" _t_direct'
+  local l='printf abc |> f()'
+  t_run "$l"
+  t_type $'\C-Rabc\C-E'; t_type ' |> g()'; t_run ''
+  _d_ran "$l |> g()" 2
+  t_rows 200 "PROMPT% $l |> g()" SPY-OUT-2
+  t_type $'\C-Rabc\C-E'; t_expect_buffer "$l |> g()"; t_type $'\C-U'; t_run 'print -r -- plain'
+  t_rows 200 'PROMPT% print -r -- plain' plain
+  t_type $'\C-Rabc\C-E'; t_cancel; t_run 'print -r -- after'
+  t_rows 200 'PROMPT% print -r -- after' after
+  t_type $'\C-Rabc\C-E'; t_type ' |> h()'; t_ready_count; local -i n=$REPLY
+  t_type $'\C-Xd'; t_wait_ready $(( n + 1 ))
+  _d_ran "$l |> g() |> h()" 3
+  t_run 'print -r -- $widgets[zle-line-finish] > w'
+  t_file w; t_eq "$REPLY" $'user:azhw:zle-line-finish\n' "the hook is back"
+  t_type $'\C-Rabc\C-E'; t_type $'\C-U'; t_run 'expipe-zsh unload; print -r -- done'
+  t_rows 200 done; t_run 'print -r -- ${(k)widgets[(I)*expipe*]} > w'; t_file w; t_eq "$REPLY" $'\n' "after unload"
 }
 
 # Everything but the screen is the same with the display on and off, and what is on

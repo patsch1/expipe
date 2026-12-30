@@ -101,7 +101,7 @@ Further automated cases, in both load orders:
 | Paste with `bracketed-paste-magic` and `url-quote-magic` | all with Oh My Zsh in the column *Paste* | pass |
 | The same with dynamic `paste-init` and `paste-finish` styles (`zstyle -e`), which `expipe-zsh unload` leaves as they were | Oh My Zsh, Oh My Zsh with both plugins | pass |
 | No output during the instant prompt | both with Powerlevel10k | pass |
-| Screen after Enter: the typed line once, above the output, also over several rows; the generated command never drawn; with `EXPIPE_DISPLAY=command` the reverse | every configuration | pass |
+| Screen after Enter: the typed line once, above the output, also over several rows and after Enter in an incremental search (not in the vi configurations without a key for it); the generated command never drawn; with `EXPIPE_DISPLAY=command` the reverse | every configuration | pass |
 | `cd`, `cd -`, `AUTO_CD`, `AUTO_PUSHD` between warm calls | plain, Oh My Zsh, Oh My Zsh with Powerlevel10k and both plugins | pass |
 | A development version from before the fixes [below](#found-and-fixed) unloaded, then this one loaded (one order) | zsh-autosuggestions, Oh My Zsh with both plugins | pass |
 | fast-syntax-highlighting loaded by hand at a later prompt, then expipe unloaded and loaded (one order) | Oh My Zsh loaded after expipe | pass |

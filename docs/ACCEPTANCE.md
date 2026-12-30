@@ -190,12 +190,44 @@ after the shell command.
 
 ## Platform runs
 
-**About these records.** The runs in this section, and the checks and measurements under
+**About these records.** The runs in this section except the first ones, and the checks and measurements under
 [Release evidence](#release-evidence), were made during the private development of expipe,
 on the states of the tree at the dates given. The commits and CI runs behind them are not
 public, so readers cannot inspect them; a state is identified by its date and by what it
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
+
+### Public runs of 0.1.0-rc.1 (2026-12-30)
+
+These are the first results that readers can inspect. All of them are of the tagged commit.
+
+**The [complete matrix](https://github.com/patsch1/expipe/actions/runs/52807904708)**, started
+by hand before the tag. All seven jobs passed at the first attempt:
+
+| Job | Elixir / OTP | Zsh | ExUnit | Zsh suite | Smoke | Client under ASan and UBSan |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ubuntu 24.04 x86_64 | 1.20.5 / 29 | 5.9 | 589 passed | 263 passed, 0 failed, 0 skipped | passed | 48 passed |
+| Ubuntu 24.04 x86_64 | 1.19.7 / 28 | 5.9 | 589 passed | 263 passed, 0 failed, 0 skipped | passed | – |
+| Ubuntu 24.04 x86_64 | 1.18.6 / 27 | 5.9 | 589 passed | 263 passed, 0 failed, 0 skipped | passed | – |
+| Ubuntu 24.04 x86_64 | 1.18.6 / 26 | 5.9 | 589 passed | 263 passed, 0 failed, 0 skipped | passed | – |
+| macOS 26 arm64, Homebrew Elixir | 1.20.5 / 29 | 5.9 (`/bin/zsh`) | 588 passed | 263 passed, 0 failed, 0 skipped | passed | 48 passed |
+
+The compatibility suite: on Ubuntu (complete) 220 passed, 0 failed, 0 skipped; on macOS (core
+cases) 29 passed, 0 failed, 0 skipped.
+
+**The [check](https://github.com/patsch1/expipe/actions/runs/52807858396) that the first push
+to `main` started** failed at its first attempt, in the test `K01 real core p10k after`:
+`timeout waiting for editor ready`. The same job passed when it was run again.
+
+**Homebrew.** After the first push of the tap, its workflow
+[installed and tested expipe](https://github.com/patsch1/homebrew-expipe/actions/runs/52822376436)
+with `brew install patsch1/expipe/expipe` from the public tap: on macOS 26.7 arm64 (Homebrew
+7.0.21) and on Ubuntu 24.04 x86_64 (Homebrew 7.0.17), 22 checks passed and 0 failed on each.
+What the checks are, and an installation by hand on macOS, is recorded in
+[packaging/homebrew](../packaging/homebrew/README.md#what-was-verified).
+
+**The release archive** of the tag had the content of the tag; see
+[RELEASING.md](RELEASING.md#verify-a-release-archive).
 
 ### Release preparation (2026-12-30)
 
@@ -663,7 +695,7 @@ ran on macOS only.
 | Modules after a call | runtime_unload: a module that is just being loaded from disk stays; the next call finds no module from a file that is gone (except of the installation), that was compiled into a directory which is removed again, that took the place of another one, or that it would report as redefined; modules are compared by name, whatever their number (7 exchanges in one test) |
 | Test helpers | process_case: the paths of the helpers do not depend on the working directory, `sh/3` gives a start of the runtime more time, and a test can change it; runtime_client: wait/2 counts the time that the function takes, returns the first truthy value, and asks at least once |
 | Install | install: install, run from elsewhere and through a symlink, uninstall; DESTDIR stages exactly the expected files; uninstall leaves unrelated files alone; upgrade over v0.1; without and with a C compiler; Homebrew layout: runs through the links, also after an upgrade; ELIXIR_PATH, also: one-shot and warm calls see the caller's PATH; with and without ELIXIR_PATH, one-shot and warm calls see the caller's environment; a prefix that is not absolute; a prefix without write permission, also with DESTDIR and ELIXIR_PATH; directories that are there keep their mode; the closing message; quiet recipes and a quote in the prefix; nothing to remove; uninstall without an installation, twice, of a partial installation, and one that fails (4 tests), each with PREFIX and DESTDIR; without Elixir; an old checkout with a tracked bin/expipe; damaged and moved installations, for every module; an Elixir without JSON, one-shot and warm; the Homebrew template and `local-formula.sh` (2 tests) |
-| Homebrew tap generator | make_tap: targets with files of others, symbolic links, bad arguments, the source checkout, a new and an existing release tap, a failure half-way, a local test tap, the usage text, a repository that is not new, two runs at the same time, the locale, the modes of the files, signals and read-only directories · install: make-tap.sh release: the complete tap, only for an https address |
+| Homebrew tap generator | make_tap: targets with files of others, symbolic links, bad arguments, the source checkout, a new and an existing release tap, a failure half-way, a local test tap, the published tap of 0.1.0-rc.1, the workflow files, the usage text, a repository that is not new, two runs at the same time, the locale, the modes of the files, signals and read-only directories · install: make-tap.sh release: the complete tap, only for an https address |
 | Native client | client: arguments, environment, streams and statuses of a warm call; several MiB in both directions; slow and unread producers; closed descriptors, too large requests; a runtime that closes, answers nonsense or not at all; descriptors of the started VM; lock and start timeout; `--runtime` status, start and stop |
 | Runtime, protocol and lifecycle | runtime: malformed, partial and oversized first frames; the slot is free as soon as X was read; SIGTERM; files of a newer VM are left alone; a VM whose socket file disappeared ends; private directory and socket; no distribution; recycling after requests, memory, atoms and leaked processes or ports; leaks with unchanged counts (8 tests): processes and ports left in place of ended ones, a restarted process, connections that open and close, ended processes of the VM, ordinary requests, after a cancelled request |
 | Runtime, context and privacy | client_runtime: one-shot and warm calls see the caller's environment, call by call; variables with the names that the launchers use reach the expression; OLDPWD; a working directory whose name ends in a line feed; an exported SHELLOPTS, also with allexport; runtime_context: directory, environment, protected names, invalid UTF-8, modules, no code from the request's directory; runtime: nothing of a request is written, a crash leaves no dump, no log without EXPIPE_KEEP_LOG |

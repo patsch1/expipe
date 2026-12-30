@@ -87,8 +87,8 @@ lighter option: Homebrew's Erlang pulls in several gigabytes of dependencies.
    source "$(brew --prefix)/share/expipe/expipe.plugin.zsh"
    ```
 
-   The formula has not yet been installed with a real Homebrew on macOS. If it fails, install
-   [from source](#from-source) and please
+   You can [look at the plan first](docs/INSTALL.md#look-at-the-plan-first). If the
+   installation fails, install [from source](#from-source) and please
    [open an issue](https://github.com/patsch1/expipe/issues/new/choose).
 
 2. Type `printf 'web\ndb\nweb\n'`, press §, type `lines() |> Enum.frequencies()`

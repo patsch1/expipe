@@ -967,7 +967,15 @@ defmodule Expipe.InstallTest do
         assert List.last(String.split(out, "\n", trim: true)) == dir
 
         files = files_under(dir) |> Enum.map(&Path.relative_to(&1, dir)) |> Enum.sort()
-        assert files -- [".git/HEAD"] == ["Formula/expipe.rb", "LICENSE", "README.md"]
+
+        assert files -- [".git/HEAD"] == [
+                 ".github/scripts/install-test.sh",
+                 ".github/scripts/pty-session.py",
+                 ".github/workflows/install.yml",
+                 "Formula/expipe.rb",
+                 "LICENSE",
+                 "README.md"
+               ]
 
         assert formula("fill-formula.sh", [url, sha, "1.2.3" | revision]) ==
                  {File.read!(Path.join(dir, "Formula/expipe.rb")), 0}

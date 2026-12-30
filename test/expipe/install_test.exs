@@ -319,6 +319,33 @@ defmodule Expipe.InstallTest do
     end
   end
 
+  # A call during the installation, or after one that was stopped, must not find new code
+  # behind an old launcher.
+  test "U14 the launcher is installed before the compiled code", %{tmp_dir: tmp} do
+    prefix = Path.join(tmp, "prefix")
+
+    # Stands in for the program `install` and writes down what is there at each file.
+    program = Path.join(tmp, "install")
+
+    File.write!(program, ~S"""
+    #!/bin/sh
+    ls "$SEEN/ebin" "$SEEN/libexec" 2>/dev/null | tr '\n' ' ' >> "$SEEN.log"
+    echo >> "$SEEN.log"
+    exec install "$@"
+    """)
+
+    File.chmod!(program, 0o755)
+    seen = Path.join(prefix, "lib/expipe")
+    args = ["install", "PREFIX=#{prefix}", "INSTALL=#{program}", "ELIXIR_PATH=/x/bin"]
+    assert {_, 0} = try_make(args, tmp, @root, [{"SEEN", seen}])
+
+    states = (seen <> ".log") |> File.read!() |> String.split("\n", trim: true)
+    code = Enum.filter(states, &(&1 =~ "Elixir.Expipe.CLI.beam"))
+    assert code != [] and Enum.all?(code, &(&1 =~ "expipe-oneshot"))
+    assert Enum.any?(states, &(&1 =~ "expipe-oneshot" and not (&1 =~ ".beam")))
+    assert File.read!(Path.join(seen, "libexec/expipe-oneshot")) =~ ~r{^elixir_path='/x/bin'$}m
+  end
+
   test "a prefix that is not absolute is refused", %{tmp_dir: tmp} do
     # Zsh passes PREFIX=~/.local on with the tilde.
     copy = checkout(tmp)

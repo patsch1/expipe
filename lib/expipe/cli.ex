@@ -87,6 +87,10 @@ defmodule Expipe.CLI do
     check_elixir()
     restore_env()
     restore_cwd()
+    # Only a launcher that knows --check gives the input to a check; an older one can
+    # stand in front of this code while expipe is being installed.
+    check? = System.get_env("__EXPIPE_CHECK") == "1"
+    System.delete_env("__EXPIPE_CHECK")
     # Diagnostics are UTF-8 regardless of locale. Standard output shares its
     # encoding with standard input, so it must stay latin1 (raw bytes, see the
     # launcher) until Input.read/1 has read everything and switches it. What
@@ -100,7 +104,7 @@ defmodule Expipe.CLI do
       guard(:stderr, fn ->
         # Logger output goes to stderr, bounded like any other diagnostic.
         Log.configure()
-        run(argv)
+        run(argv, check: check?)
       end)
 
     # Let the log handler write anything still queued before the VM stops.
@@ -216,7 +220,8 @@ defmodule Expipe.CLI do
   Runs the CLI and returns the exit code.
 
   Options: `:stdin` (a zero-arity function returning `{:ok, binary}` or
-  `{:error, reason}`), `:stdout` and `:stderr` (IO devices). Standard input
+  `{:error, reason}`), `:stdout` and `:stderr` (IO devices), and `check: false` to refuse
+  `--check`, because the input might have been withheld. Standard input
   is read only after the arguments and the expression's syntax are valid.
   """
   @spec run([String.t()], keyword()) :: non_neg_integer()
@@ -244,8 +249,20 @@ defmodule Expipe.CLI do
         2
 
       {:ok, expression, check?} ->
-        execute(expression, check?, stdin, stdout, stderr)
+        if check? and not Keyword.get(io, :check, true),
+          do: refuse_check(stderr),
+          else: execute(expression, check?, stdin, stdout, stderr)
     end
+  end
+
+  defp refuse_check(stderr) do
+    print_line(
+      stderr,
+      "--check does not work with the launcher that has started this call, which is from an " <>
+        "older version; the installation is incomplete, install expipe again"
+    )
+
+    2
   end
 
   # without_expression in libexec/expipe-oneshot must stay in step with this: it

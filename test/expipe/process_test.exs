@@ -542,6 +542,40 @@ defmodule Expipe.ProcessTest do
       end
     end
 
+    # During `make install`, or after one that was stopped, the launcher and the compiled
+    # code can come from two versions. A launcher from before --check takes a check for a
+    # usage error and withholds its input: this one would then pass for any input.
+    test "U14 a check does not run behind a launcher that does not know --check", %{tmp_dir: d} do
+      new = File.read!(Path.join(root(), "libexec/expipe-oneshot"))
+      old = Path.join(d, "expipe-oneshot")
+
+      # The two places where the launcher knows the option.
+      without = String.replace(new, ~r/^  while .*--check.*\n/m, "")
+      assert without != new
+      File.write!(old, String.replace(without, ~r/^.*__EXPIPE_CHECK.*\n/m, ""))
+      File.chmod!(old, 0o755)
+      env = [{"L", old}]
+
+      for marker <- [[], ["|>"]] do
+        assert %{status: 2, out: "", err: err} =
+                 pipe(
+                   d,
+                   "down\n",
+                   ["--check" | marker] ++ [~s{lines() |> Enum.all?(&(&1 == "up"))}], env: env)
+
+        assert err =~ ~r/^expipe: --check .* install expipe again\n$/
+      end
+
+      # Everything else works, and the variable is not left for the expression.
+      assert %{status: 0, out: "A\n", err: ""} = pipe(d, "a", ["String.upcase()"], env: env)
+      assert %{status: 0, out: "expipe " <> _} = pipe(d, "", ["--check", "--version"], env: env)
+
+      names = ~s|then(fn _ -> for {"__EXPIPE" <> _ = n, _} <- System.get_env(), do: n end)|
+      launcher = [{"L", Path.join(root(), "libexec/expipe-oneshot")}]
+      assert %{status: 0, out: "[]\n", err: ""} = pipe(d, "", ["--check", names], env: launcher)
+      assert %{status: 0, out: "[]\n", err: ""} = pipe(d, "", [names], env: launcher)
+    end
+
     test "U03 the hint names a command that this shell finds", %{tmp_dir: d} do
       hint = fn opts ->
         assert %{status: 1, out: "", err: err} = pipe(d, "a", ["lines() | sort"], opts)

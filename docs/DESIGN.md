@@ -16,7 +16,7 @@ development version from before the first public one.
 | Resident runtime | `lib/expipe/runtime.ex`, `lib/expipe/runtime/` | Socket, single execution slot, context, output devices, limits |
 | CLI | `lib/expipe/cli.ex` | Arguments, orchestration, exit codes, diagnostics |
 | Evaluation | `lib/expipe/eval.ex` | Parse, validate, evaluate `input \|> EXPRESSION` |
-| Input | `lib/expipe/input.ex` | Read stdin to EOF as bytes, validate UTF-8 |
+| Input | `lib/expipe/input.ex` | Read the input to EOF as bytes, validate UTF-8 |
 | Helpers | `lib/expipe/helpers.ex` | `lines/1`, `json/1`, `to_json/1` |
 | Rendering | `lib/expipe/render.ex` | Result to output text |
 | Logging | `lib/expipe/log.ex` | Logger to stderr with bounded one-line output; IO driver failure reasons |
@@ -319,22 +319,30 @@ Two checks run in the launcher because the VM cannot make them: with
 descriptor 1 closed, the VM opens `/dev/null` in its place, so every write
 would succeed; `true 3>&1` (a builtin, no extra process) fails exactly when
 descriptor 1 is not open, and the launcher exits 1 with `expipe: cannot write
-to standard output`. A directory on stdin crashes the terminal driver's
-reader during boot, and OTP 26 and 27 then hang; `[ -d /dev/stdin ]` catches
-it before the VM starts. A descriptor that is open but not readable
-(`0>file`) cannot be tested from `sh`; OTP 29 reports it, OTP 26 and 27 hang.
+to standard output`. `[ -d /dev/stdin ]` finds a directory on stdin, which needs no
+VM either.
 
-For `--help`, `--version` and usage errors the launcher gives the VM `/dev/null`
-as stdin, because OTP 26 and 27 read stdin from boot on, whether or not the CLI
-asks for it. This comes before the check for a directory, so these calls work with
-any stdin. The launcher's function `without_expression` repeats the rules of
-`parse_args/1` in `lib/expipe/cli.ex` for this, and a test compares the two. In
-doubt the VM gets the input: an expression that is blank only by Unicode's rules
-is a usage error that the launcher does not see. Syntax errors are found only by
-the parser in the VM, so on OTP 26 and 27 such a call can consume input that it
-does not need; measured on 26.2.5.21 and 27.3.4.16 with a file and a pipe. On
-29.1.1 it did not. This is a [known
-limitation](TROUBLESHOOTING.md#a-syntax-error-uses-up-the-input-on-otp-26-and-27).
+**The input is not the VM's standard input.** The VM gets `/dev/null` there, and a
+duplicate of the caller's descriptor 0 as the first of the descriptors 9 to 3 that is
+free; `__EXPIPE_STDIN` tells `main/1` the number. Two reasons:
+
+- OTP 26 and 27 read standard input from boot on, whether or not somebody asks for it.
+  A call with a syntax error, which only the parser in the VM can find, consumed input
+  that the next program was meant to read, and an unreadable stdin made the VM hang.
+- Every release reads standard input at most 1 KiB at a time.
+
+A descriptor that the caller has opened is never replaced, because an expression can
+read it (`File.read!("/dev/fd/3")`). If 3 to 9 are all in use, the VM gets the input as
+its standard input, with the two disadvantages above. There is no higher number in
+POSIX `sh`. The redirections belong to the command that starts `elixir`: some shells
+close descriptors that a separate `exec 9<&0` has opened.
+
+For `--help`, `--version` and usage errors the launcher passes no input at all. This
+comes before the check for a directory, so these calls work with any stdin. The
+launcher's function `without_expression` repeats the rules of `parse_args/1` in
+`lib/expipe/cli.ex` for this, and a test compares the two. In doubt the VM gets the
+descriptor, and does not read it: an expression that is blank only by Unicode's rules
+is a usage error that the launcher does not see.
 
 - **Current directory.** Erlang's code path contains `.`; on OTP 26 and
   older it comes first, and a planted `.beam` file in the current directory
@@ -355,9 +363,10 @@ limitation](TROUBLESHOOTING.md#a-syntax-error-uses-up-the-input-on-otp-26-and-27
 - **Encodings.** `+fnu` treats file names as UTF-8 in any locale.
   `-kernel standard_io_encoding latin1` makes the terminal driver pass stdin
   bytes through unchanged; without it OTP 27 decodes piped input as UTF-8
-  under a UTF-8 locale and valid input was rejected. Input and output share
-  this setting, and OTP 26 and 27 read stdin from boot on, so the CLI switches
-  output to unicode only after the end of the input.
+  under a UTF-8 locale and valid input was rejected. This matters only if the input
+  is the VM's standard input (above). Input and output share this setting, and OTP 26
+  and 27 read stdin from boot on, so the CLI then switches output to unicode only
+  after the end of the input, and otherwise at once.
 
 ## Resident runtime
 
@@ -731,10 +740,39 @@ diagnostics are captured with `Code.with_diagnostics/2` and returned as data.
 
 ## Input and output
 
-`Expipe.Input` reads stdin to EOF in latin1 binary mode, which on the BEAM
-means "bytes unchanged", then switches the device to unicode for the output,
-and validates UTF-8, reporting the offset of the first invalid byte instead of
-echoing data.
+`Expipe.Input` reads the input to EOF as bytes and validates UTF-8, reporting the
+offset of the first invalid byte instead of echoing data. In a one-shot call it reads
+the [descriptor of the launcher](#one-shot-launcher), after the arguments and the
+syntax have been checked. These ways to read were compared on macOS with OTP 29, for
+21 MB, without the start of the VM:
+
+| Way | 21 MB | Correct for every kind of input? |
+| --- | --- | --- |
+| Standard IO server (`IO.binread(:stdio, :eof)`), as before | 3.9 s | Yes, but OTP 26 and 27 read too early |
+| Raw file opened as `/dev/fd/N` | 8 to 26 ms | No. On Linux this opens a file again: it starts at offset 0 instead of where the caller has stopped, and needs the permission to open it |
+| Port on the descriptor (`{:fd, N, N}`) | 15 ms (pipe) | No. On macOS it never sees the end of a file or a FIFO, and stops within a FIFO; on both systems it waits forever on a descriptor that is not open for reading |
+| Raw file made from the descriptor (`:prim_file.file_desc_to_ref/2`) | 6 to 30 ms | Yes, in blocking mode |
+| `cat` as a helper process | not measured | One more process per call, and the VM closes the descriptor in its child processes |
+
+So the last but one is used, for files, pipes, FIFOs, terminals and devices. Three
+details:
+
+- The function is not documented. It has been the same in the sources of OTP 26 to
+  29; the tests of the one-shot input fail if a release changes it.
+- In non-blocking mode `:file.read/2` fails when a pipe is momentarily empty, and
+  drops the part that it has read. The mode belongs to the pipe or terminal, not to the
+  descriptor, so another program can have set it. A port sets the blocking mode when it is
+  closed, so for everything but files a port is opened and closed first; what it has read
+  meanwhile is the beginning of the input. The pipe stays in blocking mode afterwards,
+  which a program that shares it could notice.
+- A read returns less than it was asked for only at the end, so nothing is read after
+  that: at a terminal it would take a second Ctrl+D. A file is read in one piece of its
+  size, everything else in pieces of 64 KiB.
+
+If the launcher could not pass a descriptor, `Expipe.Input` reads the standard IO server
+in latin1 binary mode, which on the BEAM means "bytes unchanged", and then switches the
+device to unicode for the output.
+
 `Expipe.Render` prints valid UTF-8 strings as plain text (newline appended
 only when missing) and everything else with `inspect/2` (pretty, width 80, no
 limits, no colors, integer lists as lists, `safe: false`). With `safe: false`

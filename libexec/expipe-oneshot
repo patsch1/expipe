@@ -136,16 +136,31 @@ without_expression() {
   esac
 }
 
-# The VM's terminal driver starts reading stdin during boot, on OTP 26 and 27
-# whether or not the CLI asks for it. A call that needs no input therefore gets
-# /dev/null, whatever stdin is. Syntax errors are found only in the VM.
+# The expression's input does not become the standard input of the VM: the
+# terminal driver of OTP 26 and 27 reads that from boot on, so a call that ends
+# with a syntax error would still consume it, and on every release it reads slowly.
+# The VM gets /dev/null instead and the input on another descriptor, which
+# Expipe.Input reads itself when the expression has been parsed. It is a duplicate,
+# not /dev/stdin opened again: that would start at offset 0 of a file on Linux.
+#
+# __EXPIPE_STDIN is its number. Descriptors that the caller has opened stay as they
+# are, because an expression can read them (/dev/fd/3); if all of 3 to 9, the only
+# ones that every sh can redirect, are in use, the VM gets the input as its standard
+# input. A redirection of true, a regular builtin, fails exactly when the descriptor
+# is not open. With standard input closed (`<&-`) there is no input: the VM opens
+# /dev/null in its place.
+unset __EXPIPE_STDIN
 if without_expression "$@"; then
   exec </dev/null
-# On a directory the reader crashes, and OTP 26 and 27 then hang instead of
-# reporting it.
+# Known before the VM starts, so it need not start.
 elif [ -d /dev/stdin ]; then
   printf 'expipe: cannot read standard input: illegal operation on a directory\n' >&2
   exit 1
+elif { true 3<&0; } 2>/dev/null; then
+  for __EXPIPE_STDIN in 9 8 7 6 5 4 3 ''; do
+    [ -n "$__EXPIPE_STDIN" ] && { true <&"$__EXPIPE_STDIN"; } 2>/dev/null || break
+  done
+  [ -n "$__EXPIPE_STDIN" ] && export __EXPIPE_STDIN || unset __EXPIPE_STDIN
 fi
 
 # A crash dump could contain the input; never write one to the current directory.
@@ -156,11 +171,11 @@ export ERL_CRASH_DUMP_SECONDS
 # BREAK menu, which would otherwise read from the terminal.
 # +fnu: treat file names as UTF-8 even in a C/POSIX locale. On Linux Elixir
 # otherwise prints a latin1 "native name encoding" warning on every call.
-# -kernel standard_io_encoding latin1: the terminal driver passes stdin bytes
+# -kernel standard_io_encoding latin1: only for the rare call whose input is the
+# standard input of the VM (see above). The terminal driver then passes the bytes
 # through unchanged. Under a UTF-8 locale OTP 27 otherwise decodes piped
 # input as UTF-8 before Expipe.Input reads it, so valid UTF-8 was rejected
-# or re-encoded. Expipe.Input.read/1 switches output to unicode after the end
-# of the input, not earlier: OTP 26 and 27 read stdin from boot on.
+# or re-encoded. Expipe.CLI switches output to unicode.
 # Expipe.CLI reports other modules that are missing or that this Erlang cannot
 # load, and an Elixir that is too old. It cannot do so for itself, so the second
 # expression does. The first one means
@@ -173,7 +188,8 @@ export ERL_CRASH_DUMP_SECONDS
 # +u: with an exported SHELLOPTS the script `elixir` would inherit nounset, and it
 # reads variables that are not set.
 set +u
-exec elixir --erl "+Bd +fnu -kernel standard_io_encoding latin1" \
+start_vm() {
+  exec elixir --erl "+Bd +fnu -kernel standard_io_encoding latin1" \
   -pa "$ebin" \
   -e ':erlang.apply(
   :proplists.get_value(:module, [:code.ensure_loaded(Expipe.CLI)], :erlang),
@@ -182,3 +198,12 @@ exec elixir --erl "+Bd +fnu -kernel standard_io_encoding latin1" \
   -e '
 IO.puts(:stderr, "expipe: the compiled code in #{File.cwd!()} is incomplete or was built for a newer Erlang/OTP than #{System.otp_release()}; build and install expipe again")
 System.halt(127)' -- "$@"
+}
+
+# The redirections belong to this command, not to an `exec` of its own, because
+# some shells close descriptors above 2 that `exec` opened when they start a program.
+if [ -n "${__EXPIPE_STDIN-}" ]; then
+  eval "start_vm \"\$@\" $__EXPIPE_STDIN<&0 </dev/null"
+else
+  start_vm "$@"
+fi

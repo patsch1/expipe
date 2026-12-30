@@ -8,6 +8,23 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ## [Unreleased]
 
+### Changed
+
+- One-shot calls, which scripts use, read large input much faster: a call with 21 MB took 0.29
+  seconds instead of 4.2 (median, Apple M1 Pro, macOS, OTP 29), and calls with small input as
+  long as before
+  ([#10](https://github.com/patsch1/expipe/issues/10),
+  [figures](docs/USAGE.md#larger-input)). While an expression runs, the standard input of
+  the VM is now empty, as in the resident runtime.
+
+### Fixed
+
+- On OTP 26 and 27, a one-shot call with a syntax error, or with an expression of Unicode
+  whitespace only, no longer consumes the input that the next program was meant to read
+  ([#1](https://github.com/patsch1/expipe/issues/1)).
+- On OTP 26 and 27, a one-shot call whose stdin is open but not readable reports this
+  instead of hanging. A pipe that is open only for writing is reported on every release.
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

@@ -274,13 +274,10 @@ defmodule Expipe.ProcessTest do
       assert %{status: 1, out: "", err: err} = sh(~S["$L" 'lines()' </], [], dir: d)
       assert err == "expipe: cannot read standard input: illegal operation on a directory\n"
 
-      # The launcher catches a directory before the VM starts. A descriptor
-      # that is open but not readable is only seen by the VM's reader: OTP 29
-      # reports it, OTP 26 and 27 hang (documented limitation).
-      if System.otp_release() >= "29" do
-        assert %{status: 1, out: "", err: err} = sh(~S["$L" 'lines()' 0>wo], [], dir: d)
-        assert err == "expipe: cannot read standard input: bad file number\n"
-      end
+      # The launcher catches a directory before the VM starts, but not a descriptor
+      # that is open and not readable.
+      assert %{status: 1, out: "", err: err} = sh(~S["$L" 'lines()' 0>wo], [], dir: d)
+      assert err == "expipe: cannot read standard input: bad file number\n"
     end
 
     test "C03 a result whose Inspect implementation raises exits 1 with nothing on stdout",
@@ -520,14 +517,19 @@ defmodule Expipe.ProcessTest do
       end
     end
 
-    # On some OTP releases a VM reads standard input from boot on, so the
-    # launcher does not give it to a VM that needs none. The stand-in for
-    # `elixir` takes all it can get.
+    # The launcher does not give the input to a VM that needs none. The stand-in
+    # for `elixir` takes all it can get: its standard input, and the descriptor on
+    # which the launcher passes the input of an expression.
+    @greedy_stub ~S"""
+    #!/bin/sh
+    printf '[%s]' "$(cat; [ -z "${__EXPIPE_STDIN-}" ] || eval "cat <&$__EXPIPE_STDIN")"
+    """
+
     test "W17 one-shot --help and --version give the VM no input", %{tmp_dir: d} do
       File.mkdir!(Path.join(d, "bin"))
       File.write!(Path.join(d, "in"), "data")
       stub = Path.join(d, "bin/elixir")
-      File.write!(stub, "#!/bin/sh\nprintf '[%s]' \"$(cat)\"\n")
+      File.write!(stub, @greedy_stub)
       File.chmod!(stub, 0o755)
       launcher = Path.join(root(), "libexec/expipe-oneshot")
       env = [{"PATH", Path.join(d, "bin") <> ":/usr/bin:/bin"}, {"LAUNCHER", launcher}]
@@ -616,7 +618,7 @@ defmodule Expipe.ProcessTest do
       File.mkdir!(Path.join(d, "bin"))
       File.write!(Path.join(d, "in"), "data")
       stub = Path.join(d, "bin/elixir")
-      File.write!(stub, "#!/bin/sh\nprintf '[%s]' \"$(cat)\"\n")
+      File.write!(stub, @greedy_stub)
       File.chmod!(stub, 0o755)
       launcher = Path.join(root(), "libexec/expipe-oneshot")
       env = [{"PATH", Path.join(d, "bin") <> ":/usr/bin:/bin"}, {"LAUNCHER", launcher}]

@@ -1,0 +1,242 @@
+defmodule Expipe.OneShotInputTest do
+  # How a one-shot call takes its input: from the caller's descriptor, at its
+  # current position, and only if the expression can be parsed. The real launcher
+  # and a real BEAM; every call says --one-shot, so that no runtime is involved.
+  use ExUnit.Case, async: true
+
+  import Expipe.ProcessCase
+
+  @moduletag :tmp_dir
+  @moduletag timeout: 120_000
+
+  @syntax_error "expipe: 1:9: syntax error: missing terminator: )\n"
+
+  # Reads exactly N bytes of standard input. `head -c` may take more.
+  @skip ~S[skip() { dd bs=1 count="$1" >/dev/null 2>&1; }; ]
+
+  defp run(script, args, opts), do: sh(@skip <> script, args, opts)
+
+  describe "A15 · a call that evaluates nothing leaves its input alone" do
+    # On OTP 26 and 27 the VM reads its standard input from boot on.
+    for {name, expression, status, err} <- [
+          {"C02 a syntax error", "Enum.map(", 2, @syntax_error},
+          {"C01 a no-break space", "\u00A0", 2, :usage},
+          {"C01 an em space", " \u2003 ", 2, :usage},
+          {"--help", "--help", 0, ""},
+          {"--version", "--version", 0, ""}
+        ] do
+      test "#{name}: a file, a file read in part, and a pipe", %{tmp_dir: d} do
+        File.write!(Path.join(d, "in"), "line1\nline2\n")
+        call = ~S("$L" --one-shot "$1" >/dev/null; echo "status=$?")
+
+        for {script, rest} <- [
+              {"{ #{call}; cat; } <in", "line1\nline2\n"},
+              {"{ skip 6; #{call}; cat; } <in", "line2\n"},
+              {"cat in | { #{call}; cat; }", "line1\nline2\n"},
+              {"cat in | { skip 6; #{call}; cat; }", "line2\n"},
+              {"mkfifo fifo; cat in >fifo & { #{call}; cat; } <fifo; rm fifo", "line1\nline2\n"}
+            ] do
+          r = run(script, [unquote(expression)], dir: d)
+          assert {script, r.status, r.out} == {script, 0, "status=#{unquote(status)}\n" <> rest}
+
+          case unquote(err) do
+            :usage -> assert r.err =~ "expipe: empty EXPRESSION\n"
+            text -> assert r.err == text
+          end
+        end
+      end
+    end
+
+    # Independent of the OTP release: the VM's standard input is never the input.
+    test "the VM gets the input on another descriptor, standard input is empty", %{tmp_dir: d} do
+      File.mkdir!(Path.join(d, "bin"))
+      File.write!(Path.join(d, "in"), "data")
+      stub = Path.join(d, "bin/elixir")
+
+      File.write!(stub, ~S"""
+      #!/bin/sh
+      printf '[%s]' "$(cat)"
+      eval "cat <&$__EXPIPE_STDIN"
+      """)
+
+      File.chmod!(stub, 0o755)
+      env = [{"PATH", Path.join(d, "bin") <> ":/usr/bin:/bin"}]
+
+      for exe <- [~S("$L"), Path.join(root(), "libexec/expipe-oneshot")] do
+        r = run("#{exe} --one-shot 'lines()' <in", [], dir: d, env: env)
+        assert r == %{status: 0, out: "[]data", err: ""}
+      end
+    end
+  end
+
+  describe "A15 · the input starts where the caller's descriptor is" do
+    test "a file and a pipe that were read in part", %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), "line1\nline2\n")
+
+      for script <- [
+            ~S({ skip 6; "$L" --one-shot "$1"; cat; } <in),
+            ~S(cat in | { skip 6; "$L" --one-shot "$1"; cat; })
+          ] do
+        assert run(script, ["String.upcase()"], dir: d) ==
+                 %{status: 0, out: "LINE2\n", err: ""}
+      end
+    end
+
+    test "a file at its end is empty input", %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), "line1\n")
+
+      assert run(~S({ cat; "$L" --one-shot "$1"; } <in), ["byte_size()"], dir: d) ==
+               %{status: 0, out: "line1\n0\n", err: ""}
+    end
+
+    test "a file without read permission that the caller has already opened", %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), "abc")
+
+      script = ~S(exec <in; chmod 000 in; "$L" --one-shot "$1"; chmod 600 in)
+
+      assert run(script, ["String.upcase()"], dir: d) == %{status: 0, out: "ABC\n", err: ""}
+    end
+  end
+
+  describe "A15 · kinds of input" do
+    test "A03 nothing: an empty file, an empty pipe, /dev/null and a closed descriptor",
+         %{tmp_dir: d} do
+      File.write!(Path.join(d, "empty"), "")
+
+      for source <- ["<empty", "</dev/null", "<&-"] do
+        r = run(~s["$L" --one-shot 'byte_size()' #{source}], [], dir: d)
+        assert {source, r} == {source, %{status: 0, out: "0\n", err: ""}}
+      end
+
+      assert run(~S(: | "$L" --one-shot "$1"), ["byte_size()"], dir: d).out == "0\n"
+    end
+
+    test "A12 megabytes arrive byte for byte from a file, a pipe and a FIFO", %{tmp_dir: d} do
+      # 10 bytes a line: reads of a power of two end inside lines and characters.
+      data = String.duplicate("äöü€\n", 700_000) <> "end"
+      File.write!(Path.join(d, "in"), data)
+      hash = :crypto.hash(:sha256, data) |> Base.encode16()
+      expr = "then(fn s -> :crypto.hash(:sha256, s) |> Base.encode16() end)"
+
+      for script <- [
+            ~S("$L" --one-shot "$1" <in),
+            ~S(cat in | "$L" --one-shot "$1"),
+            ~S(mkfifo fifo; cat in >fifo & "$L" --one-shot "$1" <fifo)
+          ] do
+        r = run(script, [expr], dir: d)
+        assert {script, r} == {script, %{status: 0, out: hash <> "\n", err: ""}}
+      end
+    end
+
+    test "C03 the offset of an invalid byte in a file, after megabytes", %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), [String.duplicate("€", 1_000_000), 0xFF, "x"])
+
+      assert run(~S("$L" --one-shot "$1" <in), ["byte_size()"], dir: d) == %{
+               status: 1,
+               out: "",
+               err: "expipe: input is not valid UTF-8 (first invalid byte at offset 3000000)\n"
+             }
+    end
+
+    test "NUL and other control characters are ordinary input", %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), <<0, 1, 4, 26, 127, 0, ?\r, ?\n, 0>>)
+      expr = "String.to_charlist()"
+
+      for script <- [~S("$L" --one-shot "$1" <in), ~S(cat in | "$L" --one-shot "$1")] do
+        assert run(script, [expr], dir: d).out == "[0, 1, 4, 26, 127, 0, 13, 10, 0]\n"
+      end
+    end
+
+    # The first part is there before the VM starts, the next one while it waits.
+    # The expression's process says by a file that it runs, which must not happen
+    # before the end of the input.
+    test "a slow producer: the input is complete when the expression runs", %{tmp_dir: d} do
+      script = ~S"""
+      { printf one; sleep 1; printf two; sleep 1; [ -e ran ] || printf three; } |
+        "$L" --one-shot "$1"
+      """
+
+      expr = ~S|then(fn s -> File.write!("ran", ""); s end)|
+      assert run(script, [expr], dir: d) == %{status: 0, out: "onetwothree\n", err: ""}
+    end
+
+    # A program that shares the pipe can have set this mode, which belongs to the
+    # pipe and not to the descriptor. An empty pipe then fails with EAGAIN.
+    test "a pipe in non-blocking mode loses nothing", %{tmp_dir: d} do
+      nonblocking = ~S"""
+      use Fcntl;
+      fcntl(STDIN, F_SETFL, O_NONBLOCK) or die;
+      exec @ARGV or die;
+      """
+
+      script = ~S"""
+      { printf one; sleep 1; printf two; } | perl -e "$2" "$L" --one-shot "$1"
+      """
+
+      assert run(script, ["String.upcase()", nonblocking], dir: d) ==
+               %{status: 0, out: "ONETWO\n", err: ""}
+    end
+
+    test "C03 a descriptor that is not open for reading", %{tmp_dir: d} do
+      for target <- ["wo", "/dev/null"] do
+        assert run(~s["$L" --one-shot 'lines()' 0>#{target}], [], dir: d) == %{
+                 status: 1,
+                 out: "",
+                 err: "expipe: cannot read standard input: bad file number\n"
+               }
+      end
+    end
+
+    test "C03 a pipe that is open only for writing", %{tmp_dir: d} do
+      assert run(~S({ "$L" --one-shot "$1" 0>&1 >&3 | cat; } 3>&1), ["lines()"], dir: d) == %{
+               status: 0,
+               out: "",
+               err: "expipe: cannot read standard input: bad file number\n"
+             }
+    end
+
+    # The size of such a file is 0.
+    test "a file in /proc, where there is one", %{tmp_dir: d} do
+      if File.exists?("/proc/version") do
+        r = run(~S("$L" --one-shot "$1" </proc/version), ["String.trim()"], dir: d)
+        assert r == %{status: 0, out: File.read!("/proc/version"), err: ""}
+      end
+    end
+  end
+
+  describe "A15 · other descriptors" do
+    @numbers Enum.to_list(3..9)
+
+    test "those of the caller reach the expression", %{tmp_dir: d} do
+      for n <- @numbers, do: File.write!(Path.join(d, "f#{n}"), "#{n}")
+      expr = ~S[then(fn s -> s <> Enum.map_join(3..9, &File.read!("/dev/fd/#{&1}")) end)]
+
+      # Without one of them, and with all: then no number is left for the input.
+      for missing <- [9, 5, 3, nil] do
+        given = @numbers -- [missing]
+        redirections = Enum.map_join(given, " ", &"#{&1}<f#{&1}")
+        expr = String.replace(expr, "3..9", inspect(given, charlists: :as_lists))
+        r = run(~s(printf in: | "$L" --one-shot "$1" #{redirections}), [expr], dir: d)
+        assert {missing, r} == {missing, %{status: 0, out: "in:#{Enum.join(given)}\n", err: ""}}
+      end
+    end
+
+    test "nothing of the way the input takes is visible to the expression", %{tmp_dir: d} do
+      expr = ~S"""
+      then(fn _ ->
+        {env, 0} = System.cmd("env", [])
+        open = for n <- 3..9, match?({_, 0}, System.cmd("/bin/sh", ["-c", "true <&#{n}"], stderr_to_stdout: true)), do: n
+        {env =~ "__EXPIPE_", System.get_env("__EXPIPE_STDIN"), open, IO.read(:stdio, :eof)}
+      end)
+      """
+
+      # Not even if the caller has such a variable.
+      for {exported, source} <- [{"", "<in"}, {"7", "<in"}, {"7", "<&-"}] do
+        File.write!(Path.join(d, "in"), "data")
+        script = ~s([ -z "$2" ] || export __EXPIPE_STDIN="$2"; "$L" --one-shot "$1" #{source})
+        r = run(script, [expr, exported], dir: d)
+        assert {source, r} == {source, %{status: 0, out: "{false, nil, [], :eof}\n", err: ""}}
+      end
+    end
+  end
+end

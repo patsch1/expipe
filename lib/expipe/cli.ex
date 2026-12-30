@@ -81,11 +81,9 @@ defmodule Expipe.CLI do
     check_elixir()
     restore_env()
     restore_cwd()
-    # Diagnostics are UTF-8 regardless of locale. Standard output shares its
-    # encoding with standard input, so it must stay latin1 (raw bytes, see the
-    # launcher) until Input.read/1 has read everything and switches it. What
-    # is printed there without reading, --help and --version, is ASCII.
+    # Diagnostics are UTF-8 regardless of locale.
     _ = :io.setopts(:standard_error, encoding: :unicode)
+    io = input()
     # The VM would treat SIGTERM as a request for an orderly shutdown with
     # status 0 and a notice; die from the signal like any Unix command.
     _ = :os.set_signal(:sigterm, :default)
@@ -94,12 +92,29 @@ defmodule Expipe.CLI do
       guard(:stderr, fn ->
         # Logger output goes to stderr, bounded like any other diagnostic.
         Log.configure()
-        run(argv)
+        run(argv, io)
       end)
 
     # Let the log handler write anything still queued before the VM stops.
     if code != @broken, do: Log.flush()
     System.halt(code)
+  end
+
+  # The options of run/2 for the input. The launcher passes it on a descriptor of
+  # its own, so standard output can switch to UTF-8 at once. Otherwise standard
+  # input is the input. The two share their encoding, so it must stay latin1 (raw
+  # bytes, see the launcher) until Input.read/1 has read everything and switches it.
+  # What is printed without reading, --help and --version, is ASCII.
+  defp input do
+    case System.get_env("__EXPIPE_STDIN") do
+      nil ->
+        []
+
+      fd ->
+        System.delete_env("__EXPIPE_STDIN")
+        _ = :io.setopts(:standard_io, binary: true, encoding: :unicode)
+        [stdin: fn -> Input.read({:fd, String.to_integer(fd)}) end]
+    end
   end
 
   # JSON came with Elixir 1.18. A look at the file does not load the module.
@@ -280,12 +295,6 @@ defmodule Expipe.CLI do
         print_diagnostics(stderr, diags)
         print_diagnostics(stderr, Eval.shell_hints(expression, diags))
         2
-
-      {:input, {:error, {:read, reason}}} ->
-        # The IO server only says :terminated; the filter in Expipe.Log
-        # kept the reader's real reason, such as :eisdir.
-        print_line(stderr, Input.format_error({:read, Log.io_error(:stdin) || reason}))
-        1
 
       {:input, {:error, reason}} ->
         print_line(stderr, Input.format_error(reason))

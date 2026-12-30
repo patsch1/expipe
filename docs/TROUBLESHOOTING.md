@@ -291,7 +291,7 @@ its own; the others are in the lists.
 - [One-shot calls and large input](#one-shot-calls-and-large-input)
   - [SIGTERM while a one-shot call starts](#sigterm-while-a-one-shot-call-starts)
   - [A syntax error uses up the input on OTP 26 and 27](#a-syntax-error-uses-up-the-input-on-otp-26-and-27)
-  - [Large input is slow](#large-input-is-slow)
+  - [Large input needs time and memory](#large-input-needs-time-and-memory)
 - [Other plugins and platforms](#other-plugins-and-platforms)
 
 ### The line
@@ -412,9 +412,9 @@ time in which an interactive shell starts a process, so no setting changes it.
 
 ### One-shot calls and large input
 
-- On OTP 26 and 27, a stdin that is open but not readable (`expipe ... 0>file`)
-  makes a one-shot VM hang until Ctrl+C; OTP 29 reports it. A directory on stdin is
-  reported on every version.
+- If the caller has all of the descriptors 3 to 9 open, a one-shot call reads its input as
+  slowly as 0.1.0-rc.1 did. On OTP 26 and 27 it then hangs, until Ctrl+C, if stdin is open
+  but not readable. Close a descriptor that is not needed, for example with `9<&-`.
 
 #### SIGTERM while a one-shot call starts
 
@@ -431,25 +431,26 @@ not measured. Warm calls are not affected, because the client is a small program
 
 #### A syntax error uses up the input on OTP 26 and 27
 
-On these versions the VM reads stdin from boot on, before expipe has parsed the expression. So
-a one-shot call with a syntax error, which evaluates nothing, can consume input that the next
-program on the same stdin was meant to read, as in `{ expipe 'Enum.map('; cat; } < file`.
-Calls that run one-shot because the runtime cannot be used are affected as well. `--help`,
-`--version` and wrong arguments are not, except an expression that consists only of Unicode
-whitespace.
+This happens only if the caller has all of the descriptors 3 to 9 open. A one-shot call then
+has no descriptor left on which it could pass the input to the VM separately, and these
+versions read stdin from boot on, before expipe has parsed the expression. So a call that
+evaluates nothing can consume input that the next program on the same stdin was meant to
+read, as in `{ expipe 'Enum.map('; cat; } < file`. In 0.1.0-rc.1 this did not depend on the
+descriptors.
 
 - **How to recognize it:** expipe reports a syntax error (status 2), and the next program finds
   its input empty or incomplete.
-- **What to do:** correct the expression and run the whole command again. Where that is not
-  possible, give each program its own redirection, or use OTP 29, on which the input was
-  untouched.
+- **What to do:** close a descriptor that is not needed, for example with `9<&-`, and run the
+  whole command again.
 
-#### Large input is slow
+#### Large input needs time and memory
 
 expipe reads all of its input into memory before it evaluates the expression. It is meant for
-input up to a few megabytes. In one-shot calls on one machine, 10 MB took 1.8 to 3.4 seconds and
-30 MB 8 to 12 seconds and up to 900 MB of memory; `awk` needed less than a second
-([figures](USAGE.md#larger-input)). The resident runtime was not measured with such input.
+input up to a few megabytes. Reading takes little time; dividing the text into lines and
+fields takes most of it. On one machine,
+one-shot calls with 10 MB took 0.4 to 1.7 seconds and with 30 MB 0.8 to 5.2 seconds and up to
+1 GB of memory; `awk` needed less than a second and 1 MB
+([figures](USAGE.md#larger-input)).
 
 - **How to recognize it:** the time and the memory grow with the size of the input, and
   nothing is printed before the end.

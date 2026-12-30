@@ -6,6 +6,7 @@
 # Times real CLI invocations, each a fresh BEAM, for
 #   empty   printf '' | expipe 'lines()'
 #   A11     the API-response case from docs/ACCEPTANCE.md
+#   large   expipe 'byte_size()' with 21 MB of text from a file
 #   elixir  elixir -e ':ok'   (reference: VM boot without expipe)
 # For each case the first call is reported separately; median and p95
 # (nearest rank) are computed over the RUNS calls after it.
@@ -45,6 +46,7 @@ mkdir "$work/home"
 cd "$work"
 printf '%s\n' '{"items":[{"status":{"phase":"Running"}},{"status":{"phase":"Failed"}},{"status":{"phase":"Running"}}]}' > pods.json
 : > empty
+yes 'an invented line of forty characters or so' | head -c 21000000 > large
 a11='json() |> get_in(["items"]) |> Enum.frequencies_by(& &1["status"]["phase"]) |> to_json()'
 
 # Correctness check before timing.
@@ -55,6 +57,9 @@ case $out in
   '{"Running":2,"Failed":1}'|'{"Failed":1,"Running":2}') ;;
   *) echo "bench: unexpected A11 output: $out" >&2; exit 1 ;;
 esac
+
+out=$(HOME="$work/home" "$cli" -- 'byte_size()' < large)
+[ "$out" = "21000000" ] || { echo "bench: unexpected size of the large input: $out" >&2; exit 1; }
 
 # One zsh process runs all calls of a case and prints one duration in
 # milliseconds per line, the first call first.
@@ -75,6 +80,7 @@ measure() { # name input command...
 
 measure empty empty "$cli" -- 'lines()'
 measure a11 pods.json "$cli" -- "$a11"
+measure large large "$cli" -- 'byte_size()'
 measure elixir empty elixir -e ':ok'
 
 # Machine description.
@@ -101,7 +107,7 @@ printf '# elixir %s, OTP %s, %s\n' "$elixir_v" "$otp_v" "$(zsh --version)"
 printf '# CLI: %s\n' "$cli_label"
 printf '# runs per case: first call + %s timed calls (wall clock, ms)\n' "$runs"
 printf '%-8s %10s %10s %10s %10s %10s\n' case first median p95 min max
-for name in empty a11 elixir; do
+for name in empty a11 large elixir; do
   first=$(head -n 1 "$work/$name.ms")
   tail -n +2 "$work/$name.ms" | sort -n | awk -v name="$name" -v first="$first" '
     { v[NR] = $1 }

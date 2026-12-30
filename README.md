@@ -280,7 +280,7 @@ anything longer than a line that you want to read again, write an `.exs` file.
 
 - **No streaming.** expipe reads all of its input into memory first, so
   `tail -f app.log |> lines()` never prints anything. It is meant for input up to a few
-  megabytes; [larger input](docs/USAGE.md#larger-input) works but is much slower than awk.
+  megabytes; [larger input](docs/USAGE.md#larger-input) works but takes much more memory than awk.
 - **Interactive use needs Zsh 5.9.** Elsewhere there is only the command `expipe`.
 - **A `|>` line is one physical line.** Lists (`a && b`), compound commands and heredocs are
   not supported before `|>`; such a line is refused, and nothing runs.

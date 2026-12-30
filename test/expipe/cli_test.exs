@@ -396,8 +396,8 @@ defmodule Expipe.CLITest do
             " &",
             " & ",
             " > out &",
-            " > README.md",
-            " > logs/README.md",
+            " > Notes.txt",
+            " > logs/Notes.txt",
             " && echo ok",
             " && echo \"ok\"",
             " && echo ok > out.txt",
@@ -418,7 +418,7 @@ defmodule Expipe.CLITest do
         assert status in [1, 2]
         assert {tail, true} == {tail, String.ends_with?(err, "\n" <> @shell_hint)}
         assert length(String.split(err, @shell_hint)) == 2
-        assert err =~ ~r/^expipe: (1:\d+: |\*\* \(UndefinedFunctionError\) function README.md)/
+        assert err =~ ~r/^expipe: (1:\d+: |\*\* \(UndefinedFunctionError\) function Notes.txt)/
       end
     end
 
@@ -474,7 +474,7 @@ defmodule Expipe.CLITest do
             "String.trim(); if true, do: 1",
             "String.trim(); import Enum",
             "String.trim(); limit",
-            "then(fn x -> x > README.md end)"
+            "then(fn x -> x > Notes.txt end)"
           ] do
         assert {status, "", err} = cli([expression], "a")
         assert {expression, true} == {expression, status in [1, 2]}
@@ -499,7 +499,7 @@ defmodule Expipe.CLITest do
       assert {0, "true\n", ""} = cli(["lines() |> length() > 0 && true || false"], "a")
       assert {1, "", err} = cli(["lines() |> then(&(&1 && raise \"a\"))"], "a")
       refute err =~ "everything after"
-      assert {1, "", err} = cli([~s{then(fn _ -> raise "a" end) > README.md}], "a")
+      assert {1, "", err} = cli([~s{then(fn _ -> raise "a" end) > Notes.txt}], "a")
       refute err =~ "everything after"
       assert {1, "", err} = cli([~s{then(fn _ -> raise "a" end) # | grep b}], "a")
       refute err =~ "everything after"

@@ -84,7 +84,7 @@ defmodule Expipe.ParityCases do
     {["lines() | sort"], "a"},
     {["lines() |> length() && echo ok"], "a"},
     {["lines() |> length(); echo done"], "a"},
-    {["lines() |> length() > README.md"], "a"},
+    {["lines() |> length() > Notes.txt"], "a"},
     {["line()"], "a"},
     # Hints about the input of json() (U09)
     {["json()"], ""},

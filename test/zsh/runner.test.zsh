@@ -165,6 +165,29 @@ test_runner_shell_that_does_not_exit_fails() {
   t_eq ${#${=$(<$T/pids)}} 3 "the processes that must be gone"
 }
 
+# A shell that never becomes ready is a failure, whatever limit its start has, and the
+# message says how far it came and what it was doing.
+test_runner_start_that_hangs_fails() {
+  local -F t0=$EPOCHREALTIME
+  _t_harness_fails bad_start_hangs_in_zshrc \
+    '*timeout waiting for editor ready ?#1?: the shell did not start within 4s*.zshrc began after *s*alive: *sleep 615*'
+  local -a pids=(${=$(<$T/pids)})
+  t_eq $#pids 1 "the process that must be gone"
+  [[ $R_OUT != *'.zshrc ended'* ]] || t_fail "a phase that was not reached: $R_OUT"
+  _t_harness_fails bad_start_hangs_in_a_hook \
+    '*timeout waiting for editor ready ?#1?: the shell did not start within 6s*.zshrc ended after *s*first prompt hook after *s*alive: *sleep 616*'
+  (( EPOCHREALTIME - t0 < 40 )) || t_fail "the limits were not applied"
+  _t_harness_fails bad_start_ends '*the shell ended before its editor was ready*'
+}
+test_runner_limit_of_the_start_is_separate() {
+  _t_harness -- slow_start_with_a
+  t_eq $R_RC 0 "exit status, output: $R_OUT"
+  [[ $R_OUT == *'# slowest start of a shell: '[5-9].*' s in slow start with a limit of its own'*'# pass 1, fail 0, skip 0' ]] ||
+    t_fail "unexpected output: $R_OUT"
+  _t_harness_fails bad_slow_start '*the shell did not start within 4s*'
+  _t_harness_fails bad_slow_step '*timeout waiting for editor ready ?#2?*'
+}
+
 test_runner_failed_test_leaves_no_process() {
   _t_harness_fails bad_assertion '*wrong on purpose*'
   t_eq ${#${=$(<$T/pids)}} 3 "the processes that must be gone"

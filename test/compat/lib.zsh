@@ -122,14 +122,22 @@ c_session() {
   # Starship resolves the user's configuration from these two only.
   : > $T/home/starship.toml
   C_ARGS=($args "$@" -a "$C_CHANNELS")
-  _c_start
-  if c_has 'p10k*'; then
+  # Oh My Zsh and Powerlevel10k write their caches in the first start.
+  () { local T_START_LIMIT=; c_has 'omz*|p10k*' && T_START_LIMIT=$C_START_TIMEOUT; _c_start }
+  if c_has 'p10k*' && [[ -z $C_FIRST ]]; then
     # The first start writes the instant prompt that the next ones use.
     c_restart
     t_eq "$(<$T/ctl/instant)" 1 "the instant prompt is used"
   fi
 }
 typeset -ga C_ARGS
+# With C_FIRST=1 the session stays in the first start of Powerlevel10k.
+typeset -g C_FIRST=
+# Seconds for the first start of a framework in a test. On a CI runner the first start of
+# Powerlevel10k has taken more than the 10 seconds of T_TIMEOUT; see "The first start of
+# Powerlevel10k" in docs/ACCEPTANCE.md. All other waits have the usual limit, also the
+# second start.
+typeset -g C_START_TIMEOUT=${EXPIPE_TEST_START_TIMEOUT:-30}
 typeset -g C_REAL=
 _c_start() {
   rm -f $T/ctl/*(N)

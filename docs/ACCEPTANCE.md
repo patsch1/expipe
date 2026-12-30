@@ -165,6 +165,7 @@ configurations, versions, results and limits are in
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
 | K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, two shells, suggestions, reading the startup file again, instant and transient prompt, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K03 | The first start of Powerlevel10k, without any file that it writes for later starts; then a Powerlevel10k that hangs in its first prompt | The § key and Enter work at the first prompt, and the files for the next start are there. The shell that hangs fails its test within the limit for a first start. |
 
 ## U · First use
 
@@ -187,6 +188,7 @@ after the shell command.
 
 - **R01** · Added 2026-12-28, because a run without a single end-to-end test had passed although its CLI was broken. A missing prerequisite (no `elixir`, no build) skips the end-to-end tests with a reason. A CLI that is present but fails, hangs or prints a wrong result, or a configured CLI that does not exist, fails the run. `EXPIPE_TEST_REQUIRE_REAL=1` turns every skip into a failure.
 - **R02** · Added 2026-12-28, because a shell that did not end in time had been ignored without a message. A Zsh test fails if its shell does not end within the deadline, if its shell crashes or is killed and the test has not said so with `t_dies`, if it closes the terminal of a shell without a look at how that shell ended, if it made no assertion, if an assertion failed in a subshell (also when the test then skips itself), if it calls an unknown command, or if it left before its end. A skip counts only with `t_skip`. Every pattern given to the runner must select a test. An interrupted run ends its shells, removes its directories and has a non-zero status. The message for a shell that does not end shows the editor buffer, the processes and the transcript. No shell and no child process of a failed test stays. Tests, part of `make test` on every platform: runner: runner_shell_that_does_not_exit_fails, runner_session_left_open_must_be_able_to_end, runner_accidental_success_fails, runner_failed_test_leaves_no_process, runner_passes_tests_whose_shells_end, runner_foreground_program_left_running_fails, runner_interrupt_that_zsh_has_not_noticed, runner_shell_that_crashes_fails, runner_shell_that_crashes_before_c_exit_fails, runner_closed_terminal_hides_no_crash, runner_shell_that_is_killed_on_purpose_passes, runner_failure_is_no_skip, runner_unknown_command_fails, runner_every_pattern_must_select, runner_interrupted_run_leaves_nothing.
+- **R03** · Added 2026-12-30, because the first start of Powerlevel10k can take longer on a CI runner than a wait may ([details](#the-first-start-of-powerlevel10k)). A test can give the start of a shell a limit of its own; the limit of all steps after it stays the same. A shell that never gets to its first prompt fails its test at that limit, and one that ends before it fails at once. The message says when `.zshrc` began and ended, when the first prompt hook ran, and which processes were alive. The runner prints the slowest start of the run, so that one that comes near its limit is seen before it fails. Tests: runner: runner_start_that_hangs_fails, runner_limit_of_the_start_is_separate.
 
 ## Platform runs
 
@@ -217,7 +219,8 @@ cases) 29 passed, 0 failed, 0 skipped.
 
 **The [check](https://github.com/patsch1/expipe/actions/runs/52807858396) that the first push
 to `main` started** failed at its first attempt, in the test `K01 real core p10k after`:
-`timeout waiting for editor ready`. The same job passed when it was run again.
+`timeout waiting for editor ready`. The same job passed when it was run again. What is known
+about the cause is [below](#the-first-start-of-powerlevel10k).
 
 **Homebrew.** After the first push of the tap, its workflow
 [installed and tested expipe](https://github.com/patsch1/homebrew-expipe/actions/runs/52822376436)
@@ -646,6 +649,7 @@ each of these runs.
 | W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (4 tests) | pass | pass |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
+| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K03_start_that_hangs_fails | pass | pass |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
 | U02 | cli: U02 (4 tests) · runtime_parity: U02 suggestions show no argument and no stack trace, one-shot and warm; the one-shot launcher and the runtime agree | pass | pass |
 | U03 | cli: U03 (4 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
@@ -875,6 +879,42 @@ zsh scripts/hangup-loop.zsh
 zsh scripts/hangup-loop.zsh --load 4
 zsh scripts/hangup-loop.zsh --signal KILL
 ```
+
+### The first start of Powerlevel10k
+
+The test `K01 real core p10k` failed twice on GitHub's Ubuntu runners because the first prompt
+did not come within 10 seconds: on 2026-12-29 in [both load
+orders](#release-candidate-tree-2026-12-29), and on 2026-12-30 in the first
+[public check](https://github.com/patsch1/expipe/actions/runs/52807858396). What the logs and
+later measurements show:
+
+- **It happens once per machine.** The first test with Powerlevel10k took 14.5 seconds in the
+  [complete matrix](https://github.com/patsch1/expipe/actions/runs/52807904708) on Ubuntu, and
+  the next one, which differs only in the load order, 8.1. On macOS they took 8.3 and 8.2.
+  Every test has a new home directory and a new copy of Powerlevel10k, so its own caches
+  cannot make the difference.
+- **It is in the first prompt hook.** In the failed test the screen had only the mark `%` that
+  Zsh prints before it runs these hooks: `.zshrc` was done. There Powerlevel10k initializes
+  itself. A Powerlevel10k that is made to hang at this place leaves the same screen.
+- **It is not load.** Seconds from the start of the shell to the first prompt, on macOS 27.2
+  arm64 (Apple M1 Pro, Zsh 5.9.3) on 2026-12-30, 10 starts each, alone and with 16 busy loops
+  on 10 cores. The second start uses the files that the first one wrote:
+
+  | | first start, median | maximum | second start, median | maximum |
+  | --- | ---: | ---: | ---: | ---: |
+  | p10k | 0.35 | 0.74 | 0.17 | 0.22 |
+  | p10k, busy | 0.45 | 0.48 | 0.21 | 0.25 |
+  | p10k_full | 0.72 | 0.81 | 0.24 | 0.30 |
+  | p10k_full, busy | 0.96 | 1.05 | 0.34 | 0.39 |
+
+What exactly takes the time on such a runner is not known: the long start has not been
+reproduced elsewhere. So the suite gives the first start of Oh My Zsh and Powerlevel10k in a
+test 30 seconds. This is a decision and not a measurement: the longest start that is known to
+have ended took less than 10 seconds, and how long the failed ones would have taken is not
+known. All other waits still have 10 seconds, also for the second start and for every key
+after the first prompt. Nothing is repeated, and there is no warm-up before the tests, which
+would hide the first start. If it happens again, the message names the phase and the
+processes ([R03](#r--test-runner)), and every run prints its slowest start.
 
 ### Supported keymaps
 

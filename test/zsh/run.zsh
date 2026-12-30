@@ -29,6 +29,8 @@
 #   EXPIPE_TEST_LIMIT     seconds per test (default 180)
 #   EXPIPE_TEST_PROBE_TIMEOUT  seconds for the real CLI check (default 60)
 #   EXPIPE_TEST_TIMEOUT   seconds per wait (default 10)
+#   EXPIPE_TEST_START_TIMEOUT  seconds for the first start of a framework in the
+#                         compatibility suite (default 30)
 #   EXPIPE_TEST_SUITE     directory with the *.test.zsh files to run (default:
 #                         this one; test/compat is run by `make test-compat`)
 #   EXPIPE_TEST_KEEP=1    keep temporary directories
@@ -105,8 +107,9 @@ local -a warm=(${${(M)selected:#test_W*_real_*}:#*_no_client*})
 
 local -i n=0 pass=0 fail=0 skip=0 rc
 local name res pid reason
-local -a dirs reply
-local -F deadline
+local -a dirs reply starts
+local -F deadline slowest=0
+local slowest_name
 print -r -- "# zsh under test: $T_ZSH ($($T_ZSH --version 2>/dev/null)), locale $T_LOCALE"
 
 if (( ${selected[(I)*_real_*]} )); then
@@ -177,6 +180,9 @@ for t in $selected; do
   elif (( rc == 0 )) && [[ ! -e $res/finished ]]; then
     print -r -- "# FAIL: the test left before its end" >> $res/log; rc=1
   fi
+  starts=()
+  [[ -f $res/starts ]] && starts=(${(f)"$(<$res/starts)"})
+  for reason in $starts; do (( reason > slowest )) && slowest=$reason slowest_name=$name; done
   # The shells are gone, so their VMs must be, too: also after a hangup.
   dirs=()
   [[ -f $res/dirs ]] && dirs=(${(f)"$(<$res/dirs)"})
@@ -196,6 +202,7 @@ for t in $selected; do
   RUN_RES=
 done
 print -r -- "1..$n"
+[[ -z $slowest_name ]] || printf '# slowest start of a shell: %.2f s in %s\n' $slowest $slowest_name
 local note
 if (( skip )); then
   note=" (INCOMPLETE: $skip of $n not run)"

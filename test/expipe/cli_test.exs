@@ -604,6 +604,17 @@ defmodule Expipe.CLITest do
             {"[1]\n[2]\n[3]\n", @ndjson_hint},
             {"1\n2\n", @ndjson_hint},
             {"\"a\"\n\"b\"\n", @ndjson_hint},
+            {"1e2\n2e3\n", @ndjson_hint},
+            {"-1.5E+2\n0\n", @ndjson_hint},
+            {"true\nnull", @ndjson_hint},
+            {"{}\n  {}", @ndjson_hint},
+            {" \t{} \n\t[1] \n", @several_hint},
+            {" [1]\n [2] \r\n", @ndjson_hint},
+            {~S({"a":"\ud83d\ude00 \u00e4"}) <> "\n" <> ~S({"a":"\ud83d\ude00"}), @ndjson_hint},
+            {"{}\n{\"a\":[{},[],\"]\",-0.5e-1,true,null]}\nsecret", @ndjson_hint},
+            {"\n{}\n{}\n", @several_hint},
+            {"{}\n{} secret", @several_hint},
+            {"10em secret", @text_hint},
             {"{\"a\":1}{\"a\":2}", @several_hint},
             {"{\"a\":1} [2]", @several_hint},
             {"{\n  \"a\": 1\n}\n{\n  \"a\": 2\n}\n", @several_hint},
@@ -625,6 +636,7 @@ defmodule Expipe.CLITest do
       for {input, offset} <- [
             {~S("\uSECR"), 1},
             {~S(["a", "\uD800\u0041", "secret"]), 7},
+            {"1e999912345678901234567890", 0},
             {"[1e999912345678901234567890]", 1},
             {~s({"pin": 12345678e9999}), 8}
           ] do
@@ -666,7 +678,49 @@ defmodule Expipe.CLITest do
             "null and void",
             "\uFEFF{\"a\":1}",
             "\e[1m{\"a\":1}",
-            "\"\\x\""
+            "\"\\x\"",
+            # The second document is cut off or has a mistake.
+            "{}\n{",
+            "{}\n{bad}",
+            "{}\n{\"a\"}",
+            "{}\n{\"a\":1,}",
+            "{}\n{,}",
+            "{}\n[1,]",
+            "{}\n[1 2]",
+            "{}\n[}",
+            "{}\n{\"a\":{}\n",
+            "{\"id\":0}\n{\"id\":{}\n",
+            "{}\n{\"a\":\"x}",
+            "{} {\"a\":",
+            "[1][2",
+            "{}\n{\"a\":\"\t\"}",
+            "{}\n{\"a\":\"\\x\"}",
+            "{}\n{\"a\":\"\\u12\"}",
+            "{}\n{\"a\":\"\\ud800\"}",
+            "{}\n{\"a\":tru}",
+            "{}\n{\"a\":truefalse}",
+            "{}\n[01]",
+            "{}\n[1.]",
+            "{}\n[1e999]",
+            "1\n2e+",
+            "1\n2e9999",
+            "1\n-",
+            "1\n2x",
+            "\"a\"\n\"b",
+            "true\nfals",
+            # Not clear whether it is a number or text.
+            "1e-\n",
+            "1e+ 5",
+            "10e secret",
+            "-\n",
+            "1 true",
+            "1\n\"a\"",
+            # Blank, but not in JSON.
+            "\u00A0{}",
+            "1\n\u00A0",
+            "{}\n\u2003",
+            "{}\n\u2003{}",
+            "\"a\"\n\u00A0\n"
           ] do
         assert {1, "", err} = cli(["json()"], input)
 
@@ -682,11 +736,51 @@ defmodule Expipe.CLITest do
             "then(fn _ -> json(\"\") end)",
             "then(fn _ -> JSON.decode!(\"<html>\") end)",
             "then(fn _ -> raise JSON.DecodeError, \"mine\" end)",
+            "then(&raise(JSON.DecodeError, message: \"mine\", data: &1, offset: 0))",
+            "then(&raise(JSON.DecodeError, message: \"mine\", data: &1, offset: 7))",
             "then(&raise(JSON.DecodeError, message: \"mine\", data: &1, offset: 99))",
             "then(&raise(JSON.DecodeError, message: \"mine\", data: &1, offset: :x))"
           ] do
         assert {1, "", err} = cli([expression], "{\"a\":1}\n\nINFO text\n")
         assert {expression, 1} == {expression, length(String.split(err, "\n", trim: true))}
+      end
+    end
+
+    # What the hint recommends works for the input.
+    test "U13 the command for one document per line decodes the input" do
+      for input <- ["1e2\n2e3\n", "{}\n  {}", " [1]\n [2] \r\n", "true\nnull"] do
+        assert {1, "", err} = cli(["json()"], input)
+        assert [_, command] = Regex.run(~r/; use (lines.*)\n$/, err)
+        assert {0, _, ""} = cli([command], input)
+      end
+    end
+
+    test "U13 the look at the input for a hint is bounded" do
+      large = ~s({"a":"#{String.duplicate("x", 8_000_000)}"})
+      digits = String.duplicate("1", 8_000_000)
+
+      # Within the bound of 256 KiB a cut-off line cannot be told from a complete one.
+      for {input, hint} <- [
+            {large <> "\n{}\n", nil},
+            {"{}\n" <> large <> "\n", nil},
+            {"{}\n" <> String.duplicate("[", 8_000_000), nil},
+            {"{}\n" <> digits, nil},
+            {"1\n" <> digits, nil},
+            {"{}" <> String.duplicate(" ", 8_000_000) <> "x", nil},
+            {String.duplicate(" ", 8_000_000), nil},
+            {String.duplicate(" ", 8_000_000) <> "INFO", nil},
+            {"INFO " <> large, @text_hint},
+            {~s({"a":1}\n{"a":2}\n) <> large, @ndjson_hint}
+          ] do
+        assert {1, "", err} = cli(["json()"], input)
+        assert [error | hints] = String.split(err, "\n", trim: true)
+        assert error =~ "(JSON.DecodeError)"
+        assert hints == if(hint, do: ["expipe: " <> hint], else: [])
+
+        # The hint alone, without the decoder.
+        exception = assert_raise JSON.DecodeError, fn -> JSON.decode!(input) end
+        {time, _} = :timer.tc(fn -> Expipe.Eval.json_hint(input, exception.offset) end)
+        assert time < 500_000
       end
     end
 

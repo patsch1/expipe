@@ -67,8 +67,8 @@ is not a list; divide it first, for example with lines() or json()`.
 of JSON binary at ...".** The input of `json()` is not one JSON document. N is the code of the
 first byte that does not fit, and M its place, counted from 0. The third message, `unexpected
 sequence at position (byte offset) M`, stands for a wrong escape such as `\uZZZZ` or a number
-that is too large; expipe leaves out the text that Elixir would quote there. Where the cause is clear, the
-next line names it:
+that is too large; expipe leaves out the text that Elixir would quote there. Where the cause
+is clear, the next line names it:
 
 ```text
 expipe: ** (JSON.DecodeError) invalid byte 10 at position (byte offset) 7
@@ -83,12 +83,13 @@ To see the input, run the command without the Elixir part, for example `COMMAND 
 | `the input looks like HTML, for example an error page, not like JSON` | Look at the page and the address. With `curl`, `-f` makes an HTTP error a failure |
 | `the input starts with text, not with JSON; for text use lines()` | It is plain text, or a message stands before the JSON. Remove that, for example with `tail -n +2` |
 | `the input appears to have one JSON document per line; ...` | Decode each line for itself ([example](COOKBOOK.md#26-json-logs-one-object-per-line)). A blank line between them is an error, too: `lines() \|> Enum.reject(&(&1 == "")) \|> Enum.map(&json/1)` |
-| `the input appears to contain several JSON documents; ...` | They are not one per line. Let the command print a single list, or one document per line; `jq -c .` does that |
+| `the input appears to contain several JSON documents; ...` | They are not all of one kind, or not each on a line of its own from the first line on. Let the command print a single list, or one document per line; `jq -c .` does that |
 | none, `unexpected end of JSON binary` | The document was cut off |
-| none, another message | A mistake inside the document, or something after it. Look at position M: `COMMAND \| tail -c +M \| head -c 80` |
+| none, another message | A mistake inside a document, or something after it. Look at position M: `COMMAND \| tail -c +$((M + 1)) \| head -c 80`, with the number for M; `tail` counts from 1 |
 
 The hint never contains a part of the input. It is missing if the text was changed before it was
-decoded, as in `String.trim() |> json()`.
+decoded, as in `String.trim() |> json()`, and if the first 256 KiB of the input do not show the
+cause, for example because the first document is longer than that.
 
 The messages are the same with Elixir 1.18, 1.19 and 1.20.
 

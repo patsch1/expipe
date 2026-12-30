@@ -33,6 +33,10 @@ defmodule Expipe.Eval do
   @max_operators 12
   @max_hint_bytes 4096
 
+  # Bounds of json_hint/2.
+  @max_json_bytes 262_144
+  @min_text_bytes 64
+
   # `join` and `json` have 0.83, `line` and `lines` 0.93.
   @similar 0.9
 
@@ -166,14 +170,14 @@ defmodule Expipe.Eval do
         if match?(%CompileError{}, exception) and Enum.any?(diags, &(&1.severity == :error)) do
           # The compiler already explained the problem; its generic
           # "cannot compile code" banner adds nothing.
-          {:error, :compile, diags ++ helper_hints(diags)}
+          {:error, :compile, diags ++ optional(fn -> helper_hints(diags) end)}
         else
           # banner/3 never adds a stacktrace or Exception.blame/3 details
           # such as the arguments of a FunctionClauseError.
           banner = banner(kind, suggest(exception), stacktrace)
 
-          {:error, :runtime,
-           diags ++ [error(nil, unprefix(banner), nil) | hints(exception, input)]}
+          hints = optional(fn -> hints(exception, stacktrace, input) end)
+          {:error, :runtime, diags ++ [error(nil, unprefix(banner), nil) | hints]}
         end
     end
   end
@@ -213,14 +217,22 @@ defmodule Expipe.Eval do
 
   defp suggest(exception), do: exception
 
-  defp hints(%Protocol.UndefinedError{protocol: Enumerable, value: value}, _input)
+  # A hint is an extra. If making it fails, the error is still shown.
+  defp optional(hints) do
+    hints.()
+  catch
+    _, _ -> []
+  end
+
+  defp hints(%Protocol.UndefinedError{protocol: Enumerable, value: value}, _, _input)
        when is_binary(value) do
     message = "a string is not a list; divide it first, for example with lines() or json()"
     [hint(message)]
   end
 
-  # Only if the input itself was decoded: about any other text nothing is known.
-  defp hints(%JSON.DecodeError{data: input, offset: offset}, input)
+  # Only for an error that the decoder itself has raised, and only if the input itself
+  # was decoded: about any other text nothing is known.
+  defp hints(%JSON.DecodeError{data: input, offset: offset}, [{JSON, _, _, _} | _], input)
        when is_integer(offset) and offset in 0..byte_size(input)//1 do
     case json_hint(input, offset) do
       nil -> []
@@ -228,7 +240,7 @@ defmodule Expipe.Eval do
     end
   end
 
-  defp hints(_, _), do: []
+  defp hints(_, _, _), do: []
 
   # For a misspelled name of a helper, with the arity that the helper has.
   defp helper_hints(diags) do
@@ -242,23 +254,30 @@ defmodule Expipe.Eval do
         do: hint("did you mean #{best}()?")
   end
 
-  # What the input of a failed json() looks like, or nil if that is not clear. The
-  # decoder has accepted everything before `offset`. Nothing is decoded again, and
-  # the hint never quotes the input. SPEC.md, section 4, has the rules.
-  defp json_hint("", _),
+  @doc false
+  # What the input of a failed json() looks like, or nil if that is not clear. `offset`
+  # is the place where the decoder stopped. Nothing is decoded again, the hint never
+  # quotes the input, and only the first bytes of it are looked at. SPEC.md, section 4,
+  # has the rules.
+  @spec json_hint(String.t(), non_neg_integer()) :: String.t() | nil
+  def json_hint("", _),
     do: "the input is empty; did the command before the pipe print anything?"
 
-  defp json_hint(input, offset) do
-    before = binary_part(input, 0, offset)
-    rest = binary_part(input, offset, byte_size(input) - offset)
-    start = skip_blank(input)
+  def json_hint(input, offset) do
+    seen = binary_part(input, 0, min(byte_size(input), @max_json_bytes))
+    all? = byte_size(seen) == byte_size(input)
+    start = skip_blank(seen)
 
     cond do
-      start == "" ->
+      start == "" and all? ->
         "the input has only blank characters; did the command before the pipe print anything?"
 
+      # Too little of the text is within the bound.
+      not all? and byte_size(start) < @min_text_bytes ->
+        nil
+
       # Cut off, as far as anybody can tell.
-      rest == "" ->
+      offset == byte_size(input) ->
         nil
 
       start =~ ~r/\A<(?:!doctype\s+html|html)\b/i ->
@@ -267,73 +286,194 @@ defmodule Expipe.Eval do
       text?(start) ->
         "the input starts with text, not with JSON; for text use lines()"
 
-      document_per_line?(before, rest) ->
-        "the input appears to have one JSON document per line; use lines() |> Enum.map(&json/1)"
-
-      several_documents?(before, rest) ->
-        "the input appears to contain several JSON documents; json() decodes exactly one"
-
       true ->
-        nil
+        documents_hint(seen, start, offset, all?)
     end
   end
 
   # The start of text that cannot be the start of a JSON document, also not of one
   # with a mistake in it: a word other than true, false and null; a number that goes
-  # on like a date, a time, an address or a sentence; a dash without a number; a log
-  # level or a date in brackets; another visible character. Quotes and what stands
-  # between the parts of a document do not count, nor does a byte order mark.
+  # on like a date, a time, an address or a sentence, but not like the next JSON value
+  # or a broken exponent; a dash without a number; a log level or a date in brackets;
+  # another visible character. Quotes and what stands between the parts of a document
+  # do not count, nor does a byte order mark.
   defp text?(<<c, _::binary>> = start) when c in ?a..?z or c in ?A..?Z,
     do: hd(Regex.run(~r/\A[a-z]+/i, start)) not in ["true", "false", "null"]
 
-  defp text?(<<c, _::binary>> = start) when c in ?0..?9 or c == ?-,
-    do: start =~ ~r/\A(?:-[^\d]|-?\d+(?:\.\d+){2}|-?[\d.]+[ \t]*[^\s\d.,\]}\[{"])/
+  defp text?(<<?-, c, _::binary>> = start) when c not in ?0..?9,
+    do: start =~ ~r/\A-[ \t]*[^\s\d]/
+
+  defp text?(<<c, _::binary>> = start) when c in ?0..?9 or c == ?- do
+    start =~ ~r/\A-?\d+(?:\.\d+){2}/ or
+      start =~
+        ~r/\A(?>-?[\d.]+(?:[eE][+-]?\d+)?)(?![eE](?:[+\-\s]|\z))[ \t]*(?!(?:true|false|null)\b)[^\s\d.,\]}\[{"]/
+  end
 
   defp text?("[" <> _ = start),
     do: start =~ ~r/\A\[(?:\d{4}-\d\d-\d\d|[a-z]+\][ \t]*[^\s,\]}])/i
 
-  defp text?(<<c::utf8, _::binary>>),
-    do: c > ?\s and c not in ~c({}],:"') and c not in 0x7F..0x9F and c != 0xFEFF
+  defp text?(<<c::utf8, _::binary>>) do
+    c > ?\s and c not in ~c({}],:"') and c not in 0x7F..0x9F and c != 0xFEFF and
+      String.trim(<<c::utf8>>) != ""
+  end
 
-  # The first document is on one line, and the next line has one of the same kind.
-  defp document_per_line?(before, rest) do
-    with true <- rest =~ ~r/\A[ \t]*\r?\n[^\s]/,
-         :nomatch <- :binary.match(before, "\n") do
-      line = rest |> skip_blank() |> :binary.split("\n") |> hd() |> String.trim_trailing()
-      kind = kind(before)
-      kind != nil and kind(line) == kind and closed?(before)
+  # Two complete documents, one after the other. What follows them does not matter.
+  defp documents_hint(seen, start, offset, all?) do
+    with {:ok, rest} <- skip_document(start),
+         ^offset <- byte_size(seen) - byte_size(rest),
+         second = skip_blank(rest),
+         {:ok, tail} <- skip_document(second) do
+      first_line = binary_part(seen, 0, byte_size(seen) - byte_size(second))
+      second_line = binary_part(second, 0, byte_size(second) - byte_size(tail))
+      kinds = {kind(start), kind(second)}
+
+      cond do
+        # Each on a line of its own, and nothing else on the two lines.
+        match?({kind, kind}, kinds) and one_line_feed?(first_line, offset) and
+          :binary.match(second_line, "\n") == :nomatch and line_ends?(tail, all?) ->
+          "the input appears to have one JSON document per line; use lines() |> Enum.map(&json/1)"
+
+        kinds |> Tuple.to_list() |> Enum.all?(&(&1 in [:object, :array])) ->
+          "the input appears to contain several JSON documents; json() decodes exactly one"
+
+        true ->
+          nil
+      end
     else
-      _ -> false
+      _ -> nil
     end
   end
 
-  defp kind(line) do
-    case {:binary.first(line), :binary.last(line)} do
-      {?{, ?}} -> :object
-      {?[, ?]} -> :array
-      {?", ?"} -> :string
-      _ -> if line =~ ~r/\A(?:-?\d[\d.eE+-]*|true|false|null)\z/, do: :scalar
+  defp kind("{" <> _), do: :object
+  defp kind("[" <> _), do: :array
+  defp kind("\"" <> _), do: :string
+  defp kind(_), do: :scalar
+
+  # The text up to the second document has one line feed, behind the first document.
+  defp one_line_feed?(text, offset),
+    do: match?([{at, 1}] when at >= offset, :binary.matches(text, "\n"))
+
+  defp line_ends?(tail, all?) do
+    case skip_line_blank(tail) do
+      "\n" <> _ -> true
+      rest -> rest == "" and all?
     end
   end
 
-  defp several_documents?(before, rest) do
-    match?(<<c, _::binary>> when c in [?{, ?[], skip_blank(before)) and
-      match?(<<c, _::binary>> when c in [?{, ?[], skip_blank(rest)) and closed?(before)
+  # {:ok, rest} behind one complete JSON value at the start of the text, else :error.
+  # This only finds the end; it builds no value. `open` has the arrays and objects around
+  # the present place, the innermost first. It rather says :error than that something
+  # is JSON which the decoder refuses.
+  defp skip_document(text), do: skip_value(text, [])
+
+  defp skip_value(text, open) do
+    case skip_blank(text) do
+      "{" <> rest ->
+        case skip_blank(rest) do
+          "}" <> rest -> skip_more(rest, open)
+          rest -> skip_key(rest, [:object | open])
+        end
+
+      "[" <> rest ->
+        case skip_blank(rest) do
+          "]" <> rest -> skip_more(rest, open)
+          rest -> skip_value(rest, [:array | open])
+        end
+
+      "\"" <> rest ->
+        with {:ok, rest} <- skip_string(rest), do: skip_more(rest, open)
+
+      "true" <> rest ->
+        skip_more(rest, open)
+
+      "false" <> rest ->
+        skip_more(rest, open)
+
+      "null" <> rest ->
+        skip_more(rest, open)
+
+      rest ->
+        with {:ok, rest} <- skip_number(rest), do: skip_more(rest, open)
+    end
   end
 
-  # Whether a part of a document that the decoder has accepted ends outside all of
-  # its strings, arrays and objects.
-  defp closed?(json, depth \\ 0)
-  defp closed?("", depth), do: depth == 0
-  defp closed?(<<?", rest::binary>>, depth), do: closed_string?(rest, depth)
-  defp closed?(<<c, rest::binary>>, depth) when c in [?{, ?[], do: closed?(rest, depth + 1)
-  defp closed?(<<c, rest::binary>>, depth) when c in [?}, ?]], do: closed?(rest, depth - 1)
-  defp closed?(<<_, rest::binary>>, depth), do: closed?(rest, depth)
+  defp skip_more(rest, []), do: {:ok, rest}
 
-  defp closed_string?(<<?\\, _, rest::binary>>, depth), do: closed_string?(rest, depth)
-  defp closed_string?(<<?", rest::binary>>, depth), do: closed?(rest, depth)
-  defp closed_string?(<<_, rest::binary>>, depth), do: closed_string?(rest, depth)
-  defp closed_string?("", _), do: false
+  defp skip_more(rest, [kind | outer] = open) do
+    case {kind, skip_blank(rest)} do
+      {:array, "," <> rest} -> skip_value(rest, open)
+      {:array, "]" <> rest} -> skip_more(rest, outer)
+      {:object, "," <> rest} -> skip_key(rest, open)
+      {:object, "}" <> rest} -> skip_more(rest, outer)
+      _ -> :error
+    end
+  end
+
+  defp skip_key(text, open) do
+    with "\"" <> rest <- skip_blank(text),
+         {:ok, rest} <- skip_string(rest),
+         ":" <> rest <- skip_blank(rest) do
+      skip_value(rest, open)
+    else
+      _ -> :error
+    end
+  end
+
+  defguardp is_hex(c) when c in ?0..?9 or c in ?a..?f or c in ?A..?F
+
+  defp skip_string("\"" <> rest), do: {:ok, rest}
+  defp skip_string(<<?\\, c, rest::binary>>) when c in ~c("\\/bfnrt), do: skip_string(rest)
+
+  # Two halves of one character.
+  defp skip_string(<<"\\u", d, a, b, c, "\\u", e, f, g, h, rest::binary>>)
+       when d in ~c(dD) and a in ~c(89abAB) and is_hex(b) and is_hex(c) and
+              e in ~c(dD) and f in ~c(cdefCDEF) and is_hex(g) and is_hex(h),
+       do: skip_string(rest)
+
+  defp skip_string(<<"\\u", a, b, c, d, rest::binary>>)
+       when is_hex(a) and is_hex(b) and is_hex(c) and is_hex(d) and
+              not (a in ~c(dD) and b not in ?0..?7),
+       do: skip_string(rest)
+
+  defp skip_string(<<c, rest::binary>>) when c >= ?\s and c != ?\\, do: skip_string(rest)
+  defp skip_string(_), do: :error
+
+  defp skip_number("-" <> rest), do: skip_unsigned(rest)
+  defp skip_number(text), do: skip_unsigned(text)
+
+  defp skip_unsigned(text) do
+    {digits, rest} = if match?("0" <> _, text), do: skip_digits(text, 1), else: skip_digits(text)
+    {decimals, rest} = skip_part(rest, ~c(.), false)
+    {exponent, rest} = skip_part(rest, ~c(eE), true)
+
+    cond do
+      digits == 0 or decimals == 0 or exponent == 0 -> :error
+      # It could be too large for a float.
+      {decimals, exponent} != {nil, nil} and (digits > 200 or (exponent || 0) > 2) -> :error
+      true -> {:ok, rest}
+    end
+  end
+
+  # The number of digits behind one of the characters `marks`, or nil without such a part.
+  defp skip_part(<<mark, rest::binary>> = text, marks, sign?) do
+    cond do
+      mark not in marks -> {nil, text}
+      sign? and rest =~ ~r/\A[+-]/ -> rest |> binary_part(1, byte_size(rest) - 1) |> skip_digits()
+      true -> skip_digits(rest)
+    end
+  end
+
+  defp skip_part("", _, _), do: {nil, ""}
+
+  defp skip_digits(text, max \\ :infinity, count \\ 0)
+
+  defp skip_digits(<<c, rest::binary>>, max, count) when c in ?0..?9 and count < max,
+    do: skip_digits(rest, max, count + 1)
+
+  defp skip_digits(rest, _, count), do: {count, rest}
+
+  defp skip_line_blank(<<c, rest::binary>>) when c in ~c( \t\r), do: skip_line_blank(rest)
+  defp skip_line_blank(rest), do: rest
 
   # Blank as JSON has it.
   defp skip_blank(<<c, rest::binary>>) when c in ~c( \t\r\n), do: skip_blank(rest)
@@ -353,7 +493,10 @@ defmodule Expipe.Eval do
   @spec shell_hints(String.t(), :syntax | :compile | :runtime, [diagnostic()]) :: [diagnostic()]
   def shell_hints(source, _class, _diags) when byte_size(source) > @max_hint_bytes, do: []
 
-  def shell_hints(source, class, diags) do
+  def shell_hints(source, class, diags),
+    do: optional(fn -> make_shell_hints(source, class, diags) end)
+
+  defp make_shell_hints(source, class, diags) do
     if (operators(source, class, diags) ++ commands(source, class, diags))
        |> Enum.sort()
        |> Enum.take(-@max_operators)

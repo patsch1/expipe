@@ -112,6 +112,11 @@ defmodule Expipe.EvalTest do
     refute Eval.banner(:exit, exit, []) =~ "SECR"
   end
 
+  # A hint is an extra; the error in front of it must be shown in any case.
+  test "U03 a hint that cannot be made is left out" do
+    assert Eval.shell_hints("nope() && echo ok", :compile, [%{}]) == []
+  end
+
   describe "U16 dbg()" do
     import ExUnit.CaptureIO
 

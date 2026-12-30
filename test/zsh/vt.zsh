@@ -21,10 +21,10 @@ t_vt() {
   while [[ -n $s ]]; do
     case $s in
       ($'\e['*)
-        [[ $s == (#b)($'\e['([0-9\;\?\>=]#)([a-zA-Z@]))* ]] ||
+        [[ $s == (#b)($'\e['([0-9\;\?\>=]#[ ]#)([a-zA-Z@]))* ]] ||
           t_fail "vt: incomplete sequence ${(qqqq)s[1,12]}"
         s=${s[$#match[1]+1,-1]} a=$match[2]
-        [[ $match[3] == [mhlqtun] ]] && continue      # colors, modes, reports
+        [[ $match[3] == [mhlqtun] ]] && continue      # colors, modes, cursor shape
         wrap=0 n=${${a%%;*}:-1}
         case $match[3] in
           (A) y=$(( y > n ? y - n : 1 )) ;;

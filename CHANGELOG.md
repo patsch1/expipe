@@ -6,6 +6,8 @@ have no dates: the date of a release is the date of its tag, listed on the
 [releases page](https://github.com/patsch1/expipe/releases). The project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

@@ -388,7 +388,12 @@ The third phase was the worse one, because it reported success for a call that d
 The launcher now shortens it to a few milliseconds: it puts `-eval
 os:set_signal(sigterm,default).` in front of the caller's `ELIXIR_ERL_OPTIONS`, the only
 place in front of the switches that start Elixir. `main/1` puts the variable back. This
-loads two modules earlier that every evaluation loads anyway: the median of 80 calls went from 217.9 to 219.1 ms, which is within the spread.
+loads two modules earlier that every evaluation loads anyway: the median of 80 calls went
+from 217.9 to 219.1 ms, which is within the spread.
+
+On Linux, in a container with OTP 26 and 29, the same phases follow each other faster: in steps
+of 20 ms with two calls each, the second began within the first 40 ms, and the fourth now
+begins at about 120 to 140 ms instead of 180 to 200 ms.
 
 The second phase remains, about 80 ms, as a [known
 limitation](TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts). A dropped signal

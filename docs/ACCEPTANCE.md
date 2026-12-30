@@ -212,6 +212,22 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### Input of a one-shot call (2026-12-30)
+
+The change of the way a one-shot call reads its input, and of its handling of SIGTERM during
+the start. Complete local runs on the changed tree:
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
+| --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 553 passed, 59 excluded | 232 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 28 | 5.9 | 1.19.5 / 28.5.0.5 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 27 | 5.9 | 1.18.4 / 27.3.4.16 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 26 | 5.9 | 1.18.4 / 26.2.5.21 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |
+
+Each container ran `make build && make test`. The compatibility suite and the sanitizer runs of
+the client were not repeated, because the plugin and the client are unchanged.
+
 ### Release preparation (2026-12-30)
 
 The preparation of the release changed documents, tests, packaging files, and in the
@@ -1245,6 +1261,23 @@ Warm calls, one resident runtime for each build. This path has not changed:
 The differences up to 64 KiB lie within the spread. In a separate run, 80 calls in turn with
 empty input, the medians were 217.4 ms before, 217.9 ms with the new input alone, and 219.1 ms
 with the earlier handling of SIGTERM as well.
+
+Linux, Debian 13 aarch64 in a container with 3 CPUs on the same machine, the same two builds
+called in turn. Medians of 12 calls, for 21 MB of 4. Memory is the peak that the VM reports
+about itself (`VmHWM`):
+
+| Input | From | OTP 26 before | OTP 26 after | OTP 29 before | OTP 29 after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| empty | file | 209 ms, 72 MB | 212 ms, 71 MB | 196 ms, 79 MB | 197 ms, 80 MB |
+| empty | pipe | 196 ms, 71 MB | 195 ms, 71 MB | 201 ms, 79 MB | 199 ms, 80 MB |
+| 100 bytes | file | 199 ms, 71 MB | 199 ms, 71 MB | 196 ms, 79 MB | 198 ms, 80 MB |
+| 100 bytes | pipe | 200 ms, 72 MB | 200 ms, 72 MB | 197 ms, 79 MB | 199 ms, 80 MB |
+| 64 KiB | file | 205 ms, 72 MB | 202 ms, 71 MB | 219 ms, 81 MB | 208 ms, 80 MB |
+| 64 KiB | pipe | 205 ms, 72 MB | 204 ms, 71 MB | 206 ms, 81 MB | 200 ms, 80 MB |
+| 21 MB | file | 3279 ms, 137 MB | 275 ms, 92 MB | 4683 ms, 133 MB | 267 ms, 101 MB |
+| 21 MB | pipe | 3169 ms, 133 MB | 284 ms, 110 MB | 4564 ms, 136 MB | 388 ms, 120 MB |
+
+Not measured on Linux: 1 MiB, 100 MB, warm calls, and OTP 27 and 28.
 
 ### Cold start of the first implementation (2026-12-27)
 

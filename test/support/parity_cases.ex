@@ -97,6 +97,8 @@ defmodule Expipe.ParityCases do
     {["json()"], ~s({"a":1} {"a":2})},
     {["json()"], ~s({"a":"x\ny"})},
     {["lines() |> Enum.map(&json/1)"], "{}\n\n"},
+    # The settings of the VM (U16)
+    {["then(fn _ -> Application.get_env(:elixir, :dbg_callback) end)"], ""},
     # Warnings
     {["then(fn x -> 1 end)"], "a"},
     {["then(fn _ -> defmodule(M, do: def(f(x), do: 1)); M.f(2) end)"], ""}

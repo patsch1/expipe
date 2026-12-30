@@ -151,7 +151,9 @@ together with the result, so take them out before another program reads it.
 one-shot call whose standard output is a terminal. A file or a pipe gets none, and neither
 does a warm call, because the resident runtime does not know whether its caller has a
 terminal. `dbg(syntax_colors: IO.ANSI.syntax_colors())` asks for them in any case. Color codes
-that an expression writes itself are never removed.
+that an expression writes itself are never removed. All this is about calls in the expression
+itself: in a module that it defines or loads, `dbg()` is plain Elixir, which colors its
+heading everywhere.
 
 ### Working directory
 

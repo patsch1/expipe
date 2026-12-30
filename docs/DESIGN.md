@@ -733,9 +733,15 @@ diagnostics are captured with `Code.with_diagnostics/2` and returned as data.
 the parsed expression, with a context of its own as in a macro: the output is readable, and
 `input` in an expression is still an undefined variable. `Macro.dbg/3` colors its heading and
 arrows unless its option `syntax_colors` is `[]`, whether or not Elixir has colors switched on.
-The setting `:dbg_callback` of Elixir therefore names a function of `Expipe.Eval` that makes
-`[]` the default while `IO.ANSI.enabled?/0` is false; a callback that somebody else has set stays.
-In the resident runtime it is always false. Colors in a warm call at a terminal would need a new
+So a call of `dbg` in the expression means a macro of `Expipe.Eval` that calls Elixir's own one
+and makes `[]` the default while `IO.ANSI.enabled?/0` is false. It gets there by the metadata of
+the call in the parsed expression, the same that a `quote` writes for an imported macro. The
+obvious ways have effects outside the expression: the setting `:dbg_callback` belongs to the whole
+VM, and a module that is compiled while it names a function of expipe needs expipe to run; an
+import reaches into the modules and quotes that the expression contains. These are left alone, as
+is an expression that has an `import` or `use`, which could bring a `dbg` of its own. What the
+macro returns has no reference to expipe, and it leaves the options as they are if somebody has
+set another callback. In the resident runtime it is always false. Colors in a warm call at a terminal would need a new
 field in the request frame that says which descriptors of the client are terminals, and so a new
 version of the protocol. That is not worth it for the colors of a debugging aid.
 

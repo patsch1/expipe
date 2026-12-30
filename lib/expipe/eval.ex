@@ -22,6 +22,9 @@ defmodule Expipe.Eval do
   its own, as a variable of a macro has, so an expression cannot use it by name.
   """
 
+  # dbg/0, dbg/1 and dbg/2 are defined below.
+  import Kernel, except: [dbg: 0, dbg: 1, dbg: 2]
+
   alias Expipe.Helpers
 
   @file_name "expipe"
@@ -121,7 +124,7 @@ defmodule Expipe.Eval do
 
     case result do
       {:ok, quoted} ->
-        quoted = Macro.prewalk(quoted, &name_input/1)
+        quoted = quoted |> Macro.prewalk(&name_input/1) |> plain_dbg()
         {:ok, %__MODULE__{quoted: quoted, warnings: Enum.map(diags, &from_compiler/1)}}
 
       {:error, {meta, message, token}} ->
@@ -129,8 +132,74 @@ defmodule Expipe.Eval do
     end
   end
 
-  defp name_input({@var, meta, nil}), do: {:input, meta, __MODULE__}
+  # The context is not this module: a variable of the module whose macro is expanded
+  # counts as one of the macro's own, also if it stands in the argument of dbg/1.
+  defp name_input({@var, meta, nil}), do: {:input, meta, @var}
   defp name_input(node), do: node
+
+  # Macro.dbg/3 prints some color codes whatever the output is, unless the option
+  # syntax_colors is []. The macros below make [] the default where Elixir has colors
+  # switched off. A call of dbg in the expression gets the metadata that a call in a
+  # `quote` has where these macros are imported, so it means them, and its source is
+  # shown as before. Nothing else is changed: no setting of the VM, no import that a
+  # module or other code would see, and no module that the expression defines.
+  defp plain_dbg(quoted) do
+    own? = fn node -> match?({name, _, [_ | _]} when name in [:import, :use], node) end
+    if quoted |> Macro.prewalker() |> Enum.any?(own?), do: quoted, else: mark_dbg(quoted)
+  end
+
+  @dbg_imports for arity <- 0..2, do: {arity, __MODULE__}
+
+  defp mark_dbg({name, _, [_ | _]} = node) when name in [:quote, :defmodule], do: node
+
+  # A plain capture of an imported macro works only for one of Kernel. With another
+  # argument than &1 and &2 it is an ordinary anonymous function.
+  defp mark_dbg({:&, meta, [{:/, _, [{:dbg, dbg_meta, context}, arity]}]})
+       when is_atom(context) and arity in 1..2 do
+    args = for n <- 1..arity, do: {:&, meta, [n]}
+    mark_dbg({:&, meta, [{:dbg, dbg_meta, args}]})
+  end
+
+  defp mark_dbg({:&, meta, [{:dbg, dbg_meta, [{:&, _, [1]} = code]}]}),
+    do: {:&, meta, [mark_dbg({:dbg, dbg_meta, [code, []]})]}
+
+  defp mark_dbg({:&, meta, [{:dbg, dbg_meta, [{:&, _, [1]} = code, {:&, _, [2]} = options]}]}),
+    do: {:&, meta, [mark_dbg({:dbg, dbg_meta, [code, {:__block__, [], [options]}]})]}
+
+  defp mark_dbg({:dbg, meta, args}) when is_list(args),
+    do: {:dbg, [context: __MODULE__, imports: @dbg_imports] ++ meta, mark_dbg(args)}
+
+  defp mark_dbg({form, meta, args}), do: {mark_dbg(form), meta, mark_dbg(args)}
+  defp mark_dbg({left, right}), do: {mark_dbg(left), mark_dbg(right)}
+  defp mark_dbg(list) when is_list(list), do: Enum.map(list, &mark_dbg/1)
+  defp mark_dbg(other), do: other
+
+  @doc false
+  defmacro dbg, do: dbg_call(quote(do: binding()), [], __CALLER__)
+
+  @doc false
+  defmacro dbg(code, options \\ []), do: dbg_call(code, options, __CALLER__)
+
+  # What this returns has no reference to this module.
+  defp dbg_call(code, options, %{module: nil}) do
+    if Application.get_env(:elixir, :dbg_callback) == {Macro, :dbg, []},
+      do: quote(do: Kernel.dbg(unquote(code), unquote(plain(options)))),
+      else: quote(do: Kernel.dbg(unquote(code), unquote(options)))
+  end
+
+  defp dbg_call(code, options, _),
+    do: quote(do: Kernel.dbg(unquote(code), unquote(options)))
+
+  defp plain(options) do
+    quote do
+      case unquote(options) do
+        options ->
+          if IO.ANSI.enabled?(),
+            do: options,
+            else: Keyword.put_new(options, :syntax_colors, [])
+      end
+    end
+  end
 
   # An error of the expression is a result of eval_here/2. This is for an error
   # that cannot be described, because the code for that can no longer be loaded.
@@ -144,9 +213,8 @@ defmodule Expipe.Eval do
   end
 
   defp eval_here(quoted, input) do
-    set_dbg_callback()
     code = {:__block__, [], [quote(do: import(Helpers, warn: false)), quoted]}
-    binding = [{{:input, __MODULE__}, input}]
+    binding = [{{:input, @var}, input}]
 
     {result, diags} =
       Code.with_diagnostics(fn ->
@@ -180,25 +248,6 @@ defmodule Expipe.Eval do
           {:error, :runtime, diags ++ [error(nil, unprefix(banner), nil) | hints]}
         end
     end
-  end
-
-  # Elixir's setting for dbg/2, unless somebody has changed it.
-  defp set_dbg_callback do
-    if Application.get_env(:elixir, :dbg_callback) == {Macro, :dbg, []},
-      do: Application.put_env(:elixir, :dbg_callback, {__MODULE__, :dbg, []})
-  end
-
-  @doc false
-  # Macro.dbg/3 prints some color codes whatever the output is, unless the option
-  # syntax_colors is []. This makes [] the default where Elixir has colors switched off.
-  @spec dbg(Macro.t(), Macro.t(), Macro.Env.t()) :: Macro.t()
-  def dbg(code, options, env),
-    do: Macro.dbg(code, quote(do: unquote(__MODULE__).dbg_options(unquote(options))), env)
-
-  @doc false
-  @spec dbg_options(keyword()) :: keyword()
-  def dbg_options(options) do
-    if IO.ANSI.enabled?(), do: options, else: Keyword.put_new(options, :syntax_colors, [])
   end
 
   # Adds what Elixir knows about the missing function: names and arities of

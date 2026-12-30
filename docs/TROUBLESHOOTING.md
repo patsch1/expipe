@@ -113,7 +113,8 @@ after `|>` is Elixir. Use the CLI instead: `COMMAND | expipe 'ELIXIR' > FILE`.
 
 After most such mistakes a second line follows: `expipe: everything after |> is
 Elixir; to continue in the shell use: COMMAND | expipe 'ELIXIR' > FILE`. If `expipe` is not on
-`PATH`, the line has the path of the command instead. No hint does
+`PATH`, the line has the path of the command instead, or `PATH_OF_EXPIPE` if the path is too long
+for one line or has characters that a message cannot show. No hint does
 not mean that the rest of the line is Elixir: it is missing, for example, after `&& ls` and
 `|| exit 1`. `> Makefile` is even valid Elixir, a comparison: it prints `true` or `false`
 and writes no file.

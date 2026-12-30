@@ -561,7 +561,9 @@ defmodule Expipe.ProcessTest do
                  pipe(
                    d,
                    "down\n",
-                   ["--check" | marker] ++ [~s{lines() |> Enum.all?(&(&1 == "up"))}], env: env)
+                   ["--check" | marker] ++ [~s{lines() |> Enum.all?(&(&1 == "up"))}],
+                   env: env
+                 )
 
         assert err =~ ~r/^expipe: --check .* install expipe again\n$/
       end
@@ -601,6 +603,40 @@ defmodule Expipe.ProcessTest do
       ebin = Path.join(d, "ebin")
       File.cp_r!(ebin(), ebin)
       assert hint.(env: [{"PATH", plain}, {"EXPIPE_EBIN", ebin}]) == "expipe"
+    end
+
+    # A diagnostic is one line of bounded length with single spaces.
+    test "U03 the hint shows a path only if it can show it unchanged", %{tmp_dir: d} do
+      plain = Expipe.ParityCases.plain_path(Path.join(d, "plain"))
+      oneshot = Path.join(root(), "libexec/expipe-oneshot")
+
+      for {name, shown?} <- [
+            {"one space", true},
+            {"it's", true},
+            {"ä$x", true},
+            {"two  spaces", false},
+            {"tab\there", false},
+            {"line\nfeed", false},
+            {String.duplicate("x", 220), false}
+          ] do
+        own = Path.join(d, name)
+        ebin = Path.join(own, "lib/expipe/ebin")
+        File.mkdir_p!(Path.join(own, "bin"))
+        File.mkdir_p!(Path.dirname(ebin))
+        File.cp_r!(ebin(), ebin)
+        File.ln_s!(launcher(), Path.join(own, "bin/expipe"))
+        env = [{"PATH", plain}, {"EXPIPE_EBIN", ebin}, {"L", oneshot}]
+        assert %{status: 1, out: "", err: err} = pipe(d, "a", ["lines() | sort"], env: env)
+        assert [_, hint, ""] = String.split(err, "\n")
+        assert String.length(hint) <= 310
+        assert [_, command] = Regex.run(~r/ use: COMMAND \| (.*) 'ELIXIR' > FILE$/, hint)
+        assert {name, command != "PATH_OF_EXPIPE"} == {name, shown?}
+
+        if shown? do
+          script = "printf a | #{command} 'String.upcase()'"
+          assert {name, sh(script, [], dir: d)} == {name, %{status: 0, out: "A\n", err: ""}}
+        end
+      end
     end
 
     # On some OTP releases a VM reads standard input from boot on, so the

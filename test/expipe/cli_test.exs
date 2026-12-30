@@ -474,6 +474,11 @@ defmodule Expipe.CLITest do
             "String.trim(); if true, do: 1",
             "String.trim(); import Enum",
             "String.trim(); limit",
+            # The helpers are known, too.
+            "String.trim(); json \"null\"",
+            "String.trim(); lines \"abc\"",
+            "String.trim(); to_json 1",
+            "lines() |> length() && lines \"a\", 1",
             "then(fn x -> x > Notes.txt end)"
           ] do
         assert {status, "", err} = cli([expression], "a")
@@ -507,6 +512,25 @@ defmodule Expipe.CLITest do
       refute err =~ "everything after"
     end
 
+    # An exception that the expression makes itself says nothing about its last part.
+    test "U03 no hint for an error that only looks like a missing module" do
+      text = "function Notes.txt/0 is undefined (module Notes is not available)"
+
+      for error <- [
+            ~s{"#{text}"},
+            ~s{UndefinedFunctionError, "#{text}"},
+            "UndefinedFunctionError, module: Notes, function: :txt, arity: 0"
+          ] do
+        assert {1, "", err} = cli(["then(fn _ -> raise #{error} end) > Notes.txt"], "a")
+        assert err =~ "function Notes.txt/0 is undefined"
+        assert {error, false} == {error, err =~ "everything after"}
+      end
+
+      # The input as the message.
+      assert {1, "", err} = cli(["then(&raise/1) > Notes.txt"], text)
+      refute err =~ "everything after"
+    end
+
     test "U15 a misspelled helper is named in one hint" do
       for {expression, helper} <- [
             {"line()", "lines"},
@@ -515,11 +539,15 @@ defmodule Expipe.CLITest do
             {"jason()", "json"},
             {"json() |> tojson()", "to_json"},
             {"then(&line(&1))", "lines"},
-            {"lines() |> Enum.map(&jsons/1)", "json"}
+            {"lines() |> Enum.map(&jsons/1)", "json"},
+            {"json!()", "json"},
+            {"lines!() |> length()", "lines"},
+            {"lines?()", "lines"},
+            {"lines() |> to_json!()", "to_json"}
           ] do
         assert {1, "", err} = cli([expression], "secret-input")
         assert [error, hint, ""] = String.split(err, "\n")
-        assert error =~ ~r/^expipe: 1:\d+: error: undefined function \w+\/1 /
+        assert error =~ ~r/^expipe: 1:\d+: error: undefined function \w+[!?]?\/1 /
         assert {expression, hint} == {expression, "expipe: did you mean #{helper}()?"}
       end
 
@@ -530,6 +558,9 @@ defmodule Expipe.CLITest do
             "list()",
             "line(1)",
             "lines(1)",
+            "json!(1)",
+            "String.json!()",
+            "exit!()",
             "String.line()",
             "then(fn _ -> line end)"
           ] do

@@ -36,6 +36,9 @@ defmodule Expipe.Eval do
   @max_operators 12
   @max_hint_bytes 4096
 
+  # The rest of that hint has less than 100 characters, and a message can have 300.
+  @max_command_chars 200
+
   # Bounds of json_hint/2.
   @max_json_bytes 262_144
   @min_text_bytes 64
@@ -47,7 +50,10 @@ defmodule Expipe.Eval do
   defstruct [:quoted, warnings: []]
 
   @type position :: {pos_integer(), pos_integer()} | pos_integer() | nil
+  # `undefined` is the source of a call without arguments that failed because there is no
+  # such module, as the VM reports it.
   @type diagnostic :: %{
+          optional(:undefined) => String.t(),
           severity: :error | :warning | :hint,
           label: String.t() | nil,
           message: String.t(),
@@ -245,7 +251,11 @@ defmodule Expipe.Eval do
           banner = banner(kind, suggest(exception), stacktrace)
 
           hints = optional(fn -> hints(exception, stacktrace, input) end)
-          {:error, :runtime, diags ++ [error(nil, unprefix(banner), nil) | hints]}
+
+          error =
+            Map.merge(error(nil, unprefix(banner), nil), undefined(kind, reason, stacktrace))
+
+          {:error, :runtime, diags ++ [error | hints]}
         end
     end
   end
@@ -265,6 +275,15 @@ defmodule Expipe.Eval do
   end
 
   defp suggest(exception), do: exception
+
+  # An UndefinedFunctionError that the expression raises itself is no :undef of the VM.
+  defp undefined(:error, :undef, [{mod, fun, [], _} | _]) do
+    if Code.ensure_loaded?(mod),
+      do: %{},
+      else: %{undefined: inspect(mod) <> "." <> Atom.to_string(fun)}
+  end
+
+  defp undefined(_, _, _), do: %{}
 
   # A hint is an extra. If making it fails, the error is still shown.
   defp optional(hints) do
@@ -296,7 +315,7 @@ defmodule Expipe.Eval do
     names = for {name, 1} <- Helpers.__info__(:functions), do: Atom.to_string(name)
 
     for %{severity: :error, message: message} <- diags,
-        [_, wrong] <- [Regex.run(~r/\Aundefined function (\w+)\/1 /, message)],
+        [_, wrong] <- [Regex.run(~r/\Aundefined function (\w+[!?]?)\/1 /, message)],
         best = Enum.max_by(names, &String.jaro_distance(&1, wrong)),
         String.jaro_distance(best, wrong) >= @similar,
         uniq: true,
@@ -552,7 +571,7 @@ defmodule Expipe.Eval do
        |> Enum.any?(&complete?(binary_part(source, 0, &1))) do
       message =
         "everything after |> is Elixir; to continue in the shell use: " <>
-          "COMMAND | #{command()} 'ELIXIR' > FILE"
+          "COMMAND | #{shown_command()} 'ELIXIR' > FILE"
 
       [hint(message)]
     else
@@ -564,11 +583,7 @@ defmodule Expipe.Eval do
   defp operators(source, :runtime, diags) do
     # `> README.md` compiles: a call of the function md/0 of the module README.
     alternatives =
-      for %{message: message} <- diags,
-          [_, call, module] <- [
-            Regex.run(~r/function ([A-Z][\w.]*)\/0 is undefined \(module ([\w.]+) is/, message)
-          ],
-          String.starts_with?(call, module <> "."),
+      for %{undefined: call} <- diags,
           do: ~S"(?<=[\s)])>\s*" <> Regex.escape(call) <> ~S"\s*$"
 
     if alternatives == [], do: [], else: offsets(source, alternatives)
@@ -605,6 +620,7 @@ defmodule Expipe.Eval do
   # The offsets of `&& WORD ARGUMENT`, `|| WORD ARGUMENT` and `; WORD ARGUMENT`. Elixir
   # has calls without parentheses, too, so WORD must be a name that it does not know:
   # the compiler has said so, or, after a syntax error, Kernel has nothing of that name.
+  # The helpers of expipe are known in any case.
   defp commands(_source, :runtime, _diags), do: []
 
   defp commands(source, class, diags) do
@@ -612,7 +628,8 @@ defmodule Expipe.Eval do
       ~r/(?=(?:&&|\|\||;)\s*([a-z_]\w*)(?:-\w+)*[ \t]+(?!(?:and|or|in|not|when|do)\b)(?:[\w"'$]|[-.~\/][^\s]))/
 
     for [{offset, _}, {start, length}] <- Regex.scan(call, source, return: :index),
-        unknown?(binary_part(source, start, length), class, diags),
+        name = binary_part(source, start, length),
+        not name?(Helpers.__info__(:functions), name) and unknown?(name, class, diags),
         do: offset
   end
 
@@ -624,8 +641,11 @@ defmodule Expipe.Eval do
       Kernel.__info__(:functions) ++
         Kernel.__info__(:macros) ++ Kernel.SpecialForms.__info__(:macros)
 
-    not Enum.any?(known, fn {known, _} -> Atom.to_string(known) == name end)
+    not name?(known, name)
   end
+
+  defp name?(functions, name),
+    do: Enum.any?(functions, fn {known, _} -> Atom.to_string(known) == name end)
 
   @doc """
   The errors as they are shown in front of the hint of `shell_hints/3`. For `|`,
@@ -654,6 +674,17 @@ defmodule Expipe.Eval do
     if own == nil or Enum.any?(path_dirs(), &program?(Path.join(&1, "expipe"))),
       do: "expipe",
       else: quote_word(own)
+  end
+
+  # A path can have characters that a diagnostic changes, and it can be too long for one.
+  # A changed path would be the wrong one.
+  defp shown_command do
+    command = command()
+
+    if String.length(command) <= @max_command_chars and
+         Expipe.CLI.format_message(command) == command,
+       do: command,
+       else: "PATH_OF_EXPIPE"
   end
 
   defp path_dirs, do: "PATH" |> System.get_env("") |> String.split(":", trim: true)

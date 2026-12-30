@@ -418,16 +418,18 @@ time in which an interactive shell starts a process, so no setting changes it.
 
 #### SIGTERM while a one-shot call starts
 
-SIGTERM (`kill`) should end a call at once, without output and with status 143. While the VM
-of a one-shot call boots, about the first quarter of a second, it can have another effect: the
-signal is ignored and the expression runs to its end, or the call ends with status 0 and
-messages of the VM. This was measured on macOS with OTP 29; other systems and versions were
-not measured. Warm calls are not affected, because the client is a small program of its own.
+SIGTERM (`kill`) should end a call at once, without output and with status 143. In one part
+of the start of a one-shot call, about 80 ms long and beginning about 80 ms after the call,
+the Erlang VM ignores the signal: the expression runs to its end, with its normal status. In
+the few milliseconds after that, the call can end with status 0 and a message of the VM
+although nothing was evaluated. These times were measured on macOS with OTP 29. Warm calls
+are not affected, because the client is a small program of its own. [The design
+notes](DESIGN.md#sigterm-during-the-start) explain why this part remains.
 
-- **How to recognize it:** the call goes on after `kill`, or prints
-  `[notice] SIGTERM received - shutting down`. A status of 0 does not show then that the
-  expression ran.
-- **What to do:** send the signal again. Ctrl+C (SIGINT) works at any time.
+- **How to recognize it:** the call goes on after `kill`, or, rarely, prints
+  `SIGTERM received - shutting down`.
+- **What to do:** if the call is still there after a moment, send the signal again. Ctrl+C
+  (SIGINT) works at any time.
 
 #### A syntax error uses up the input on OTP 26 and 27
 

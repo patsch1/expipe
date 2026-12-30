@@ -752,6 +752,10 @@ defmodule Expipe.InstallTest do
     # Elixir asks elixir_utils whether it is an operator. Elixir 1.20 has loaded
     # this small module by then in every call, Elixir 1.18 has not.
     allowed = if Version.match?(System.version(), "< 1.20.0"), do: ["elixir_utils"], else: []
+
+    # The launcher evaluates a call of os:set_signal/2 before Elixir starts. Elixir
+    # evaluates every expression in the same way, so these come only earlier, too.
+    allowed = allowed ++ ["otp_internal", "sets"]
     assert (actual -- expected) -- allowed == []
     assert expected -- actual == []
   end

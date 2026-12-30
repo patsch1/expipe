@@ -36,7 +36,7 @@ esac
 # writes every `set` back, also that of the script `elixir`. bash always has
 # this variable; main/1 puts it back only if it is exported.
 for __EXPIPE_NAME in SHELLOPTS PATH OLDPWD self link libexecdir fix base ebin elixir_path user_cwd blank \
-  ELIXIR_VERSION ERL ERL_EXEC MODE I E LENGTH S C VAL SELF SCRIPT_PATH ERTS_BIN; do
+  ELIXIR_ERL_OPTIONS ELIXIR_VERSION ERL ERL_EXEC MODE I E LENGTH S C VAL SELF SCRIPT_PATH ERTS_BIN; do
   eval "unset __EXPIPE_SAVED_$__EXPIPE_NAME
     [ -z \"\${$__EXPIPE_NAME+x}\" ] ||
       export __EXPIPE_SAVED_$__EXPIPE_NAME=\"\$$__EXPIPE_NAME\""
@@ -185,6 +185,15 @@ export ERL_CRASH_DUMP_SECONDS
 # make the VM load more of the compiler, 2 to 3 ms in every call.
 # Everything after `--` reaches Expipe.CLI unchanged via System.argv/0; the
 # elixir script passes it behind -extra, so erl does not interpret it either.
+# ELIXIR_ERL_OPTIONS: SIGTERM must end the call with status 143. The VM would shut
+# down in order, with a notice and status 0. Expipe.CLI.main/1 changes this, but only
+# this variable gets a switch in front of those that start Elixir, about 50 ms earlier.
+# The VM ignores a SIGTERM that comes before its kernel application has started, and
+# nothing can change that from here (docs/DESIGN.md). No spaces and no quotes: the
+# script `elixir` splits the value into words. If the caller's value begins with a word
+# that is no switch, that belongs to the switch before it: -expipe, which has no effect.
+ELIXIR_ERL_OPTIONS="-eval os:set_signal(sigterm,default). -expipe ${ELIXIR_ERL_OPTIONS-}"
+export ELIXIR_ERL_OPTIONS
 # +u: with an exported SHELLOPTS the script `elixir` would inherit nounset, and it
 # reads variables that are not set.
 set +u

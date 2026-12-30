@@ -420,6 +420,40 @@ defmodule Expipe.ProcessTest do
       assert status == 143
     end
 
+    # A stand-in for `elixir` holds the start in the shell scripts.
+    test "SIGTERM before the VM starts: status 143, no output", %{tmp_dir: d} do
+      File.mkdir!(Path.join(d, "bin"))
+      stub = Path.join(d, "bin/elixir")
+      # The launcher changes to the directory of the compiled code.
+      File.write!(stub, "#!/bin/sh\n: > \"$HOME/held\"\nexec sleep 60\n")
+      File.chmod!(stub, 0o755)
+      path = Path.join(d, "bin") <> ":/usr/bin:/bin"
+
+      assert terminate_held(d, [{"PATH", path}]) == {143, "", false}
+    end
+
+    # The user's own switches hold the start: the VM has booted, Elixir has not
+    # started. Without the switch of the launcher the call ended with status 0 here,
+    # and with a notice of the VM.
+    test "SIGTERM before Elixir starts: status 143, no output, nothing evaluated",
+         %{tmp_dir: d} do
+      hold = ~s|-eval file:write_file("#{d}/held",[]),timer:sleep(60000).|
+      assert terminate_held(d, [{"ELIXIR_ERL_OPTIONS", hold}]) == {143, "", false}
+    end
+
+    test "ELIXIR_ERL_OPTIONS of the caller apply, and the expression sees them unchanged",
+         %{tmp_dir: d} do
+      expr = ~S|then(fn _ -> {System.get_env("ELIXIR_ERL_OPTIONS"), :init.get_argument(:xp)} end)|
+
+      for {env, out} <- [
+            {[], ~s({nil, :error}\n)},
+            {[{"ELIXIR_ERL_OPTIONS", "-xp  a b"}], ~s({"-xp  a b", {:ok, [[[97], [98]]]}}\n)}
+          ] do
+        r = sh(~S("$L" --one-shot "$1" </dev/null), [expr], dir: d, env: env)
+        assert r == %{status: 0, out: out, err: ""}
+      end
+    end
+
     test "stdout bytes are not double-encoded under LC_ALL=C or UTF-8", %{tmp_dir: d} do
       for loc <- ["C", utf8_locale()] do
         assert ok(d, "äöü", "then(& &1)", lc_all: loc) == "äöü\n"
@@ -939,6 +973,26 @@ defmodule Expipe.ProcessTest do
     assert elapsed < 2_000
     wait_until(fn -> not Enum.any?(kids, &alive?/1) end, 5_000)
     {status, output}
+  end
+
+  # Starts a one-shot call whose start is held by something that writes the file
+  # `held`, and sends SIGTERM. Returns the status as a shell reports it, the output,
+  # and whether the expression ran.
+  defp terminate_held(d, env) do
+    script = ~S"""
+    "$L" --one-shot 'then(fn _ -> File.write!("ran", "") end)' </dev/null >out 2>&1 &
+    i=0
+    until [ -e held ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i + 1)); done
+    kill "$!"
+    wait "$!"
+    echo "$? $([ -e held ] && echo held)"
+    """
+
+    %{out: out} = sh(script, [], dir: d, env: env)
+    assert [status, "held"] = String.split(out)
+
+    {String.to_integer(status), File.read!(Path.join(d, "out")),
+     File.exists?(Path.join(d, "ran"))}
   end
 
   # pgrep where available (macOS, most Linux); /proc on minimal Linux images.

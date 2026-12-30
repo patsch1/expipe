@@ -24,6 +24,11 @@ have no dates: the date of a release is the date of its tag, listed on the
   ([#1](https://github.com/patsch1/expipe/issues/1)).
 - On OTP 26 and 27, a one-shot call whose stdin is open but not readable reports this
   instead of hanging. A pipe that is open only for writing is reported on every release.
+- SIGTERM shortly before a one-shot call evaluates its expression ends the call with status
+  143 and without output, and no longer with status 0 and a message of the Erlang VM. For
+  about a tenth of a second earlier in the start the VM still ignores the signal
+  ([#2](https://github.com/patsch1/expipe/issues/2),
+  [details](docs/TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts)).
 
 ## [0.1.0-rc.1]
 

@@ -358,8 +358,10 @@ is a usage error that the launcher does not see.
 - **Ctrl+C.** `+Bd` makes SIGINT stop the VM at once instead of opening the
   BREAK menu, which would read from the terminal.
 - **SIGTERM.** The VM handles SIGTERM as `init:stop/0`: a notice and exit 0.
-  `Expipe.CLI.main/1` calls `:os.set_signal(:sigterm, :default)`, so the VM
-  dies from the signal (143 in a shell) without output.
+  `:os.set_signal(:sigterm, :default)` restores the default action, so the VM dies from
+  the signal (143 in a shell) without output. The launcher has this evaluated as early
+  as a switch can, and `main/1` does it again; see [SIGTERM during the
+  start](#sigterm-during-the-start).
 - **Encodings.** `+fnu` treats file names as UTF-8 in any locale.
   `-kernel standard_io_encoding latin1` makes the terminal driver pass stdin
   bytes through unchanged; without it OTP 27 decodes piped input as UTF-8
@@ -367,6 +369,37 @@ is a usage error that the launcher does not see.
   is the VM's standard input (above). Input and output share this setting, and OTP 26
   and 27 read stdin from boot on, so the CLI then switches output to unicode only
   after the end of the input, and otherwise at once.
+
+### SIGTERM during the start
+
+One process passes through all of the start: the native client, the launcher, the script
+`elixir`, the script `erl` and the VM replace each other with `exec`, so the caller's `$!`
+stays valid. Who handles a SIGTERM depends on the moment. The times are from macOS with
+OTP 29, in steps of 10 ms with three calls each, for a call that takes about 220 ms:
+
+| Phase | From | SIGTERM |
+| --- | --- | --- |
+| Client, launcher, `elixir`, `erl` | 0 ms | Default action: status 143 |
+| The VM has installed its handler; its process `erl_signal_server` does not exist yet | 70 to 80 ms | The C code of the VM finds no receiver and drops the signal. The expression runs, status 0 |
+| `erl_signal_server` runs, with the standard handler | about 160 ms | `init:stop/0`: a notice on the terminal, status 0, although nothing was evaluated |
+| `os:set_signal(sigterm, default)` | 210 ms before, now 160 to 170 ms | Default action: status 143 |
+
+The third phase was the worse one, because it reported success for a call that did nothing.
+The launcher now shortens it to a few milliseconds: it puts `-eval
+os:set_signal(sigterm,default).` in front of the caller's `ELIXIR_ERL_OPTIONS`, the only
+place in front of the switches that start Elixir. `main/1` puts the variable back. This
+loads two modules earlier that every evaluation loads anyway: the median of 80 calls went from 217.9 to 219.1 ms, which is within the spread.
+
+The second phase remains, about 80 ms, as a [known
+limitation](TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts). A dropped signal
+leaves no trace that `main/1` could look for, and no switch of `erl` keeps the VM from
+installing its handler. The other ways were not taken:
+
+| Alternative | Effect | Why not |
+| --- | --- | --- |
+| A boot script of our own that restores the default action as soon as the modules of the kernel are loaded | A prototype shortened the second phase to about 40 ms and removed the third | It contains the versions of the installed Erlang, so it must be made for each and be replaced with it; an old one keeps the VM from starting. It does not close the window |
+| The launcher stays as the parent, takes the signal and ends the VM | Closes the window | Two processes for every call. `$!` is no longer the VM: SIGKILL or a resource limit for it leaves the VM running |
+| The native client blocks the signal until the VM can take it | None | The VM has no function to unblock it, so it would never arrive. There is a build without the client, too |
 
 ## Resident runtime
 

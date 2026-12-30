@@ -86,6 +86,8 @@ defmodule Expipe.CLI do
     io = input()
     # The VM would treat SIGTERM as a request for an orderly shutdown with
     # status 0 and a notice; die from the signal like any Unix command.
+    # The launcher does the same some milliseconds earlier. This one also counts for
+    # a VM that was started in another way.
     _ = :os.set_signal(:sigterm, :default)
 
     code =
@@ -143,7 +145,9 @@ defmodule Expipe.CLI do
     # Set on the way here, but not by the caller. Without __EXPIPE_CWD the
     # launcher was not involved.
     if System.get_env("__EXPIPE_CWD") do
-      for name <- ["PATH", "OLDPWD"], not is_map_key(saved, name), do: System.delete_env(name)
+      for name <- ["PATH", "OLDPWD", "ELIXIR_ERL_OPTIONS"], not is_map_key(saved, name) do
+        System.delete_env(name)
+      end
     end
   end
 

@@ -65,9 +65,9 @@ defmodule Expipe.CLI do
     --runtime status|start|stop   show, start or stop this session's VM
 
   Exit status: 0 success, 1 input/compile/runtime/output error,
-  2 usage or syntax error, 3 result false or nil with --check, 69 resident runtime lost (never retried),
-  127 elixir or compiled code not found, 141 the reader of standard output
-  went away.
+  2 usage or syntax error, 3 result false or nil with --check,
+  69 resident runtime lost (never retried), 127 elixir or compiled code
+  not found, 141 the reader of standard output went away.
 
   Example:
     printf 'a\\nb\\na\\n' | expipe 'lines() |> Enum.uniq() |> Enum.join(",")'

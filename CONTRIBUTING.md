@@ -232,8 +232,9 @@ This builds `test/container/Containerfile` (a `hexpm/elixir` Debian image
 plus zsh, make, gcc and git), copies the checkout into the container without `_build`,
 `bin`, `tmp` and `.git`, and runs `make build && make test` as an unprivileged user
 with `--network none`. A skipped test of the Zsh suite fails this run, too. ExUnit does
-not fail on a skip; it skips one test here, the archive of `local-formula.sh`, which
-needs a git checkout. The network is used only while building the image.
+not fail on a skip; it skips two tests here: the archive of `local-formula.sh`, which
+needs a git checkout, and the typed part of the tap's install test, which needs
+`python3`. The network is used only while building the image.
 `scripts/container-test.sh` also accepts a different command, for example
 `scripts/container-test.sh 'make build && make bench'`. To run the sanitizer
 tests there, use `scripts/container-test.sh 'make test-client-sanitize'`.

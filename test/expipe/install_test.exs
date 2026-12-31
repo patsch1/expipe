@@ -1067,6 +1067,60 @@ defmodule Expipe.InstallTest do
       assert File.read!(Path.join(other, "README.md")) == "x"
     end
 
+    # The step of the tap's install test that types into a Zsh, as it stands in the
+    # script, against `make install` in place of `brew install`. The script looks for
+    # any runtime of the machine; the pgrep of this test sees only its own.
+    unless System.find_executable("python3") && System.find_executable("bash") do
+      @tag skip: "needs python3 and bash"
+    end
+
+    @tag :native_build
+    test "install-test.sh of the tap: the typed lines with the installed plugin", %{tmp_dir: tmp} do
+      prefix = Path.join(tmp, "prefix")
+      make(["install", "PREFIX=#{prefix}"], tmp)
+
+      scripts = Path.join(@homebrew, "tap/.github/scripts")
+      text = File.read!(Path.join(scripts, "install-test.sh"))
+      assert [_, helpers] = Regex.run(~r/^(passed=0 .*?)^step "environment"/ms, text)
+      assert [_, typed] = Regex.run(~r/^(step "plugin in .*?)^step "uninstall"/ms, text)
+      script = Path.join(tmp, "typed.sh")
+      File.write!(script, ["set -u\nhere=$1 prefix=$2\n", helpers, typed, "exit $failed\n"])
+
+      # Short, because the address of a socket is limited.
+      run = Expipe.RuntimeClient.runtime_dir()
+      File.mkdir_p!(run)
+      on_exit(fn -> File.rm_rf!(run) end)
+
+      bin = Path.join(tmp, "bin")
+      File.mkdir_p!(bin)
+
+      File.write!(Path.join(bin, "pgrep"), """
+      #!/bin/sh
+      ps -A -ww -o command= | grep 'beam.*[E]xpipe' | grep -F '#{run}/'
+      """)
+
+      File.chmod!(Path.join(bin, "pgrep"), 0o755)
+
+      names = ~w(EXPIPE_EBIN EXPIPE_BIN EXPIPE_KEY EXPIPE_IDLE_TIMEOUT)
+
+      env =
+        Enum.map(names, &{&1, nil}) ++
+          [
+            {"HOME", tmp},
+            {"TMPDIR", run},
+            {"EXPIPE_START_TIMEOUT", Expipe.ProcessCase.start_timeout()},
+            {"PATH", Enum.join([bin, Path.join(prefix, "bin"), System.get_env("PATH")], ":")}
+          ]
+
+      {out, status} =
+        System.cmd("bash", [script, scripts, prefix], cd: tmp, env: env, stderr_to_stdout: true)
+
+      assert status == 0, out
+      assert out =~ ~r/^runtime: running, process \d+, 3 calls$/m
+      assert length(Regex.scan(~r/^ok   /m, out)) == length(Regex.scan(~r/^check /m, typed))
+      assert File.ls!(run) == []
+    end
+
     # The container run copies the checkout without .git.
     unless System.find_executable("git") && File.exists?(Path.join(@root, ".git")) do
       @tag skip: "needs git and a git checkout"

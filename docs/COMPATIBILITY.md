@@ -106,6 +106,7 @@ Further automated cases, in both load orders:
 | The same with dynamic `paste-init` and `paste-finish` styles (`zstyle -e`), which `expipe-zsh unload` leaves as they were | Oh My Zsh, Oh My Zsh with both plugins | pass |
 | No output during the instant prompt | both with Powerlevel10k | pass |
 | Screen after Enter: the typed line once, above the output, also over several rows and after Enter in an incremental search (not in the vi configurations without a key for it); the generated command never drawn; with `EXPIPE_DISPLAY=command` the reverse | every configuration | pass |
+| Choose F5 with `expipe-zsh key`; then write a line with it, accept a suggestion as typed after it, and search for the line: one call and one copy of the typed line each time | plain, zsh-autosuggestions, Oh My Zsh with both plugins, with Powerlevel10k and with `vi-mode` too, zsh-vi-mode | pass |
 | `cd`, `cd -`, `AUTO_CD`, `AUTO_PUSHD` between warm calls | plain, Oh My Zsh, Oh My Zsh with Powerlevel10k and both plugins | pass |
 | A development version from before the fixes [below](#found-and-fixed) unloaded, then this one loaded (one order) | zsh-autosuggestions, Oh My Zsh with both plugins | pass |
 | fast-syntax-highlighting loaded by hand at a later prompt, then expipe unloaded and loaded (one order) | Oh My Zsh loaded after expipe | pass |

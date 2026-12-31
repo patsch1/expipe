@@ -652,8 +652,9 @@ ABC
 
 Zsh runs the [rewritten line](#the-interaction). To see that instead, for example in a
 recording for people without expipe, put `EXPIPE_DISPLAY=command` before the `source` line in
-`~/.zshrc`, or type `expipe-zsh display command` for the current shell. `fc -l` always shows
-the command that ran.
+`~/.zshrc`, or type `expipe-zsh display command` for the current shell. After the `source` line
+the variable has no effect; the line `display:` of `expipe-zsh status` says what is in use.
+`fc -l` always shows the command that ran.
 
 A line that you copy from the screen has the ` |> ` in it. Paste it only into a shell with
 the plugin; for a script or somebody else's shell, copy it from `fc -ln -1`.

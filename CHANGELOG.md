@@ -27,7 +27,8 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 - After Enter the screen keeps the line as it was typed, with ` |> `, instead of showing the
   generated command; also with transient prompts
-  ([details](docs/USAGE.md#what-the-screen-shows)). The history and the command that runs are
+  ([details](docs/USAGE.md#what-the-screen-shows),
+  [#6](https://github.com/patsch1/expipe/issues/6)). The history and the command that runs are
   the same as before. Other plugins' `zle-line-finish` hooks now see the typed line.
 - `expipe-zsh key KEY` names the widget or macro that the key was bound to. Loading the plugin
   still prints nothing.

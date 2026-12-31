@@ -113,3 +113,40 @@ test_S03_suggestion_strategy() {
 [printf abc |> lines()]
 " "suggestions"
 }
+
+# --- The search and the choice of a key (key.test.zsh has the helpers) ---
+
+# A chosen key after a search and a search after the key; each keeps its own state.
+test_S04_with_a_chosen_key() {
+  _t_key_session -a "$_s_keys"
+  t_run 'printf abc |> f()'; t_run 'printf abc |> g()'
+  _t_ask $'\e[15~'; _t_rc 0
+  # Search for a text that the key has completed.
+  t_type 'printf abc'; t_type $'\e[15~'; _s_back 2; t_expect_buffer 'printf abc |> f()'
+  # The key adds a stage to the hit; then a new search begins with that line.
+  t_type $'\e[15~'; t_expect_buffer 'printf abc |> f() |> '
+  _s_back; t_expect_buffer 'printf abc |> f() |> '; t_visible 'no earlier line contains: printf abc |> f() |> '
+  t_type 'h()'; t_run ''
+  t_spy_arg 3 2; t_eq "$REPLY" 'f() |> h()' "the hit with one more stage"
+  # A search that finds nothing, between two presses of the key: the operator stays.
+  t_type 'print none'; t_type $'\e[15~'; _s_back; t_type $'\e[15~'; t_expect_buffer 'print none |> '
+  t_type $'\C-U'
+  t_run 's() { local suggestion; _zsh_autosuggest_strategy_expipe "$1"; print -r -- "[$suggestion]" > sug }'
+  t_run "s 'printf abc |> f'"; t_file sug; t_eq "$REPLY" $'[printf abc |> f() |> h()]\n' "suggestion"
+}
+
+# The key of a search widget is chosen for the operator, and given back.
+test_S04_key_of_a_search_widget() {
+  _t_key_session -a 'bindkey "^[[15~" expipe-history-search-backward'
+  t_run 'printf abc |> f()'
+  t_run 'expipe-zsh key off'; _t_bindings b1
+  _t_ask $'\e[15~'; _t_rc 0
+  t_file out; [[ $REPLY == *'was bound to expipe-history-search-backward (emacs) before'* ]] || t_fail "output: $REPLY"
+  _t_inserts $'\e[15~'
+  t_run 'expipe-zsh key off'; _t_bindings b2; _t_same b1 b2 "bindings after off"
+  t_type 'abc |>'; t_type $'\e[15~'; t_expect_buffer 'printf abc |> f()'; t_type $'\e>\C-U'
+  # Chosen when unloading: the widget goes with the plugin, and its binding, too.
+  _t_ask $'\e[15~'; _t_rc 0
+  t_run 'expipe-zsh unload; bindkey "^[[15~" > left; print -r -- ${(k)widgets[(I)*expipe*]} >> left'
+  t_file left; t_eq "$REPLY" $'"^[[15~" undefined-key\n\n' "after unload"
+}

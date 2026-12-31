@@ -360,3 +360,107 @@ test_D09_setting() {
   t_visible "expipe: EXPIPE_DISPLAY is typed or command, not 'pretty'; it is ignored"
   T_OUT=; t_run ''; _d_line "$l" 1
 }
+
+# --- The display and the choice of a key (key.test.zsh has the helpers) ---
+
+# Every way in which the question ends, and then a line at once: the first Enter after it.
+test_D10_after_choosing_a_key() {
+  _t_key_session
+  local l='printf abc |> f()' end; local -i n=0
+  _d_line "$l" $(( ++n ))
+  for end in 'F5' refused cancelled paste held SIGINT; do
+    case $end in
+      (F5) _t_ask $'\e[15~'; _t_rc 0 ;;
+      (refused) _t_ask p; _t_rc 1 ;;
+      (cancelled) _t_ask $'\C-C'; _t_rc 130 ;;
+      (paste) _t_ask $'\e[200~printf no |> n()\r\e[201~'; _t_rc 1 ;;
+      (held) _t_ask_held ab; _t_rc 1 ;;
+      (SIGINT) t_ready_count; local -i r=$REPLY; T_OUT=
+        t_type $'expipe-zsh key\r'; _t_until_visible 'Press the key'
+        kill -INT ${T_PIDS[$T_NAME]}; t_wait_ready $(( r + 1 )) ;;
+    esac
+    T_OUT=; t_run ''
+    # The chosen key writes the operator; the screen has the line once.
+    t_type 'printf abc'; t_type $'\e[15~'; t_type 'f()'; t_expect_buffer "$l"; t_run ''
+    _d_ran "$l" $(( ++n ))
+    t_rows 200 "PROMPT% $l" SPY-OUT-$n
+    _d_never
+  done
+  t_run 'print -r -- $widgets[zle-line-finish] > w'
+  t_file w; t_eq "$REPLY" $'user:azhw:zle-line-finish\n' "the hook is back"
+}
+
+# The question and its answer are on the screen once, below the line that asked.
+test_D10_screen_of_the_question() {
+  t_session
+  t_ready_count; local -i n=$REPLY
+  t_type $'expipe-zsh key\r'; _t_until_visible 'Press the key'; t_type $'\e[15~'
+  t_wait_ready $(( n + 1 ))
+  t_type 'printf abc'; t_type $'\e[15~'; t_type 'f()'; t_run ''
+  _d_ran 'printf abc |> f()' 1
+  t_rows 200 'PROMPT% expipe-zsh key' 'Press the key that shall insert |> (Ctrl+C: change nothing):' \
+    "expipe: '^[[15~' now inserts |> in this shell" \
+    'To keep it, put this line into ~/.zshrc, above the line with source ... expipe.plugin.zsh:' \
+    "EXPIPE_KEY='^[[15~'" 'PROMPT% printf abc |> f()' SPY-OUT-1 'PROMPT%'
+  _d_never
+}
+
+# In an incremental search the display is prepared before Enter. The chosen key ends the
+# search, adds a stage, and Enter runs the longer line.
+test_D10_chosen_key_leaves_a_search() {
+  _t_key_session
+  local l='printf abc |> f()'
+  t_run "$l"
+  _t_ask $'\e[15~'; _t_rc 0
+  t_run "print z"; T_OUT=; t_run ''
+  # The search leaves the cursor at the match. The key again takes the operator out.
+  t_type $'\C-Rabc'; t_settle 0.2; t_type $'\e[15~'; t_expect_buffer 'printf |> abc |> f()'
+  t_cancel; t_type $'\C-Rabc'; t_settle 0.2; t_type $'\e[15~\e[15~'; t_expect_buffer "$l"
+  t_type $'\C-E\e[15~'; t_expect_buffer "$l |> "; t_type 'g()'; t_run ''
+  _d_ran "$l |> g()" 2
+  t_rows 200 "PROMPT% $l |> g()" SPY-OUT-2      # the search itself shows the stored command
+}
+
+# Load, use the display, the search and the choice of a key, unload; twice. Everything that
+# a session consists of is as before: widgets, hooks, the bindings of all keymaps, options,
+# styles, traps, functions, parameters and the settings of the terminal.
+typeset -g _t_dump_all='_t_all() {
+  local m p
+  zle -lL | LC_ALL=C sort; zle -Al | LC_ALL=C sort
+  for m in ${(o)keymaps}; do print -r -- "keymap $m"; bindkey -L -M $m; done
+  bindkey -lL main
+  setopt ksh_option_print; setopt; unsetopt ksh_option_print
+  zstyle -L; trap; stty -a; ttyctl
+  add-zle-hook-widget -L; add-zsh-hook -L
+  for p in ${(ok)parameters}; do
+    [[ $p != ([0-9\#\!\?\$\*\@_-]|m|p|RANDOM|SECONDS|EPOCH*|TTYIDLE|HISTCMD|LINENO|history*|dirstack|jobs|job*|func(trace|filetrace|stack|sourcetrace)|functions*|dis_*|parameters|commands|options|widgets|status|pipestatus|argv|ARGC|*zsh_eval_context*|ZSH_EVAL_CONTEXT|_t_*|T) ]] || continue
+    print -r -- "$p ${parameters[$p]} ${(Pqq)p}"
+  done
+  for p in ${(ok)functions}; do print -r -- "function $p"; print -r -- "${functions[$p]}"; done
+}'
+test_B08_nothing_left_after_both_features() {
+  local i
+  # Zsh's own dispatcher of the hooks stays after an unload by design (see _expipe_unload).
+  # So the user has a hook of each kind here, and all of it must be as before.
+  t_session -n -r "$_t_dump_all" -r 'exec 3>&2
+autoload -Uz add-zsh-hook add-zle-hook-widget; zmodload zsh/system
+_t_user_hook() { : }; for w in history-line-set isearch-update line-pre-redraw line-finish; do add-zle-hook-widget $w _t_user_hook; done
+my_w() { LBUFFER+=HI }; zle -N "custom widget" my_w
+bindkey "^T" "custom widget"; bindkey -M viins -s "^T" MACRO'
+  t_run '_t_all > before 2>&1'; t_run '_t_all > before 2>&1'     # the first one loads modules
+  for i in 1 2; do
+    t_run "source ${(qq)T_PLUGIN}"
+    t_run "$_s_keys"
+    t_run 'expipe-zsh display command'; t_run 'printf abc |> f()'
+    t_run 'expipe-zsh display typed'; t_run 'printf abc |> f()'
+    _t_ask $'\C-T'; _t_rc 0
+    t_type 'printf abc'; t_type $'\C-T'; t_type 'g()'; t_run ''
+    _t_ask $'\C-C'; _t_rc 130
+    t_type '|> f'; _s_back 2; t_run ''
+    t_spy_calls; t_eq $REPLY $(( 4 * i )) "calls"
+    t_run 'expipe-zsh unload'
+    t_run '_t_all > after 2>&1'
+    diff -a $T/work/before $T/work/after > $T/work/diff || t_fail "left after unload $i:"$'\n'"$(head -c 3000 $T/work/diff)"
+    (( ++T_CHECKS ))
+  done
+}

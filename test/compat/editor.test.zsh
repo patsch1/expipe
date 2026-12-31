@@ -385,6 +385,39 @@ _c_display() {  # configuration order
   t_eq ${#${(@M)VT:#*'z")'*}} 1 "the end of the long line, once"
 }
 
+# Both together: a key chosen by pressing it writes the operator, the suggestion and the
+# search show the typed line, and the screen keeps it.
+_c_chosen_and_typed() {  # configuration order
+  c_session $1 $2 -a 'ZSH_AUTOSUGGEST_STRATEGY=(expipe history)' \
+    -a 'for m in emacs viins; do bindkey -M $m "^Xp" expipe-history-search-backward; done'
+  local l='printf abc |> String.upcase()' p='*' how
+  c_has 'p10k*' && p='❯ '
+  t_ready_count; local -i r=$REPLY n=0
+  t_type $'expipe-zsh key > out\r'
+  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  while t_screen; [[ $REPLY != *'Press the key'* ]]; do
+    (( EPOCHREALTIME < deadline )) || t_fail "no question for the key"
+    _t_drain 2
+  done
+  t_type $'\e[15~'; t_wait_ready $(( r + 1 )); c_settle
+  for how in typed suggested searched; do
+    case $how in
+      (searched) t_type '|> Str'; c_settle; t_type $'\C-Xp'; c_settle ;;
+      (suggested) c_as || continue
+        t_type 'printf abc'; c_settle; t_type $'\e[15~'; c_settle; c_wait_post 'String.upcase()'
+        t_type $'\e[C' ;;
+      (*) t_type 'printf abc'; t_type $'\e[15~'; t_type 'String.upcase()' ;;
+    esac
+    t_expect_buffer "$l"; c_settle; t_run ''; c_settle
+    (( ++n )); t_spy_calls; t_eq $REPLY $n "one call, $how"
+    c_line; t_eq "$REPLY" "printf abc | '$T/bin/spy' '|>' 'String.upcase()'" "executed line, $how"
+    t_vt; local -a cut=("${(@)VT[1,(r)SPY-OUT-$n]}")
+    [[ $cut[-2] == $~p"$l" ]] || t_fail "the row above the output, $how: ${(qqqq)cut[-2]}"
+    t_eq ${#${(@M)VT:#*"$l"*}} $n "copies of the line, $how"
+    t_screen; [[ $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn, $how"
+  done
+}
+
 # --- Highlighting ---
 
 # Colours of a |> line. The highlighters know nothing about Elixir; what
@@ -457,6 +490,7 @@ _c_magic_space() {  # configuration order
     reload "$C_CONFIGS"
     p10k_instant 'p10k p10k_full'
     display "$C_CONFIGS $C_EXTRA"
+    chosen_and_typed 'plain as omz_full p10k_full omz_vi_full zvm'
     cd 'plain omz p10k_full'
     colours 'sh fsh omz_full'
     magic_space omz

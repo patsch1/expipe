@@ -133,6 +133,7 @@ test in a real terminal program.
 | D07 | An `accept-line` widget of the user that does not accept the line; an incremental search left without Enter, then an edited line, another line, Ctrl+C or unload | The line stays in the editor. The next Enter works, and nothing is left behind after Ctrl+C. |
 | D08 | The same lines with `EXPIPE_DISPLAY=typed` and `command`, and ordinary lines also without the plugin | History file, `fc -l` and executed commands are the same. For ordinary lines the terminal gets the same bytes in all three. |
 | D09 | `EXPIPE_DISPLAY`, `expipe-zsh display`, `status`, `unload` | Both values work, a wrong one is reported, nothing is left after unload. |
+| D10 | Choose a key with `expipe-zsh key`, be refused, cancel, paste, or send SIGINT at its question; then write a line with the chosen key and press Enter at once. End an incremental search with the chosen key | The question, the answer and the line are on the screen once. The same as D01 for the line. |
 
 ## S · Search by the typed line
 
@@ -143,6 +144,7 @@ Added 2026-12-30.
 | S01 | Bind the search widgets. Search for parts of typed lines with and without `\|>`, with quotes and pattern characters, forward and backward, beyond the last match, in vi mode, under unusual options, on a continuation line, and for an entry of another CLI | The nearest line that contains the text as shown appears, byte for byte. Without a match the line stays and a message says so. Nothing runs before Enter, which runs a hit once, also an edited one. |
 | S02 | Compare all key bindings with a shell without the plugin, the history list before and after a search, and press Ctrl+R; unload | No key is bound and the list is unchanged. Ctrl+R searches the stored command as before. Nothing is left after unload. |
 | S03 | Ask the strategy for zsh-autosuggestions for the start of a typed line, of an ordinary line and of none, and with an ignore pattern | The newest line that begins so, as typed, or nothing |
+| S04 | Choose a key, then search for a text that it completed, and add a stage to a hit with it; choose the key of a search widget | The search and the key do not disturb each other. `expipe-zsh key` names the search widget and `expipe-zsh key off` gives it the key back. |
 
 ## N · Nested markers
 
@@ -192,7 +194,7 @@ configurations, versions, results and limits are in
 | ID | Exercise | Acceptance |
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
-| K02 | Line editor hooks, key, choosing a key, vi command mode, paste, continuation lines, history, search by the typed line, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K02 | Line editor hooks, key, choosing a key, vi command mode, paste, continuation lines, history, search by the typed line, a chosen key together with the typed line in suggestions, search and on the screen, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
 
 ## U · First use
 
@@ -627,7 +629,7 @@ each of these runs.
 | B05 | editor: B05_marker_in_substitution, B05_nested_data_like_stock · e2e: B05_real_marker_in_substitution | pass | pass |
 | B06 | editor: B06_interactive_comments · scan: SCAN_boundary_table, SCAN_lexer_follows_user_options | pass | pass |
 | B07 | editor: B07_key_contexts, B07_key_after_nested_data, X_multibyte_typing, X_multibyte_split_bytes | pass | pass |
-| B08 | editor: B08_load_twice_change_key_unload, B08_user_accept_line_restored, B08_key_restored_user_bindings, B08_key_restored_default_bindings, X_unload_when_wrapped_by_another_widget | pass | pass |
+| B08 | editor: B08_load_twice_change_key_unload, B08_user_accept_line_restored, B08_key_restored_user_bindings, B08_key_restored_default_bindings, X_unload_when_wrapped_by_another_widget · display: B08_nothing_left_after_both_features | pass | pass |
 | B09 | editor: B09_hist_ignore_space · history: H4_hist_ignore_space | pass | pass |
 | B10 | editor: B10_alias_producer_runs_once | pass | pass |
 | B11 | editor: B11_quoting_regression, B11_suffix_bytes_rcquotes_off, B11_suffix_bytes_rcquotes_on, B11_history_expansion_in_producer, B11_history_event_expands_to_boundary, B11_history_expansion_without_boundary_like_stock, B11_history_expansion_hist_verify, B11_history_expansion_options · e2e: B11_real_quoting_regression | pass | pass |
@@ -644,8 +646,8 @@ each of these runs.
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
 | H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
-| D01 to D09 | display: D01_... to D09_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#display-and-search-2026-12-31) | [pass](#display-and-search-2026-12-31) |
-| S01 to S03 | search: S01_..., S02_..., S03_suggestion_strategy | [pass](#display-and-search-2026-12-31) | [pass](#display-and-search-2026-12-31) |
+| D01 to D10 | display: D01_... to D10_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#display-and-search-2026-12-31) | [pass](#display-and-search-2026-12-31) |
+| S01 to S04 | search: S01_..., S02_..., S03_suggestion_strategy, S04_... | [pass](#display-and-search-2026-12-31) | [pass](#display-and-search-2026-12-31) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |

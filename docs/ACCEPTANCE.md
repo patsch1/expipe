@@ -199,6 +199,10 @@ configurations, versions, results and limits are in
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
 | K02 | Line editor hooks, key, choosing a key, vi command mode, paste, continuation lines, history, search by the typed line, a chosen key together with the typed line in suggestions, search and on the screen, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K03 | antidote and zinit load the other plugins after the first prompt, and expipe either at once or in the same way. Run K01 and the K02 cases for hooks, keys, paste, history, suggestions, search, the screen and a chosen key; read the startup file again. K01 also with the configurations of K04 to K06 | As in K01 and K02 once the plugins are loaded. expipe prints nothing. Reading the startup file again leaves one call per Enter |
+| K04 | fzf: Ctrl+R with a part of the entry and with the whole line as typed, Enter, Esc; Ctrl+T, `**` with Tab, Alt+C with an unfinished ` \|> ` line | The entry comes into the line as the stored command and runs once; Up then shows it as typed. Esc and Alt+C keep the typed line. A chosen file is the input of the expression |
+| K05 | Atuin: Ctrl+R, Tab, Enter, Esc; Up in its default configuration; its suggestions, and those of expipe after it | The chosen entry is the stored command and runs once, with Enter at once. Esc keeps the typed line |
+| K06 | zsh-history-substring-search and zsh-autocomplete on the arrow keys | The entry is the stored command and runs once |
 
 ## U · First use
 
@@ -264,6 +268,28 @@ Not run: OTP 26 to 28, Linux x86_64, the compatibility suite on Linux and with `
 An earlier run of the same day had three failures with Zsh 5.9, on macOS and on Linux: a copy of
 the last line stayed in a parameter of the shell (H4), and `${#widgets}` made Zsh crash after a
 widget that has a key was deleted. Both were corrected before the runs above.
+
+### Plugin managers and history tools (2026-12-31)
+
+The tree of the next section with the cases K03 to K06 and the correction for
+zsh-history-substring-search. The keys and the terminal's answer to fzf were simulated.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), OTP 29 | `make test-compat`, K01 and K02 | 330 passed, 0 failed, 0 skipped |
+| the same | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
+| the same, `/bin/zsh` 5.9 | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
+| the same, `/bin/zsh` 5.9 | `make test-compat-quick` | 60 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
+| macOS as in the first row, Zsh 5.9.3 | `make ci` | passed: ExUnit 589, interactive tests 321, none skipped |
+| the same | `make ci-docs` | passed: ExUnit 170, documented commands 7, none skipped |
+
+An earlier run of the new cases had 12 failures of 150. Two showed the defect with
+zsh-history-substring-search, which was corrected. Six showed the limitation that the generated
+command is drawn for a moment when expipe is loaded after zsh-autosuggestions has started; for
+these configurations the tests now check the screen that stays. Four came from a key that
+the test and `compinit` both bound. Not run: Linux x86_64, and K01 and K02 with `/bin/zsh` beyond the
+quick part and on Linux.
 
 ### Display, search and choosing a key together (2026-12-31)
 
@@ -654,8 +680,8 @@ Test files: `ci`, `cli`, `doc_commands`, `doc_links`, `eval`, `helpers`, `input`
 `runtime_warm_up`, `upgrade` and `version`; `editor`, `history`, `e2e`, `key`, `scan`, `runner`,
 `cookbook`, `display`, `search`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
 (`runtime.zsh` is `test/zsh/runtime.test.zsh`, `install.zsh` is
-`test/zsh/install.test.zsh`). The compatibility suite, `test/compat/core.test.zsh`
-and `test/compat/editor.test.zsh`, is separate and run by `make test-compat`. Zsh
+`test/zsh/install.test.zsh`). The compatibility suite, `test/compat/core.test.zsh`,
+`test/compat/editor.test.zsh` and `test/compat/tools.test.zsh`, is separate and run by `make test-compat`. Zsh
 test functions are named `test_<ID>_...`.
 
 Status columns: the runs on the
@@ -700,7 +726,7 @@ each of these runs.
 | H2 | history: H2_event_after_expipe_line, H2_legacy_entry_plain_format, H2_legacy_entry_extended_format, H2_legacy_event_after_comment, H2_legacy_event_no_bang_hist, H2_continuations_like_stock · editor: C04_continuation_refusal_names_ctrl_c | pass | pass |
 | H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass | pass |
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
-| H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
+| H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept · editor: H6_recall_history_substring_search · compatibility suite: K06_history_hss | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
 | D01 to D13 | display: D01_... to D13_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
 | S01 to S05 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_... | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |

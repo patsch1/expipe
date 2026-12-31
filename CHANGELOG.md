@@ -23,6 +23,10 @@ have no dates: the date of a release is the date of its tag, listed on the
   ([details](docs/USAGE.md#another-key), [#7](https://github.com/patsch1/expipe/issues/7)).
 - `expipe-zsh status` says so when `EXPIPE_KEY` or `EXPIPE_DISPLAY` was set too late to have an
   effect.
+- The compatibility tests now cover the plugin managers antidote and zinit with deferred
+  loading, fzf, Atuin, zsh-history-substring-search and zsh-autocomplete. What to expect with
+  them, and why expipe itself should not be deferred, is in
+  [COMPATIBILITY.md](docs/COMPATIBILITY.md#plugin-managers-and-history-tools).
 
 ### Changed
 
@@ -46,6 +50,7 @@ have no dates: the date of a release is the date of its tag, listed on the
 - Zsh could crash at the next prompt if a widget had been deleted (`zle -D`) that still had a key.
   This is an error in Zsh, which expipe set off by the way in which it searched the list of
   widgets.
+- With zsh-history-substring-search, Up no longer stops at a ` |> ` line.
 
 ## [0.1.0-rc.1]
 

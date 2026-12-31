@@ -62,8 +62,11 @@ while read -r name version for sum url; do
   printf '%s\n' "$sum" > "$cache/$name.sha256"
 done < "$manifest"
 
-if ! awk -v p="$platform" '$1 == "starship" && $3 == p { found = 1 } END { exit !found }' "$manifest"; then
-  die "no pinned Starship binary for $platform"
-fi
+# The programs are binaries: is there one of each for this platform?
+absent=$(awk -v p="$platform" '
+  $1 ~ /^#/ || NF < 5 || $3 == "any" { next }
+  { names[$1]; if ($3 == p) here[$1] }
+  END { for (n in names) if (!(n in here)) print n }' "$manifest" | sort | tr '\n' ' ')
+[ -z "$absent" ] || die "no pinned binary for $platform: $absent"
 [ -z "$missing" ] ||
   die "the cache _build/compat is incomplete, run \`make fetch-compat\` (network); missing:$missing"

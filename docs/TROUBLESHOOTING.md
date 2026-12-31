@@ -508,8 +508,8 @@ input up to a few megabytes. In one-shot calls on one machine, 10 MB took 1.8 to
 
 - Do not call `expipe-zsh unload` from a line editor widget of your own: if the key of
   expipe was the last one before it and the widget then reads `$widgets`, Zsh can crash.
-- Plugin managers were not tested. The limits with the third-party plugins and
-  frameworks that were tested, and those of pasting, copied keymaps and `expipe-zsh
+- Of the plugin managers only antidote and zinit were tested. The limits with them, with fzf
+  and Atuin and with the plugins and frameworks that were tested, and those of pasting, copied keymaps and `expipe-zsh
   unload`, are listed under [compatibility](COMPATIBILITY.md#limitations).
 - Tested on macOS (Apple silicon) and Linux arm64 in containers; Linux on x86_64
   is tested by the GitHub Actions workflow only. Not tested: Linux on other

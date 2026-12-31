@@ -885,6 +885,8 @@ _expipe_recall() {
     return 0
   fi
   BUFFER=$typed pre=$(( _expipe_off - 1 ))
+  # zsh-history-substring-search goes on from the line it showed; else Up gets stuck here.
+  [[ ${_history_substring_search_result-} != "$entry" ]] || _history_substring_search_result=$typed
   # A search leaves the cursor inside the line: keep it on the same character
   # (counted from the end, without the closing quote, in the expression).
   if (( cur > pre )); then

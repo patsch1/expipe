@@ -228,6 +228,26 @@ defmodule Expipe.ClientTest do
       assert count(ctx, "oneshot") == 0
     end
 
+    test "W17 the input ends with the writers of a named pipe", ctx do
+      runtime(ctx, &echo/1)
+
+      # The last one: a pipe without a name.
+      for script <- [
+            ~S(mkfifo f; printf abc >f & "$C" x <f),
+            ~S(rm f; mkfifo f; { exec 3>f; printf abc >&3; sleep 0.3; } & "$C" x <f),
+            ~S({ printf a; sleep 0.3; printf bc; } | "$C" x)
+          ] do
+        # A client that hangs ends with its runtime, so nothing waits for it here.
+        limited = """
+        { { #{script}; } >out 2>&1; : >done; } >/dev/null 2>&1 &
+        n=0; until [ -e done ] || [ $n -ge 100 ]; do n=$((n + 1)); sleep 0.05; done
+        cat out; rm done || echo hangs
+        """
+
+        assert run(ctx, limited) == %{status: 0, out: "abc", err: ""}, script
+      end
+    end
+
     test "is not started twice for slow input", ctx do
       runtime(ctx, &echo/1)
 

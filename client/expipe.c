@@ -47,6 +47,7 @@
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
+#include <sys/select.h>
 #endif
 
 #ifndef PATH_MAX
@@ -1013,6 +1014,40 @@ static int lost(bool sent_end, bool consumed)
     return EXIT_LOST;
 }
 
+/* Waits until one of the three is ready, P[1] being stdin. On macOS poll does
+ * not tell that all writers of a named pipe have gone; it would wait for good.
+ * select does. Pipes without a name, which have no device, are not concerned.
+ * While stdin is waited for, only the socket is as well, and only for reading.
+ * A descriptor too large for select needs a caller that has a thousand open. */
+static int wait_ready(struct pollfd p[3])
+{
+#if defined(__APPLE__)
+    static int named = -1;
+
+    if (p[1].fd >= 0 && named < 0) {
+        struct stat st;
+
+        named = fstat(p[1].fd, &st) == 0 && S_ISFIFO(st.st_mode) &&
+                st.st_dev != 0;
+    }
+    if (p[1].fd >= 0 && named == 1 && p[0].fd < FD_SETSIZE) {
+        fd_set ready;
+        int count;
+
+        FD_ZERO(&ready);
+        FD_SET(p[1].fd, &ready);
+        FD_SET(p[0].fd, &ready);
+        count = select(p[0].fd + 1, &ready, NULL, NULL, NULL);
+        if (count > 0) {
+            p[0].revents = FD_ISSET(p[0].fd, &ready) ? POLLIN : 0;
+            p[1].revents = FD_ISSET(p[1].fd, &ready) ? POLLIN : 0;
+        }
+        return count;
+    }
+#endif
+    return poll(p, 3, -1);
+}
+
 /* After A: writes the runtime's output to stdout and stderr and, once the
  * runtime has asked for it, moves stdin to the runtime, until X. DATA and
  * LEFT are what the runtime has not taken of the request (normally nothing).
@@ -1078,7 +1113,7 @@ static int relay(const unsigned char *data, size_t left)
             p[1].fd = STDIN_FILENO;
             p[1].events = POLLIN;
         }
-        if (poll(p, 3, -1) < 0) {
+        if (wait_ready(p) < 0) {
             if (errno == EINTR)
                 continue;
             (void)fprintf(stderr, "expipe: poll: %s\n", strerror(errno));

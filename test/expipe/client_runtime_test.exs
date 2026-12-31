@@ -255,6 +255,46 @@ defmodule Expipe.ClientRuntimeTest do
     end
   end
 
+  # On macOS poll(2) does not tell that the writers of a named pipe have gone.
+  test "W17 the input ends with the last writer of a named pipe", %{socket: s, tmp_dir: d} do
+    start_runtime(s)
+
+    writers = [
+      {"ABC", "printf abc >f"},
+      {"ABC", "exec 3>f; printf abc >&3; sleep 0.3; exec 3>&-"},
+      {"ABC", "exec 3>f; for x in a b c; do printf $x >f; sleep 0.02; done; exec 3>&-"},
+      {"", ": >f"}
+    ]
+
+    # In the second one the writer has gone before the client starts.
+    calls = [
+      ~S("$L" "$2" <f),
+      ~S(exec 4<f; until [ -e gone ]; do sleep 0.01; done; "$L" "$2" <&4)
+    ]
+
+    results =
+      for {expected, writer} <- writers, call <- calls, _ <- 1..3 do
+        # A client that hangs ends with its runtime, so nothing waits for it here.
+        script = """
+        rm -f f out gone; mkfifo f
+        sh -c "$1" & w=$!
+        { #{call} >new 2>&1; mv new out; } >/dev/null 2>&1 &
+        wait "$w"; : >gone
+        n=0; until [ -e out ] || [ $n -ge 250 ]; do n=$((n + 1)); sleep 0.02; done
+        cat out 2>/dev/null || echo hangs
+        """
+
+        got =
+          ProcessCase.sh(script, [writer, "String.upcase()"], dir: d, env: [{"EXPIPE_SOCKET", s}])
+
+        expected = if expected == "", do: "\n", else: expected <> "\n"
+        {writer, call, got == %{status: 0, out: expected, err: ""}, got}
+      end
+
+    assert for({_, _, false, _} = wrong <- results, do: wrong) == []
+    assert status(s)["requests"] == "24"
+  end
+
   test "W17 a directory on stdin matters only to a call that reads it",
        %{socket: s, tmp_dir: d} do
     start_runtime(s)

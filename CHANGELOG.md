@@ -25,6 +25,9 @@ have no dates: the date of a release is the date of its tag, listed on the
 - `expipe --runtime start` no longer reports success for a runtime that does not answer or
   that would refuse the next call. It replaces an idle one of another build, or whose code on
   disk was changed, and otherwise exits 1 with the reason ([#9](https://github.com/patsch1/expipe/issues/9)).
+- On macOS a call that the resident runtime serves no longer hangs when its input is a named
+  pipe (`mkfifo`). It took all bytes and never saw the end, in 0.1.0-rc.1 with every named pipe;
+  there `--one-shot` helps. Ordinary pipes and files were not affected.
 
 ## [0.1.0-rc.1]
 

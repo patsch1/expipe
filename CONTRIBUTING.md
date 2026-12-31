@@ -285,6 +285,10 @@ its job, 45 minutes. Also since then the macOS job runs one ExUnit case per core
 (`EXPIPE_TEST_MAX_CASES`) instead of two, which is expected to take longer and was not
 measured for this table; the Linux jobs keep ExUnit's default.
 
+The job with the complete compatibility suite is stopped after 75 minutes, not after 45 as before:
+the suite has grown to more than 500 tests, which took 44 minutes on a Mac (M1 Pro). The limit of
+each test is the same as before.
+
 `scripts/ci-changes.sh` holds the rules. Ask it what a branch would get:
 
 ```sh

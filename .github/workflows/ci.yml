@@ -140,7 +140,7 @@ jobs:
     name: Zsh plugins, ${{ matrix.os }}
     if: github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 75      # 44 minutes on an M1 Pro
     strategy:
       fail-fast: false
       matrix:

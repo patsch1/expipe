@@ -664,7 +664,7 @@ _expipe_release() {
 # Zsh itself puts the command back when that function ends, also if an error, Ctrl+C or a
 # trap that fails ends it. Code of ours to that end could be interrupted, too.
 _expipe_show() {
-  local _expipe_showing= _expipe_text= _expipe_next=._expipe_finish_next
+  local _expipe_showing= _expipe_run= _expipe_text= _expipe_next=._expipe_finish_next
   _expipe_show_line
   if [[ -z $_expipe_showing ]]; then
     zle $_expipe_next -- "$@" || :
@@ -687,7 +687,7 @@ _expipe_show_line() {
   _expipe_unsignal
   if _expipe_holding; then
     PREDISPLAY=$_expipe_before BUFFER=$_expipe_line
-    _expipe_showing=$_expipe_typed _expipe_checked=
+    _expipe_run=$_expipe_line _expipe_showing=$_expipe_typed _expipe_checked=
   elif [[ $PREDISPLAY == "$_expipe_before$_expipe_typed" ]]; then
     # Something has been added to a line that was not there. Do not guess.
     zle -I || :
@@ -695,7 +695,7 @@ _expipe_show_line() {
     print -zr -- "$_expipe_typed"
     BUFFER= PREDISPLAY=
   fi
-  _expipe_typed=
+  _expipe_typed= _expipe_line=
 }
 _expipe_show_hooks() {      # under the user's options
   local BUFFER="$_expipe_showing"
@@ -721,7 +721,7 @@ _expipe_show_end() {
   # A hook has changed the line. Shell code before or after it stays shell code; for the
   # rest, look at the line like at any other.
   BUFFER=
-  [[ $text != *"$typed"* ]] || text=${text%%"$typed"*}$_expipe_line${text#*"$typed"}
+  [[ $text != *"$typed"* ]] || text=${text%%"$typed"*}$_expipe_run${text#*"$typed"}
   () { local BUFFER=$text; text=; _expipe_finish; text=$BUFFER }
   BUFFER=$text
 }
@@ -1452,15 +1452,15 @@ _expipe_paste_widgets() {  # [off]
   local -a reply near
   # All widgets take about a millisecond, so do that only if their number has changed. Every
   # known copy of the widget for pasting has `paste` in its name.
-  [[ -n $1 || ${#widgets} != "$_expipe_count" ]] || near=(bracketed-paste ${(k)widgets[(I)*paste*]})
-  _expipe_count=${#widgets}
+  [[ -n $1 || ${#${(k)widgets}} != "$_expipe_count" ]] || near=(bracketed-paste ${(k)widgets[(I)*paste*]})
+  _expipe_count=${#${(k)widgets}}
   _expipe_running $from $near
   for w in $reply; do zle -N -- $w $to; done
 }
 
 # The widgets that run the function $1 -> reply; only those named in the other arguments,
-# if there are any. One by one: Zsh crashes when it searches $widgets by value and a widget
-# was deleted that still has a key, as in _expipe_delete.
+# if there are any. One by one: if a widget was deleted that still has a key, as in
+# _expipe_delete, Zsh can crash when it searches $widgets by value, and at ${#widgets}.
 _expipe_running() {
   local from=user:$1 w
   shift

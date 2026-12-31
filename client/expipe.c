@@ -1161,20 +1161,29 @@ static bool info_has(size_t size, const char *line)
     return info_line(size, line, true);
 }
 
-/* Whether the runtime with this info block refuses calls of this client:
- * because of its protocol or, unless BUILD is NULL, its build. One that names
- * no build takes calls of any. */
-static bool foreign(size_t size, const char *build)
+static bool same_protocol(size_t size)
+{
+    char ours[24];
+
+    (void)snprintf(ours, sizeof ours, "protocol=%d", (int)PROTOCOL);
+    return info_has(size, ours);
+}
+
+/* Why the runtime with this info block would refuse a call of a client of
+ * BUILD, in one word, also if it had nothing else to do; "no" if it would not.
+ * One that names no build takes calls of any. */
+static const char *refusal(size_t size, const char *build)
 {
     char ours[sizeof "build=" + BUILD_ID];
 
-    (void)snprintf(ours, sizeof ours, "protocol=%d", (int)PROTOCOL);
-    if (!info_has(size, ours))
-        return true;
-    if (build == NULL)
-        return false;
+    if (!same_protocol(size))
+        return "protocol";
+    if (info_has(size, "stopping=1"))
+        return "stopping";
     (void)snprintf(ours, sizeof ours, "build=%s", build);
-    return !info_has(size, ours) && info_line(size, "build=", false);
+    if (!info_has(size, ours) && info_line(size, "build=", false))
+        return "build";
+    return info_has(size, "code_changed=1") ? "code" : "no";
 }
 
 /* Stops a runtime of another protocol version, so that the next call starts
@@ -1188,7 +1197,7 @@ static void retire(const char *path)
     if (path == NULL || try_connect(path) != CONNECTED ||
         !control('S', REPLACE_MS, &size))
         return;
-    stop = !info_has(size, "busy=1") && foreign(size, NULL);
+    stop = !info_has(size, "busy=1") && !same_protocol(size);
     disconnect();
     if (stop && try_connect(path) == CONNECTED)
         (void)control('T', REPLACE_MS, &size);
@@ -1295,7 +1304,8 @@ static bool evaluate(const char *argv0, char **args, int *status)
 
 /* ---- --runtime status, start, stop ---- */
 
-static int runtime_status(const char *path)
+/* The info block, and a line of the client: whether a call would be refused. */
+static int runtime_status(const char *argv0, const char *path)
 {
     size_t size;
 
@@ -1310,6 +1320,7 @@ static int runtime_status(const char *path)
         return 1;
     }
     if (fwrite(conn.in + conn.pos, 1, size, stdout) != size ||
+        printf("refuses=%s\n", refusal(size, build_id(argv0))) < 0 ||
         fflush(stdout) != 0) {
         (void)fputs("expipe: cannot write to standard output\n", stderr);
         return 1;
@@ -1317,8 +1328,9 @@ static int runtime_status(const char *path)
     return 0;
 }
 
-/* Success means that the next call is warm. So a runtime that would refuse it
- * is replaced, unless it evaluates; see retire(). */
+/* Success means that a runtime is there which takes calls of this client, one
+ * at a time. So one that would refuse them is replaced, unless it evaluates;
+ * see retire(). */
 static int runtime_start(const char *argv0, const char *path)
 {
     const char *build = build_id(argv0);
@@ -1327,17 +1339,23 @@ static int runtime_start(const char *argv0, const char *path)
 
     for (tries = 0; tries < START_TRIES; tries++) {
         enum attempt result = try_connect(path);
+        const char *refuses;
 
         if (result == UNUSABLE ||
             (result != CONNECTED && !start_runtime(argv0, path, true)) ||
             !control('S', start_timeout_ms(), &size))
             break;
-        if (!foreign(size, build)) {
+        refuses = refusal(size, build);
+        if (strcmp(refuses, "no") == 0) {
             clear_failure(path);
             return 0;
         }
         if (info_has(size, "busy=1")) {
-            because("one of another build is evaluating a call");
+            because("one %s is evaluating a call",
+                    strcmp(refuses, "code") == 0 ? "whose code was changed"
+                    : strcmp(refuses, "stopping") == 0
+                        ? "that is ending"
+                        : "of another build");
             break;
         }
         disconnect();
@@ -1345,7 +1363,7 @@ static int runtime_start(const char *argv0, const char *path)
             !control('T', REPLY_MS, &size))
             break;
         disconnect();
-        because("another build of expipe starts its own again and again");
+        because("it was replaced again and again");
     }
     (void)fprintf(stderr, "expipe: cannot start the resident runtime: %s\n",
                   why);
@@ -1428,7 +1446,7 @@ static int manage(const char *argv0, char **args)
         return 1;
     }
     if (strcmp(command, "status") == 0)
-        return runtime_status(path);
+        return runtime_status(argv0, path);
     if (strcmp(command, "start") == 0)
         return runtime_start(argv0, path);
     return runtime_stop(path);

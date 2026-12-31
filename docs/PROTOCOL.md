@@ -195,8 +195,8 @@ The runtime closes the connection after `N` and `I`.
 `memory_bytes`, `atom_count`, `atom_limit`, `max_requests`, `max_memory_mb`,
 `max_atoms`, `session_pid` if a shell is watched, `build` (the id that the VM was started
 with, missing if it takes requests of any [build](#builds)), `ebin` (the directory of the compiled
-code), and `stopping=1` once the VM is
-ending. Readers must ignore unknown keys and split a line at its first `=`. But the plugin of
+code), `code_changed=1` if a directory with the code was changed, so that the next `Q` would get
+code 4 ([lifecycle](#lifecycle)), and `stopping=1` once the VM is ending. Readers must ignore unknown keys and split a line at its first `=`. But the plugin of
 0.1.0-rc.1 divides lines at every `=` and fails if a part is missing, and a shell that was open
 during an upgrade still has it. So `build` and `ebin` are left out if they are empty or contain
 `=` or a line feed. Nothing depends on `ebin`: it only tells people where the code is. `S` and `T`
@@ -241,10 +241,15 @@ request. Nothing was read or evaluated, so the client runs one-shot, with its ow
 - Otherwise the runtime stays as it is, and the request finishes, however long it takes. The
   next call of another build that finds it idle ends it.
 
-`expipe --runtime start` asks for the status first. It leaves a runtime with its own
-`protocol` and `build`, or without a `build`, as it is. Another one gets `T` if it is not
-busy, and the client starts its own. If the other one is busy, or does not answer within
-`EXPIPE_START_TIMEOUT`, the command exits 1 with the reason.
+`expipe --runtime status` prints the block and adds a line of its own, `refuses=WORD`: whether
+the runtime would refuse a call of this client even if it had nothing else to do. The word is
+`protocol`, `stopping`, `build` or `code` (codes 1, 4, 7 and 4), or `no`. The client compares
+`protocol` and `build` with its own, as the runtime would. Without `build`, the build counts as
+the same. This is one `S`, which disturbs no running request.
+
+`expipe --runtime start` asks in the same way. With `no` it leaves the runtime as it is, busy or
+not. Otherwise the runtime gets `T` if it is not busy, and the client starts its own. If it is
+busy, or does not answer within `EXPIPE_START_TIMEOUT`, the command exits 1 with the reason.
 
 `make install` writes a new client, so it changes the id as well, also if the content is the
 same. `make build` replaces the client only if its content has changed. New

@@ -46,6 +46,13 @@ defmodule Expipe.Runtime.Toolchain do
   def touched?, do: ask(:touched?, true)
 
   @doc """
+  The same for the status, which only informs: no answer counts as no, and comes soon
+  enough for a client that waits half a second.
+  """
+  @spec noticed?() :: boolean()
+  def noticed?, do: ask(:touched?, false, 300)
+
+  @doc """
   Also whether each directory is still found under its path. Slower, for use
   after a call that failed. No answer counts as no, because the user is told: the
   expression may have blocked all threads for file access.
@@ -53,8 +60,8 @@ defmodule Expipe.Runtime.Toolchain do
   @spec changed?() :: boolean()
   def changed?, do: ask(:changed?, false)
 
-  defp ask(question, no_answer) do
-    GenServer.call(__MODULE__, question, @timeout_ms)
+  defp ask(question, no_answer, timeout \\ @timeout_ms) do
+    GenServer.call(__MODULE__, question, timeout)
   catch
     :exit, _ -> no_answer
   end

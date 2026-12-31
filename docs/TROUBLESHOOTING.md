@@ -263,7 +263,7 @@ Exit statuses are explained under [Failure semantics](USAGE.md#failure-semantics
 | `unknown option ...` | 2 | Write `--` before an expression that begins with `-` |
 | `usage: expipe --runtime status\|start\|stop` | 2 | `--runtime` takes one of these three words |
 | `the resident runtime needs the native client; this is the one-shot launcher` | 2 | expipe was built without a C compiler. Run `make build` with one, and `make install` |
-| `cannot start the resident runtime: REASON` | 1 | REASON is one of the [reasons above](#why-a-call-runs-one-shot), or `one of another build is evaluating a call`: try again when that has ended |
+| `cannot start the resident runtime: REASON` | 1 | REASON is one of the [reasons above](#why-a-call-runs-one-shot), or `one of another build is evaluating a call` or `one whose code was changed is evaluating a call`: try again when that call has ended |
 | `cannot stop the resident runtime: REASON` | 1 | The same; for a runtime that does not react see "has not stopped yet" |
 | `input is not valid UTF-8 (first invalid byte at offset N)` | 1 | The input is binary or has another encoding. Convert it first, for example `iconv -f ISO-8859-1 -t UTF-8 FILE \|> ...` |
 | `cannot read standard input: ...` | 1 | stdin is a directory or not open for reading. Check the redirection |
@@ -377,8 +377,8 @@ the same version number. What is left:
 **How to see it:** `expipe-zsh status` shows the version of the selected CLI and that of the
 running runtime, and a warning if they are of different builds. To switch at once, run the
 command that it prints, `CLI --runtime stop`; then already the next call starts the new
-runtime. `CLI --runtime start` replaces an idle runtime of another build at once, and exits 1
-if that is still evaluating; the key § does not, it only starts a runtime where there is
+runtime. `CLI --runtime start` replaces an idle runtime of another build, or one whose code was changed
+on disk, at once, and exits 1 if that is still evaluating; the key § does not, it only starts a runtime where there is
 none. `EXPIPE_DEBUG=1` shows the refusal
 ([why a call runs one-shot](#why-a-call-runs-one-shot)).
 

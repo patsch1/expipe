@@ -347,6 +347,25 @@ An earlier run of the same day had three failures with Zsh 5.9, on macOS and on 
 the last line stayed in a parameter of the shell (H4), and `${#widgets}` made Zsh crash after a
 widget that has a key was deleted. Both were corrected before the runs above.
 
+### Groups and several lines (2026-12-31)
+
+The tree with [groups before `|>` and expressions over several lines](#g--groups-and-several-lines),
+on top of the one in the next section and without the corrections of the sections above. All keys went through a pseudo-terminal; no real terminal
+program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 333 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 333 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat` with the cases of `test-compat-quick`, more load orders for Oh My Zsh, and K02 syntax in all its configurations | 72 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29) | `make build`, the Zsh suite | 333 passed, 0 failed, 0 skipped |
+
+The first runs had failures. `expipe-zsh unload` left the new function behind, which seven tests
+noticed; that was corrected. A link to this section stood in the text before the section did.
+`make test-compat-quick` itself did not start in this tree, nor in the one before it, because its
+list named a case that had another name by then; hence the cases were given by hand. Not run: OTP 26 to
+28, Linux x86_64, the complete compatibility suite, the compatibility suite on Linux and with `/bin/zsh`.
+
 ### Display, search and choosing a key together (2026-12-31)
 
 The tree with the [display](#d--what-the-screen-shows), the
@@ -786,7 +805,7 @@ each of these runs.
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
 | D01 to D16 | display: D01_... to D16_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
 | S01 to S06 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_..., S06_... | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
-| G01 to G09 | syntax: G01_... to G09_... · scan: SCAN_boundary_table, SCAN_braces_follow_user_options | [pass](#groups-and-several-lines-2026-12-31) | not run |
+| G01 to G09 | syntax: G01_... to G09_... · scan: SCAN_boundary_table, SCAN_braces_follow_user_options | [pass](#groups-and-several-lines-2026-12-31) | [pass](#groups-and-several-lines-2026-12-31) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |
@@ -1440,7 +1459,7 @@ of the display can be seen.
 #### Cost of groups and several lines (2026-12-31)
 
 The time in the plugin's functions, without the editor and without a call, for the plugin before
-this change and with it. Each sample is the mean of 200 (ordinary line) or 50 calls in a fresh shell;
+this change and with it, both as they were before the corrections to the typed display of the same day. Each sample is the mean of 200 (ordinary line) or 50 calls in a fresh shell;
 40 samples each, the two plugins alternating; Apple M1 Pro, macOS 27.2. Median / p95 in microseconds:
 
 | Line | Zsh 5.9.3, before | after | Zsh 5.9, before | after |

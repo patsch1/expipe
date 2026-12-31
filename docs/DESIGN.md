@@ -789,27 +789,46 @@ syntax have been checked. These ways to read were compared on macOS with OTP 29,
 | Standard IO server (`IO.binread(:stdio, :eof)`), as before | 3.9 s | Yes, but OTP 26 and 27 read too early |
 | Raw file opened as `/dev/fd/N` | 8 to 26 ms | No. On Linux this opens a file again: it starts at offset 0 instead of where the caller has stopped, and needs the permission to open it |
 | Port on the descriptor (`{:fd, N, N}`) | 15 ms (pipe) | No. On macOS it never sees the end of a file or a FIFO, and stops within a FIFO; on both systems it waits forever on a descriptor that is not open for reading |
-| Raw file made from the descriptor (`:prim_file.file_desc_to_ref/2`) | 6 to 30 ms | Yes, in blocking mode |
+| Raw file made from the descriptor (`:prim_file.file_desc_to_ref/2`) | 6 to 30 ms | Yes, if the descriptor is in blocking mode, or no more is read than is there |
 | `cat` as a helper process | not measured | One more process per call, and the VM closes the descriptor in its child processes |
 
-So the last but one is used, for files, pipes, FIFOs, terminals and devices. Three
-details:
+So the last but one is used. The function is not documented. It has been the same in the
+sources of OTP 26 to 29; the tests of the one-shot input fail if a release changes it, and
+without it every one-shot call ends with a message and status 127.
 
-- The function is not documented. It has been the same in the sources of OTP 26 to
-  29; the tests of the one-shot input fail if a release changes it.
-- In non-blocking mode `:file.read/2` fails when a pipe is momentarily empty, and
-  drops the part that it has read. The mode belongs to the pipe or terminal, not to the
-  descriptor, so another program can have set it. A port sets the blocking mode when it is
-  closed, so for everything but files a port is opened and closed first; what it has read
-  meanwhile is the beginning of the input. The pipe stays in blocking mode afterwards,
-  which a program that shares it could notice.
-- A read returns less than it was asked for only at the end, so nothing is read after
-  that: at a terminal it would take a second Ctrl+D. A file is read in one piece of its
-  size, everything else in pieces of 64 KiB.
+A file is read from the current position in one piece of what is left, at most 256 MiB. A
+read returns less than it was asked for only at the end, so nothing is read after that: at
+a terminal it would take a second Ctrl+D.
 
-If the launcher could not pass a descriptor, `Expipe.Input` reads the standard IO server
-in latin1 binary mode, which on the BEAM means "bytes unchanged", and then switches the
-device to unicode for the output.
+**Streams that are shared.** Non-blocking mode (`O_NONBLOCK`) belongs to the pipe, socket or
+terminal that is open, not to the descriptor. Another program that has it open can have set
+it, or do so during the call. In this mode `:file.read/2` fails when it does not get all it
+was asked for, and drops the part that it has read. To change the mode, as a port on the
+descriptor does, would change it for the other program, too, and nothing could put it back
+if a signal ends the call. So expipe never changes it, and reads in a way that depends on
+the kind of input:
+
+| Input | Linux | macOS |
+| --- | --- | --- |
+| Pipe | Opened again as `/proc/self/fd/N`: this gives an open file of its own, in blocking mode | Its size (`fstat`) is what there is to read: just that is read, or one byte to wait for more |
+| Terminal | as a pipe | Opened again as `/dev/ttysNNN` or `/dev/tty` |
+| Socket | cannot be opened again: in pieces of 64 KiB in blocking mode, which `/proc/self/fdinfo/N` tells, else byte by byte | as a pipe |
+| FIFO | as a pipe | neither is possible: in pieces of 64 KiB in blocking mode, else byte by byte. Only the native client can ask for the mode, and marks it with a `+` in `__EXPIPE_STDIN` |
+
+This is about the input. On OTP 26 and 27 the VM puts its standard error into blocking mode,
+so a terminal that is both ends up in this mode, as in 0.1.0-rc.1.
+
+A read of one byte loses nothing if it fails; expipe then asks again every 10 ms. Byte by
+byte takes about 7 seconds for 1 MB. What remains are a socket on Linux and a FIFO on macOS
+that become non-blocking while they are read, and on macOS a FIFO in this mode in a build
+without the client: there the call can fail with `resource temporarily unavailable`
+([known limitation](TROUBLESHOOTING.md#one-shot-calls-and-large-input)). It never computes
+with a part of the input. On Linux a FIFO is opened for writing as well for a moment, because
+to open it for reading waits for a writer if there is none any more.
+
+A launcher of 0.1.0-rc.1 passes the input as standard input. For it `Expipe.Input` still reads
+the standard IO server in latin1 binary mode, which on the BEAM means "bytes unchanged", and
+then switches the device to unicode for the output.
 
 `Expipe.Render` prints valid UTF-8 strings as plain text (newline appended
 only when missing) and everything else with `inspect/2` (pretty, width 80, no

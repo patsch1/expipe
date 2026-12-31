@@ -115,7 +115,7 @@ defmodule Expipe.CLI do
       fd ->
         System.delete_env("__EXPIPE_STDIN")
         _ = :io.setopts(:standard_io, binary: true, encoding: :unicode)
-        [stdin: fn -> Input.read({:fd, String.to_integer(fd)}) end]
+        [stdin: fn -> Input.read({:fd, fd}) end]
     end
   end
 

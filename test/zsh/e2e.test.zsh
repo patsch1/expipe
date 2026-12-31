@@ -197,6 +197,26 @@ test_A15_real_terminal_input() {
   t_last_status; t_eq "$REPLY" '0|0' "status"
   t_file result; t_eq "$REPLY" $'["one\\nzwei ä\\n", :eof]\n' "input"
 }
+# The open file of the terminal belongs to every program that uses it. Two times
+# Ctrl+D ends input that does not end with a line feed. Standard error goes to a file,
+# because on OTP 26 and 27 the VM itself changes the mode of that.
+test_A15_real_terminal_nonblocking() {
+  t_real_session
+  print -r -- 'use Fcntl; sub f { fcntl STDIN, F_GETFL, 0 }
+    fcntl STDIN, F_SETFL, f() | O_NONBLOCK or die; system @ARGV;
+    open F, ">", "mode"; print F f() & O_NONBLOCK ? "non-blocking" : "blocking"; close F;
+    fcntl STDIN, F_SETFL, f() & ~O_NONBLOCK or die; exit $? >> 8' > $T/work/hold.pl
+  t_type "perl hold.pl \"\$EXPIPE_REAL\" --one-shot 'String.upcase()' > result 2> errors"$'\r'
+  t_ready_count; local -i n=$REPLY
+  t_settle 1.5
+  t_type $'one\ntwo'
+  t_settle 0.5
+  t_type $'\C-D\C-D'
+  t_wait_ready $(( n + 1 ))
+  t_last_status; t_eq "$REPLY" '0|0' "status"
+  t_file result; t_eq "$REPLY" $'ONE\nTWO\n' "input"
+  t_file mode; t_eq "$REPLY" 'non-blocking' "mode of the terminal"
+}
 test_C06_real_ctrl_c_terminal_input() {
   _t_real_terminal_call 'then(fn _ -> File.write!("ran", "") end)'
   t_ready_count; local -i n=$REPLY

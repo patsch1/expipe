@@ -56,7 +56,7 @@ defmodule Expipe.OneShotInputTest do
       File.write!(stub, ~S"""
       #!/bin/sh
       printf '[%s]' "$(cat)"
-      eval "cat <&$__EXPIPE_STDIN"
+      cat "/dev/fd/$__EXPIPE_STDIN"
       """)
 
       File.chmod!(stub, 0o755)
@@ -95,6 +95,99 @@ defmodule Expipe.OneShotInputTest do
       script = ~S(exec <in; chmod 000 in; "$L" --one-shot "$1"; chmod 600 in)
 
       assert run(script, ["String.upcase()"], dir: d) == %{status: 0, out: "ABC\n", err: ""}
+    end
+  end
+
+  # A program that holds the same open file as the call, as an event loop does.
+  # KIND: pipe or socket. MODE: whether it is in non-blocking mode before the call.
+  # END says what happens: `eof` closes the other end after two parts of the input;
+  # `flip` sets non-blocking mode again after the first part has been taken; `TERM`,
+  # `INT` and `HUP` send the signal then. Prints the status and the mode afterwards.
+  @holder ~S"""
+  use strict; use Fcntl; use Socket; use IO::Handle;
+  my ($kind, $mode, $end, @call) = @ARGV;
+  my ($r, $w);
+  $kind eq 'pipe' ? pipe($r, $w) : socketpair($r, $w, AF_UNIX, SOCK_STREAM, PF_UNSPEC) or die;
+  sub mode { my $f = fcntl($r, F_GETFL, 0); $f & O_NONBLOCK ? 'non-blocking' : 'blocking' }
+  sub set { fcntl($r, F_SETFL, fcntl($r, F_GETFL, 0) | O_NONBLOCK) or die }
+  set() if $mode eq 'non-blocking';
+  my $pid = fork; defined $pid or die;
+  if (!$pid) { close $w; open STDIN, '<&', $r or die; close $r; exec @call or die }
+  $w->autoflush;
+  print $w 'abc';
+  # Until the call has taken it all, and then has asked for more.
+  sub taken {
+    while (1) {
+      my $v = ''; vec($v, fileno($r), 1) = 1;
+      last if !select($v, undef, undef, 0);
+      select undef, undef, undef, 0.01;
+    }
+    select undef, undef, undef, 0.1;
+  }
+  taken();
+  if ($end eq 'flip') { set() } elsif ($end ne 'eof') { kill $end, $pid }
+  print $w 'def';
+  taken() if $end eq 'flip';
+  close $w;
+  waitpid $pid, 0;
+  printf "status=%d signal=%d %s\n", $? >> 8, $? & 127, mode();
+  """
+
+  defp held(d, args) do
+    script = ~S(expr=$1 holder=$2; shift 2; perl -e "$holder" "$@" "$L" --one-shot "$expr")
+    sh(script, ["String.upcase()", @holder | args], dir: d)
+  end
+
+  describe "A15 · input that the caller shares with other programs" do
+    for kind <- ~w(pipe socket), mode <- ~w(blocking non-blocking) do
+      test "a #{mode} #{kind} is read to its end and keeps its mode", %{tmp_dir: d} do
+        assert held(d, [unquote(kind), unquote(mode), "eof"]) == %{
+                 status: 0,
+                 out: "ABCDEF\nstatus=0 signal=0 #{unquote(mode)}\n",
+                 err: ""
+               }
+      end
+
+      test "a #{mode} #{kind} keeps its mode when a signal ends the call", %{tmp_dir: d} do
+        for {name, number} <- [{"TERM", 15}, {"INT", 2}, {"HUP", 1}] do
+          assert held(d, [unquote(kind), unquote(mode), name]) == %{
+                   status: 0,
+                   out: "status=0 signal=#{number} #{unquote(mode)}\n",
+                   err: ""
+                 }
+        end
+      end
+    end
+
+    # A socket on Linux: see docs/TROUBLESHOOTING.md.
+    test "a pipe that becomes non-blocking during the call loses nothing", %{tmp_dir: d} do
+      assert held(d, ["pipe", "blocking", "flip"]) == %{
+               status: 0,
+               out: "ABCDEF\nstatus=0 signal=0 non-blocking\n",
+               err: ""
+             }
+    end
+
+    # The open file of a FIFO, held by descriptor 8 of the shell.
+    test "a FIFO keeps its mode", %{tmp_dir: d} do
+      set = ~S|use Fcntl; fcntl(STDIN, F_SETFL, O_NONBLOCK) or die|
+
+      get =
+        ~S|use Fcntl; print fcntl(STDIN, F_GETFL, 0) & O_NONBLOCK ? "non-blocking" : "blocking"|
+
+      script = ~S"""
+      mkfifo fifo; { printf one; sleep 1; printf two; } >fifo & exec 8<fifo
+      [ -z "$2" ] || perl -e "$2" <&8
+      "$L" --one-shot "$1" <&8; perl -e "$3" <&8
+      """
+
+      # On macOS the VM cannot find out this mode of a FIFO.
+      known? = File.exists?("/proc/version")
+
+      for {set, mode} <- [{"", "blocking"}] ++ if(known?, do: [{set, "non-blocking"}], else: []) do
+        r = run(script <> "rm fifo", ["String.upcase()", set, get], dir: d)
+        assert r == %{status: 0, out: "ONETWO\n" <> mode, err: ""}
+      end
     end
   end
 
@@ -193,6 +286,20 @@ defmodule Expipe.OneShotInputTest do
                out: "",
                err: "expipe: cannot read standard input: bad file number\n"
              }
+    end
+
+    # What is left of the file counts, not its size. The limit is far more than any
+    # VM needs, and far less than the size; macOS does not have this limit.
+    test "the end of a huge file needs no memory for the rest", %{tmp_dir: d} do
+      script = ~S"""
+      perl -e 'open F, ">", "huge" or die; seek F, 1 << 40, 0 or die; print F "abc"; close F or die'
+      ulimit -v 67108864 2>/dev/null
+      perl -e 'open STDIN, "<", "huge" or die; sysseek STDIN, 1 << 40, 0 or die; exec @ARGV' \
+        "$L" --one-shot "$1"
+      rm huge
+      """
+
+      assert run(script, ["String.upcase()"], dir: d) == %{status: 0, out: "ABC\n", err: ""}
     end
 
     # The size of such a file is 0.

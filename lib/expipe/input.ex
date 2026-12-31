@@ -7,14 +7,13 @@ defmodule Expipe.Input do
   reads that slowly, and on OTP 26 and 27 from boot on, whether or not somebody
   asks for it. Nothing is read from the descriptor before `read/1`.
 
-  Without such a descriptor (all numbers that the launcher can use were taken)
-  the input is standard input, read through its IO server. That device has
-  `encoding: :latin1` until everything is read. On the BEAM this means "pass
-  bytes through unchanged": every byte is a character, so no decoding step can
-  fail. The launcher starts the VM in this mode, and nothing may switch it to
-  unicode before the end of the input, since OTP 26 and 27 decode each chunk with
-  the encoding of the moment in which it arrives. Afterwards the device is
-  switched to unicode for the output.
+  A launcher of 0.1.0-rc.1 passes the input as standard input, read through its
+  IO server. That device has `encoding: :latin1` until everything is read. On the
+  BEAM this means "pass bytes through unchanged": every byte is a character, so no
+  decoding step can fail. That launcher starts the VM in this mode, and nothing may
+  switch it to unicode before the end of the input, since OTP 26 and 27 decode each
+  chunk with the encoding of the moment in which it arrives. Afterwards the device
+  is switched to unicode for the output.
 
   Validation is done here so that invalid input is reported with an offset
   instead of being echoed.
@@ -24,24 +23,27 @@ defmodule Expipe.Input do
 
   @type error :: {:invalid_utf8, non_neg_integer()} | {:read, term()}
 
-  # The least that is asked for at once from a file.
+  # What is asked for at once: from a stream, and at most from a file.
   @chunk 65_536
+  @large 268_435_456
 
-  @spec read(IO.device() | {:fd, non_neg_integer()}) :: {:ok, binary()} | {:error, error()}
+  # A stream in non-blocking mode that is empty is asked again after this time (ms).
+  @wait 10
+
+  # Not documented. Erlang/OTP 26 to 29 have it; Expipe.CLI.one_shot/1 looks.
+  @compile {:no_warn_undefined, {:prim_file, :file_desc_to_ref, 2}}
+
+  @spec read(IO.device() | {:fd, String.t()}) :: {:ok, binary()} | {:error, error()}
   def read(device \\ :standard_io)
 
   # :stdio is an Elixir alias; the Erlang :io functions need the real name.
   def read(:stdio), do: read(:standard_io)
 
-  # In a process of its own, because the port in blocking/1 is linked to it.
-  def read({:fd, fd}) do
-    {_, ref} = spawn_monitor(fn -> exit({:shutdown, read_fd(fd)}) end)
+  # A "+" after the number: the native client saw that it is in non-blocking mode.
+  def read({:fd, number}) do
+    {fd, plus} = Integer.parse(number)
 
-    receive do
-      {:DOWN, ^ref, :process, _, {:shutdown, {:ok, data}}} -> {:ok, data}
-      {:DOWN, ^ref, :process, _, {:shutdown, {:error, reason}}} -> {:error, {:read, reason}}
-      {:DOWN, ^ref, :process, _, reason} -> {:error, {:read, reason}}
-    end
+    with {:error, reason} <- read_fd(fd, plus == "+"), do: {:error, {:read, reason}}
   end
 
   def read(device) do
@@ -61,20 +63,17 @@ defmodule Expipe.Input do
   end
 
   # The descriptor itself is read, at its current position. Opening /dev/fd/N does
-  # the same on macOS, but on Linux it opens a file again, at offset 0.
-  # :prim_file.file_desc_to_ref/2 is not documented; Erlang/OTP 26 to 29 have it. The
-  # file owns the descriptor and closes it when it is garbage, so it must stay
-  # referenced, here by close/1, until the port in blocking/1 has been closed.
-  defp read_fd(fd) do
+  # the same on macOS, but on Linux it opens a file again, at offset 0. The file made
+  # here owns the descriptor and closes it.
+  defp read_fd(fd, nonblocking?) do
     with {:ok, file} <- :prim_file.file_desc_to_ref(fd, [:binary]),
          {:ok, info} <- :file.read_file_info(file) do
+      # The record #file_info{}: size, type, ...
       result =
-        case {elem(info, 2), elem(info, 1)} do
-          # The record #file_info{}: size, type, ... One byte more than there is, so
-          # that one read finds the end. The size is a hint only: it is 0 in /proc,
-          # and the file can grow.
-          {:regular, size} -> read_all(file, max(size + 1, @chunk), [])
-          _ -> read_stream(file, fd)
+        case elem(info, 2) do
+          :directory -> {:error, :eisdir}
+          :regular -> read_file(file, elem(info, 1))
+          _ -> read_stream(file, fd, info, nonblocking?)
         end
 
       :file.close(file)
@@ -82,42 +81,146 @@ defmodule Expipe.Input do
     end
   end
 
-  # :file.read/2 returns less than it was asked for only at the end. To read once
-  # more would ask a terminal for a second Ctrl+D.
+  # One byte more than there is left, so that one read finds the end. The size is a
+  # hint only: it is 0 in /proc, and the file can grow.
+  defp read_file(file, size) do
+    with {:ok, position} <- :file.position(file, :cur) do
+      read_all(file, (size - position + 1) |> max(@chunk) |> min(@large), [])
+    end
+  end
+
+  # For files, and for streams that wait for data (blocking mode). :file.read/2 returns
+  # less than it was asked for only at the end. To read once more would ask a terminal
+  # for a second Ctrl+D.
   defp read_all(file, size, chunks) do
     case :file.read(file, size) do
       {:ok, chunk} when byte_size(chunk) < size -> {:ok, join([chunk | chunks])}
-      {:ok, chunk} -> read_all(file, @chunk, [chunk | chunks])
+      {:ok, chunk} -> read_all(file, size, [chunk | chunks])
       :eof -> {:ok, join(chunks)}
       {:error, reason} -> {:error, reason}
     end
   end
 
-  # The port can already have seen the end. A terminal reports that only once.
-  defp read_stream(file, fd) do
-    case blocking(fd) do
-      {:eof, chunks} -> {:ok, join(chunks)}
-      {:more, chunks} -> read_all(file, @chunk, chunks)
+  # A stream may be shared with other programs, and one of them can have set it to
+  # non-blocking mode, or do so at any time. The mode belongs to the open file and not
+  # to the descriptor, so it must stay as it is. In this mode a :file.read/2 that asks
+  # for more than there is fails, and drops what it has. So either the stream is opened
+  # again, which gives an open file with a mode of its own, or no more is read than
+  # is there.
+  defp read_stream(file, fd, info, nonblocking?) do
+    case :os.type() do
+      {:unix, :linux} -> read_linux(file, fd)
+      _ -> read_bsd(file, info, nonblocking?)
     end
   end
 
-  # A program that shares a pipe or terminal can have set it to non-blocking mode.
-  # When it is momentarily empty, :file.read/2 would then fail and drop what it has.
-  # A port on a descriptor puts it into blocking mode when it is closed. What the port
-  # has read until then is the beginning of the input. It cannot read everything: on
-  # macOS it does not see the end of a FIFO, and stops in between.
-  defp blocking(fd) do
-    port = Port.open({:fd, fd, fd}, [:in, :binary, :eof])
-    Port.close(port)
-    flush(port, [])
+  # /proc tells how the descriptor was opened, and can open pipes, FIFOs and terminals
+  # again. To open a FIFO for reading waits for a writer, if there is none any more,
+  # unless this process is one itself for that moment.
+  defp read_linux(file, fd) do
+    path = ~c"/proc/self/fd/#{fd}"
+
+    with {:ok, flags} <- open_flags(fd),
+         {:readable, true} <- {:readable, Bitwise.band(flags, 0o3) != 1},
+         {:opened, _, {:ok, writer}} <-
+           {:opened, flags, :file.open(path, [:raw, :binary, :read, :write])},
+         again = :file.open(path, [:raw, :binary, :read]),
+         :ok = :file.close(writer),
+         {:opened, _, {:ok, again}} <- {:opened, flags, again} do
+      result = read_all(again, @chunk, [])
+      :file.close(again)
+      result
+    else
+      {:readable, false} -> {:error, :ebadf}
+      # A socket, /dev/null, a terminal or pipe of another user.
+      {:opened, flags, _} when Bitwise.band(flags, 0o4000) != 0 -> read_bytes(file, [])
+      # Blocking, or no /proc.
+      _ -> read_all(file, @chunk, [])
+    end
   end
 
-  defp flush(port, chunks) do
-    receive do
-      {^port, {:data, chunk}} -> flush(port, [chunk | chunks])
-      {^port, :eof} -> {:eof, chunks}
-    after
-      0 -> {:more, chunks}
+  defp open_flags(fd) do
+    with {:ok, text} <- :prim_file.read_file(~c"/proc/self/fdinfo/#{fd}"),
+         [_, flags] <- Regex.run(~r/^flags:\s*([0-7]+)$/m, text) do
+      {:ok, String.to_integer(flags, 8)}
+    end
+  end
+
+  # macOS tells as the size of a pipe or socket how much there is to read. Of a FIFO
+  # it does not, and a terminal can be opened again. #file_info{}: device numbers.
+  defp read_bsd(file, info, nonblocking?) do
+    case {elem(info, 2), elem(info, 9)} do
+      {:device, _} -> read_device(file, elem(info, 10), nonblocking?)
+      # A pipe has no device, a socket -1.
+      {_, device} when device in [0, 0xFFFFFFFF] -> read_available(file, [])
+      _ when nonblocking? -> read_bytes(file, [])
+      _ -> read_all(file, @chunk, [])
+    end
+  end
+
+  # A terminal is /dev/ttysNNN with the minor number NNN, or it was opened as /dev/tty.
+  # To read at a position fails for it, with another error if it is not readable.
+  defp read_device(file, number, nonblocking?) do
+    name = number |> Bitwise.band(0xFFFFFF) |> Integer.to_string() |> String.pad_leading(3, "0")
+
+    again =
+      with {:error, :enxio} <- :file.pread(file, 0, 1) do
+        Enum.find_value(["/dev/ttys" <> name, "/dev/tty"], fn path ->
+          with {:ok, info} <- :file.read_file_info(path, [:raw]),
+               true <- elem(info, 10) == number,
+               {:ok, again} <- :file.open(path, [:raw, :binary, :read]) do
+            again
+          else
+            _ -> nil
+          end
+        end)
+      else
+        _ -> nil
+      end
+
+    cond do
+      again ->
+        result = read_all(again, @chunk, [])
+        :file.close(again)
+        result
+
+      nonblocking? ->
+        read_bytes(file, [])
+
+      true ->
+        read_all(file, @chunk, [])
+    end
+  end
+
+  defp read_available(file, chunks) do
+    with {:ok, info} <- :file.read_file_info(file) do
+      # One byte waits for more, or finds the end.
+      case read_present(file, max(elem(info, 1), 1)) do
+        {:ok, chunk} -> read_available(file, [chunk | chunks])
+        :eof -> {:ok, join(chunks)}
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  # Slow, 7 microseconds for a byte, but nothing can get lost.
+  defp read_bytes(file, chunks) do
+    case read_present(file, 1) do
+      {:ok, byte} -> read_bytes(file, [byte | chunks])
+      :eof -> {:ok, join(chunks)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # Only an error of a read of one byte means that nothing was lost.
+  defp read_present(file, size) do
+    case :file.read(file, size) do
+      {:error, reason} when reason in [:eagain, :ewouldblock] and size == 1 ->
+        Process.sleep(@wait)
+        read_present(file, 1)
+
+      result ->
+        result
     end
   end
 

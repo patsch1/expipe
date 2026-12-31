@@ -22,6 +22,9 @@ have no dates: the date of a release is the date of its tag, listed on the
   line runs
   ([details](docs/USAGE.md#another-key), [#7](https://github.com/patsch1/expipe/issues/7)).
 - `expipe-zsh status` says so when `EXPIPE_KEY` was set too late to have an effect.
+- The compatibility tests now cover the plugin managers antidote and zinit with deferred
+  loading, fzf, Atuin, zsh-history-substring-search and zsh-autocomplete. What to expect with them, and why expipe itself should not be deferred, is in
+  [COMPATIBILITY.md](docs/COMPATIBILITY.md#plugin-managers-and-history-tools).
 
 ### Changed
 
@@ -38,6 +41,7 @@ have no dates: the date of a release is the date of its tag, listed on the
 - A key that was bound to a widget whose name needs quotes, such as `custom widget`, gets that
   widget back when the key of expipe is changed, switched off or unloaded. Before, it was bound to
   a name with the quotes in it, which does not exist.
+- With zsh-history-substring-search, Up no longer stops at a ` |> ` line.
 
 ## [0.1.0-rc.1]
 

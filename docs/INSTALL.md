@@ -123,7 +123,10 @@ The plugin then uses `bin/expipe` next to it, unless `EXPIPE_BIN` is set or ther
 `expipe` on `PATH`, for example an installed one: these
 [come first](#which-cli-the-plugin-uses). A plugin manager that sources
 `expipe.plugin.zsh` from a cloned repository should behave the same, provided
-`make build` was run in that directory; no plugin manager was tested.
+`make build` was run in that directory. That was not tested with a clone made by a plugin
+manager; what was tested with antidote and zinit is in
+[COMPATIBILITY.md](COMPATIBILITY.md#plugin-managers-and-history-tools). Do not let it load
+expipe deferred.
 
 ## Which CLI the plugin uses
 

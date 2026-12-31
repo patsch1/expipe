@@ -8,13 +8,15 @@ source ${${(%):-%x}:A:h}/lib.zsh
 # Every hook of expipe is reached, whatever a framework did to the special
 # widgets: a widget that accepts the line itself cannot pass a raw |> on.
 _c_hooks() {  # configuration order
-  c_session $1 $2 -a '_t_direct() { zle .accept-line }; zle -N _t_direct; bindkey -M emacs "^Xd" _t_direct; bindkey -M viins "^Xd" _t_direct'
+  # (Not ^Xd: compinit, which zinit runs later, binds that.)
+  c_session $1 $2 -a '_t_direct() { zle .accept-line }; zle -N _t_direct; bindkey -M emacs "^Xj" _t_direct; bindkey -M viins "^Xj" _t_direct'
   local -i n
   t_type 'printf abc |> upcase'; c_settle
   t_ready_count; n=$REPLY
-  t_type $'\C-Xd'; t_wait_ready $(( n + 1 ))
+  t_type $'\C-Xj'; t_wait_ready $(( n + 1 ))
   [[ -e $T/work/upcase ]] && t_fail "the raw operator reached Zsh and created a file"
   t_spy_calls; t_eq $REPLY 1 "lowered by the line-finish hook"
+  c_has zac && return 0      # Up is its history menu
   c_settle; t_type $'\e[A'; c_settle
   t_expect_buffer 'printf abc |> upcase'
 }
@@ -180,8 +182,8 @@ _c_history() {  # configuration order
     t_type 'printf'; t_type $up; t_expect_buffer "$l"
     c_clear
   fi
-  # Incremental search (vi mode has no key for it, except in Oh My Zsh).
-  if ! c_vi || c_has 'omz*'; then
+  # Incremental search
+  if c_isearch; then
     t_type $'\C-R'; t_type 'upcase'; t_settle 0.5
     t_type $'\e[C'; c_settle       # leave the search with the entry
     t_expect_buffer "$l"
@@ -249,7 +251,7 @@ _c_suggest_typed() {  # configuration order
   c_settle; T_OUT=; t_run ''
   t_spy_calls; t_eq $REPLY 2 "an accepted suggestion runs once"
   t_spy_arg 2 2; t_eq "$REPLY" 'String.upcase()' "expression"
-  t_screen; [[ $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn"
+  c_not_drawn "after a suggestion"
   t_type 'printf abc |> S'; c_settle; c_wait_post 'tring.upcase()'
   c_clear
   t_run 'print -r -- ordinary'
@@ -364,11 +366,10 @@ _c_display() {  # configuration order
     # Right prompts and earlier lines aside: no other copy of this line.
     [[ $when == typed ]] && want=$n || want=1
     t_eq ${#${(@M)VT:#*"$l"*}} $want "copies of the line, $when"
-    t_screen
-    [[ $when == command || $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn"
+    [[ $when == command ]] || c_not_drawn "$when"
   done
-  # Enter in an incremental search (see _c_history for the configurations with a key).
-  if ! c_vi || c_has 'omz*'; then
+  # Enter in an incremental search
+  if c_isearch; then
     t_run 'expipe-zsh display typed'; t_run 'print z'; c_settle
     l='printf abc |> String.upcase()'
     t_type $'\C-R'; t_type 'upcase'; t_settle 0.5; t_run ''; c_settle
@@ -414,7 +415,7 @@ _c_chosen_and_typed() {  # configuration order
     t_vt; local -a cut=("${(@)VT[1,(r)SPY-OUT-$n]}")
     [[ $cut[-2] == $~p"$l" ]] || t_fail "the row above the output, $how: ${(qqqq)cut[-2]}"
     t_eq ${#${(@M)VT:#*"$l"*}} $n "copies of the line, $how"
-    t_screen; [[ $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn, $how"
+    c_not_drawn "$how"
   done
 }
 

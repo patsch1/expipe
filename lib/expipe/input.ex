@@ -119,7 +119,7 @@ defmodule Expipe.Input do
   # again. To open a FIFO for reading waits for a writer, if there is none any more,
   # unless this process is one itself for that moment.
   defp read_linux(file, fd) do
-    path = ~c"/proc/self/fd/#{fd}"
+    path = ~c"/proc/self/fd/" ++ :erlang.integer_to_list(fd)
 
     with {:ok, flags} <- open_flags(fd),
          {:readable, true} <- {:readable, Bitwise.band(flags, 0o3) != 1},
@@ -141,7 +141,7 @@ defmodule Expipe.Input do
   end
 
   defp open_flags(fd) do
-    with {:ok, text} <- :prim_file.read_file(~c"/proc/self/fdinfo/#{fd}"),
+    with {:ok, text} <- :prim_file.read_file(~c"/proc/self/fdinfo/" ++ :erlang.integer_to_list(fd)),
          [_, rest] <- :binary.split(text, "flags:\t"),
          [flags, _] <- :binary.split(rest, "\n") do
       {:ok, :erlang.binary_to_integer(flags, 8)}

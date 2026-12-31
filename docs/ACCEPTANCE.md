@@ -293,6 +293,27 @@ CI runs behind them are not public, so readers cannot inspect them; a state is i
 date and by what it contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### All changes together (2026-12-31)
+
+All changes after 0.1.0-rc.1 in one tree: those of the next section, the choice of a key, the
+optional [display](#d--what-the-screen-shows) of the typed line, the
+[search](#s--search-by-the-typed-line), and W25, which is about their combination. macOS 27.2 arm64
+(Apple M1 Pro), Elixir 1.20.5 / OTP 29, before this record was written:
+
+| Command | Zsh | Result |
+| --- | --- | --- |
+| `make ci` | 5.9.3 | ExUnit 703 passed; Zsh suite 380 passed, 0 failed, 0 skipped; smoke test passed |
+| `make test-zsh EXPIPE_ZSH=/bin/zsh` | 5.9 | 380 passed, 0 failed, 0 skipped |
+| `make test-client-sanitize` | | 51 passed |
+| `make test-compat-quick` | 5.9.3 | 65 passed, 0 failed, 0 skipped |
+
+Before these runs, the first complete Zsh run of the combined tree had two failures, both in D09: the
+tests expected the line `session:` of the status directly after `display:`, and now the version of the CLI is
+between them. The expected text was changed.
+
+Not run on this tree: Linux, OTP 26 to 28, x86_64, the build without the native client, the complete
+compatibility suite, a real terminal program and GitHub Actions.
+
 ### The changes together, without those of the line editor (2026-12-31)
 
 Most changes after 0.1.0-rc.1 in one tree: the first use (`--check`, the hints of `json()`,
@@ -928,7 +949,7 @@ runners.
 | W22 | runtime_slow_reader: W22 (6 tests) | pass | pass |
 | W23 | runtime_cleanup: W23 (30 tests) | pass | pass |
 | W24 | runtime_build: W24 (15 tests) · client: W24 (2 tests) · install: W24 make build leaves an unchanged native client alone · editor: X_status_shows_control_characters, X_status_ends_as_in_rc1 · runtime.zsh: W24_real_another_build_is_selected, W24_real_status_compares_as_a_call_does, W24_real_plugin_of_rc1_reads_the_status, W24_real_other_shells_keep_their_runtime | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
-| W25 | together: W25_real_another_build, W25_real_failed_check, W25_real_status_with_everything, W25_real_nothing_left | pass | not run |
+| W25 | together: W25_real_another_build, W25_real_failed_check, W25_real_status_with_everything, W25_real_nothing_left | [pass](#all-changes-together-2026-12-31) | not run |
 | W18 | runtime.zsh: W18_real_exit_in_a_subshell_keeps_the_runtime, W18_real_every_real_exit_stops_the_runtime | pass | pass |
 | W13 | runtime.zsh: W13_real_history_and_editor | pass | pass |
 | W14 | runtime.zsh: W14_real_session_export · client: the conditions that rule the runtime out | pass | pass |
@@ -1254,7 +1275,8 @@ run on a GitHub runner.
 
 These numbers are of the suite before the cases K03 to K06 and the tests of the display, the search and
 the choice of a key. It now has 517 tests, 65 of them in the quick run, and more configurations. The
-quick run takes about two minutes longer on the same Mac, so it stays well inside its limit. A complete
+quick run takes about two minutes longer on the same Mac, and so does one in which every start hangs, by
+calculation; with about 16 minutes before it, the job would still end inside its limit. A complete
 run took 44 minutes there. A runner of GitHub needed about nine tenths of the Mac's time for the earlier quick
 run, so a complete run can be expected to take about 40 minutes, close to the limit of 45. If the frameworks
 hang as well, it would not end in time. The complete run has not been repeated on GitHub.

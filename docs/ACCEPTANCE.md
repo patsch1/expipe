@@ -461,7 +461,8 @@ for the smaller CI run (all three steps) and for the cleanup deadlines (`make ci
 Not verified at all: Intel Macs, Linux distributions other than Debian and Ubuntu, musl,
 Zsh versions other than 5.9.x, plugin managers, and real terminal emulators. An installation
 from a Homebrew tap had not been tested on this tree; it was tested
-[later](#release-preparation-2026-12-30) on Linux arm64, and not yet on macOS or x86_64.
+later, on [Linux arm64](#release-preparation-2026-12-30) and on
+[macOS arm64 and Linux x86_64](#public-runs-of-010-rc1-2026-12-30).
 
 **Earlier trees (2026-12-28).** The ten changes that existed on that day had passed the
 same kinds of runs together. On one of those trees, not on the final one, the shell was

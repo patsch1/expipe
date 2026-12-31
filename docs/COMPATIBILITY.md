@@ -62,7 +62,8 @@ tested in a real terminal program, and there are no reports of users yet. You ca
   expipe prints nothing when it is loaded.
 - With antidote or zinit, load expipe at once, not deferred (`kind:defer`, `wait`), also if
   other plugins are deferred. Deferred, it works as soon as it is loaded, but a ` |> ` line
-  that you enter before that goes to Zsh as it is, which can create or empty a file.
+  that you enter before that goes to Zsh as it is, which can create or overwrite a file
+  ([details](#limitations)).
 - What you choose in fzf or Atuin is the stored command. It runs as it is, once.
 
 In `~/.zshrc`:
@@ -175,15 +176,16 @@ Added on 2026-12-31 in [`test/compat/tools.test.zsh`](../test/compat/tools.test.
 | Case | Configurations | Result |
 | --- | --- | --- |
 | The deferred plugins are not there at the first prompt and are there afterwards; expipe prints nothing | the four with a plugin manager | pass |
-| Suggestions, also as typed with `(expipe history)`; the screen after Enter; a key chosen with `expipe-zsh key` together with both | the four with a plugin manager | pass |
-| The screen after Enter | fzf, Atuin, zsh-history-substring-search | pass |
+| Suggestions, also as typed with `(expipe history)` | the four with a plugin manager | pass |
+| The screen after Enter; the generated command is not drawn, not even for a moment, also if expipe is loaded last and deferred | all eight | pass |
+| `expipe-history-search-backward`, bound by the user, pressed once and twice; a key chosen with `expipe-zsh key` together with it and with the typed line on the screen | all eight | pass |
 | fzf, Ctrl+R: an entry is found by a part of it and by the whole line as typed, is put into the line as the stored command, runs once, and Up then shows it as typed; Esc leaves the line; Ctrl+R after `expipe-zsh unload` | fzf; Oh My Zsh with both plugins, then fzf | pass |
 | fzf, Ctrl+T and `**` with Tab in the shell command, then the key; Alt+C with an unfinished ` \|> ` line, which comes back | the same | pass |
 | Atuin, Ctrl+R: Tab puts the stored command into the line, Enter runs it, once each; an entry is found by the start of the line as typed; Esc leaves the line | Atuin; Oh My Zsh with both plugins, then Atuin | pass |
 | Atuin, Up in its default configuration opens the same search; Ctrl+P shows the line as typed | the same | pass |
 | Suggestions from Atuin are the stored command; with `ZSH_AUTOSUGGEST_STRATEGY=(expipe history)` after Atuin they are the lines as typed | zsh-autosuggestions, then expipe, then Atuin (one order) | pass |
 | zsh-history-substring-search finds and shows the stored command, which runs once | zsh-history-substring-search | pass |
-| zsh-autocomplete: an entry chosen in the menu on Up is the stored command and runs once | zsh-autocomplete | pass |
+| zsh-autocomplete: an entry chosen in the menu on Up, or in the list of its Ctrl+R with Down, is the stored command and runs once | zsh-autocomplete | pass |
 
 The managers find the plugins where they would have cloned them, and clone nothing: their
 download and update commands are **not checked yet**, and neither is a clone of expipe
@@ -218,12 +220,14 @@ typed them on a keyboard in a terminal program.
   typed, run it and press Up, or use the [search of expipe](USAGE.md#search-for-a-typed-line).
 - **Up with Atuin or zsh-autocomplete** opens their own list, with the stored commands. For the
   line as typed press Ctrl+P with Atuin, or set `bind_up_arrow = false` in its configuration.
-- **expipe loaded after zsh-autosuggestions has started,** by deferred loading or by hand at a
-  prompt: after Enter the generated command is drawn for a moment before the typed line takes
-  its place again. The screen that stays is right.
 - **expipe loaded later than the first prompt,** by a plugin manager with deferred loading:
   until it is loaded, § is an ordinary character and ` |> ` is not handled. Zsh reads
-  `cmd |> word` as a redirection then and creates or empties the file `word`.
+  `cmd |> word` as a redirection then and creates or overwrites the file `word`. expipe cannot
+  prevent that, so do not defer it.
+  If you also bind `expipe-history-search-backward` in the startup file and
+  fast-syntax-highlighting is loaded before expipe, that plugin prints once
+  `zsh-syntax-highlighting: unhandled ZLE widget 'expipe-history-search-backward'`. This is
+  harmless: the key works as soon as expipe is loaded. Seen with zinit's turbo mode.
 - **Oh My Zsh's space key** (`magic-space`) expands history events while you type,
   also in the expression: `!!` followed by a space becomes the previous command.
   The result is visible before Enter. `!q` and `!=` stay as typed unless history has a

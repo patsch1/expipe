@@ -289,15 +289,8 @@ _c_no_tool() {
 }
 
 # The generated command was not drawn since T_OUT was emptied, not even for a moment.
-# Known limitation: if expipe is loaded after zsh-autosuggestions has wrapped accept-line,
-# that plugin draws it once before the typed line comes back. There only what stays on the
-# screen counts.
 c_not_drawn() {  # when
-  if c_has '*_all' && [[ $C_ORDER == after ]]; then
-    t_vt; t_eq ${#${(@M)VT:#*"'|>'"*}} 0 "rows with the generated command, $1"
-  else
-    t_screen; [[ $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn, $1"
-  fi
+  t_screen; [[ $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn, $1"
 }
 
 # POSTDISPLAY of a new dump -> REPLY

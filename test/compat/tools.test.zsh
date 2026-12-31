@@ -169,6 +169,19 @@ _c_menu() {  # configuration order
   t_spy_arg 2 2; t_eq "$REPLY" 'String.upcase()' "expression"
 }
 
+# Its Ctrl+R lists the history while you type; Down goes into the list, and Enter runs the
+# entry at once, also without expipe.
+_c_menu_search() {  # configuration order
+  c_session $1 $2
+  t_run 'printf abc |> String.upcase()'; t_run 'print -r -- other'; c_settle
+  t_ready_count; local -i n=$REPLY
+  t_type $'\C-R'; c_settle; t_type upcase; t_settle 1; t_type $'\e[B'; t_settle 1
+  t_type $'\r'; t_wait_ready $(( n + 1 )); c_settle
+  t_spy_calls; t_eq $REPLY 2 "an entry chosen after Ctrl+R runs once"
+  t_spy_arg 2 2; t_eq "$REPLY" 'String.upcase()' "expression"
+  t_expect_buffer ''
+}
+
 () {
   local c o t
   for o in before after; do
@@ -178,13 +191,13 @@ _c_menu() {  # configuration order
     for c in $C_MANAGERS; do
       functions[test_K03_deferred_${c}__$o]="_c_deferred_load $c $o"
       functions[test_K03_deferred_reload_${c}__$o]="_c_deferred_reload $c $o"
-      for t in hooks keys paste history suggest suggest_typed display chosen_and_typed; do
+      for t in hooks keys paste history search suggest suggest_typed display chosen_and_typed; do
         functions[test_K03_${t}_${c}__$o]="_c_$t $c $o"
       done
     done
     for c in fzf atuin hss zac; do
-      for t in hooks keys paste history display; do
-        [[ $c == zac && $t == (history|display) ]] && continue     # its keys differ
+      for t in hooks keys paste history search display chosen_and_typed; do
+        [[ $c == zac && $t == history ]] && continue     # its keys differ
         functions[test_K0${${${${c/fzf/4}/atuin/5}/hss/6}/zac/6}_${t}_${c}__$o]="_c_$t $c $o"
       done
     done
@@ -194,6 +207,7 @@ _c_menu() {  # configuration order
     functions[test_K05_atuin_up__$o]="_c_atuin_up atuin_up $o"
     functions[test_K06_substring_search__$o]="_c_substring hss $o"
     functions[test_K06_menu_zac__$o]="_c_menu zac $o"
+    functions[test_K06_menu_search_zac__$o]="_c_menu_search zac $o"
   done
 }
 # The same with Oh My Zsh and both plugins; fzf and Atuin come last, as they ask for.

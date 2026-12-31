@@ -336,6 +336,15 @@ does not need; measured on 26.2.5.21 and 27.3.4.16 with a file and a pipe. On
 29.1.1 it did not. This is a [known
 limitation](TROUBLESHOOTING.md#a-syntax-error-uses-up-the-input-on-otp-26-and-27).
 
+So the launcher and the compiled code must agree on what a call without an expression is.
+During an upgrade they can come from two versions. `make install` writes the launchers last,
+after the compiled code: a launcher is the entry point, and none is ever newer than the code
+it starts. What can occur is an older launcher in front of newer code. For ordinary calls that
+makes no difference. A launcher from before `--check` takes a check for a usage error and
+withholds its input, and a check that is true for empty input would pass. The variable
+`__EXPIPE_CHECK` covers this case: a launcher that knows the option sets it, and without it the
+CLI refuses a check with status 2 before anything is evaluated.
+
 - **Current directory.** Erlang's code path contains `.`; on OTP 26 and
   older it comes first, and a planted `.beam` file in the current directory
   could be loaded even during VM boot. The launcher therefore starts the VM

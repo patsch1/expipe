@@ -206,8 +206,8 @@ endef
 #   $(PREFIX)/share/expipe/LICENSE
 # Shell startup files are never edited. An existing bin/expipe is removed
 # first: writing through an old symlink would hit the launcher behind it.
-# The launchers come before the compiled code, so that a call in between, or after an
-# installation that was stopped, never runs new code behind an old launcher.
+# The launchers come after the compiled code, so that no launcher is ever newer than the
+# code it starts, also after an installation that was stopped.
 # `install -d` on macOS resets the mode of a directory that is already there.
 install: $(BUILD_EBIN)/Elixir.Expipe.CLI.beam $(CLIENT_STAMP)
 	$(check_prefix)
@@ -215,6 +215,8 @@ install: $(BUILD_EBIN)/Elixir.Expipe.CLI.beam $(CLIENT_STAMP)
 	$(Q)for dir in "$(bindir)" "$(ebindir)" "$(libexecdir)" "$(sharedir)"; do \
 	  [ -d "$$dir" ] || $(INSTALL) -d "$$dir" || exit 1; \
 	done
+	$(Q)rm -f "$(ebindir)"/Elixir.Expipe.beam "$(ebindir)"/Elixir.Expipe.*.beam
+	$(Q)$(INSTALL) -m 644 $(BUILD_EBIN)/*.beam $(BUILD_EBIN)/expipe.app "$(ebindir)"
 	$(Q)$(INSTALL) -m 755 libexec/expipe-oneshot "$(libexecdir)/expipe-oneshot"
 	$(Q)$(INSTALL) -m 755 libexec/expipe-runtime "$(libexecdir)/expipe-runtime"
 	@$(shell_prefix); dirs="$(ELIXIR_PATH)"; \
@@ -224,8 +226,6 @@ install: $(BUILD_EBIN)/Elixir.Expipe.CLI.beam $(CLIENT_STAMP)
 	    awk '/^elixir_path=/ { print ENVIRON["line"]; next } { print }' \
 	    "libexec/$$name" > "$(libexecdir)/$$name" || exit 1; \
 	done
-	$(Q)rm -f "$(ebindir)"/Elixir.Expipe.beam "$(ebindir)"/Elixir.Expipe.*.beam
-	$(Q)$(INSTALL) -m 644 $(BUILD_EBIN)/*.beam $(BUILD_EBIN)/expipe.app "$(ebindir)"
 	$(Q)rm -f "$(bindir)/expipe"
 	$(Q)if [ -h bin/expipe ]; then \
 	  ln -s ../lib/expipe/libexec/expipe-oneshot "$(bindir)/expipe"; \

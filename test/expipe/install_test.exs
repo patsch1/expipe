@@ -319,9 +319,10 @@ defmodule Expipe.InstallTest do
     end
   end
 
-  # A call during the installation, or after one that was stopped, must not find new code
-  # behind an old launcher.
-  test "U14 the launcher is installed before the compiled code", %{tmp_dir: tmp} do
+  # A call during the installation, or after one that was stopped, must not find a launcher
+  # that is newer than the code it starts. The other way round is safe; see U14 in
+  # process_test.exs.
+  test "U14 the launchers are installed after the compiled code", %{tmp_dir: tmp} do
     prefix = Path.join(tmp, "prefix")
 
     # Stands in for the program `install` and writes down what is there at each file.
@@ -340,9 +341,9 @@ defmodule Expipe.InstallTest do
     assert {_, 0} = try_make(args, tmp, @root, [{"SEEN", seen}])
 
     states = (seen <> ".log") |> File.read!() |> String.split("\n", trim: true)
-    code = Enum.filter(states, &(&1 =~ "Elixir.Expipe.CLI.beam"))
-    assert code != [] and Enum.all?(code, &(&1 =~ "expipe-oneshot"))
-    assert Enum.any?(states, &(&1 =~ "expipe-oneshot" and not (&1 =~ ".beam")))
+    launcher = Enum.filter(states, &(&1 =~ ~r/expipe-(oneshot|runtime)/))
+    assert launcher != [] and Enum.all?(launcher, &(&1 =~ "Elixir.Expipe.CLI.beam"))
+    assert Enum.any?(states, &(&1 =~ "Elixir.Expipe.CLI.beam" and not (&1 =~ "expipe-oneshot")))
     assert File.read!(Path.join(seen, "libexec/expipe-oneshot")) =~ ~r{^elixir_path='/x/bin'$}m
   end
 

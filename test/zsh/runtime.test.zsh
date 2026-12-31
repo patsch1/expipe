@@ -807,6 +807,20 @@ test_W24_real_another_build_is_selected() {
   t_eq $W_INFO[ebin] $T/one/lib/expipe/ebin "the runtime of the first build"
 }
 
+# After an upgrade a shell that is open still has the plugin of 0.1.0-rc.1. It divides
+# the answer of the runtime at every `=`.
+test_W24_real_plugin_of_rc1_reads_the_status() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  t_tmp; _w_build 'p=1'
+  ln -s $T/p=1/bin/expipe $T/bin/expipe
+  T_PLUGIN=$T_ROOT/fixtures/plugin-0.1.0-rc.1.zsh _w_session
+  _w_run 'printf abc |> String.upcase()' $'ABC\n'; _w_running "new runtime"
+  t_run 'expipe-zsh status > st 2>&1; print -r -- $? >> st'
+  t_file st
+  [[ $REPLY == *$'\nsession: '$W_SOCKET$'\nruntime: running, process '$W_INFO[os_pid]$', 1 calls\n0\n' && $REPLY != *'cli version'* ]] ||
+    t_fail "status of the old plugin: $REPLY"
+}
+
 # The shell of another session keeps its runtime.
 test_W24_real_other_shells_keep_their_runtime() {
   [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"

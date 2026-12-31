@@ -195,8 +195,12 @@ The runtime closes the connection after `N` and `I`.
 `memory_bytes`, `atom_count`, `atom_limit`, `max_requests`, `max_memory_mb`,
 `max_atoms`, `session_pid` if a shell is watched, `build` (the id that the VM was started
 with, missing if it takes requests of any [build](#builds)), `ebin` (the directory of the compiled
-code, missing if its name has a line feed), and `stopping=1` once the VM is
-ending. Readers must ignore unknown keys and split a line at its first `=`. `S` and `T` are answered while an expression runs.
+code), and `stopping=1` once the VM is
+ending. Readers must ignore unknown keys and split a line at its first `=`. But the plugin of
+0.1.0-rc.1 divides lines at every `=` and fails if a part is missing, and a shell that was open
+during an upgrade still has it. So `build` and `ebin` are left out if they are empty or contain
+`=` or a line feed. Nothing depends on `ebin`: it only tells people where the code is. `S` and `T`
+are answered while an expression runs.
 
 ### Versions
 

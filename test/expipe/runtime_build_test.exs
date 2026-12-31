@@ -384,6 +384,20 @@ defmodule Expipe.RuntimeBuildTest do
     assert %{"os_pid" => ^second} = status(c.socket)
   end
 
+  test "W24 0.1.0-rc.1 can divide each line of the status at every =", %{tmp_dir: d} = c do
+    for name <- ["p=1", "line\nfeed"] do
+      a = build(Path.join(d, name))
+      assert through(c, a) == answer(a)
+      %{status: 0, out: out} = sh(c, ~S("$A" --runtime status), A: a)
+
+      for line <- String.split(out, "\n", trim: true),
+          do: assert([<<_, _::binary>>, <<_, _::binary>>] = String.split(line, "="))
+
+      refute out =~ "ebin="
+      assert sh(c, ~S("$A" --runtime stop), A: a).status == 0
+    end
+  end
+
   test "W24 two builds in one pipeline", %{tmp_dir: d} = c do
     [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
     script = ~S(printf in | "$A" "$W" | "$B" "$W")

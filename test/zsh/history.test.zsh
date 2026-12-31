@@ -678,6 +678,30 @@ test_H4_no_copy_of_the_line() {
   t_eq "$hits" "$T/home/.zshrc" "files that hold the marker"
 }
 
+# Each of the two places that clear the text of a search does it alone: the next key, looked at
+# before the line ends; and the prompt, looked at in a shell without the hook for the keys.
+test_H4_search_text_is_cleared() {
+  t_session -a 'bindkey "^Xp" expipe-history-search-backward
+_m_vars() { print -r -- "$1 [$_expipe_found] [$_expipe_needle] [$_expipe_from]" >> vars }
+_m_key() { _m_vars key }; zle -N _m_key; bindkey "^Xv" _m_key
+_m_init() { [[ $_m_on != 1 ]] || _m_vars prompt }; autoload -Uz add-zle-hook-widget; add-zle-hook-widget line-init _m_init
+functions[_m_search]=$functions[_expipe_search]; _expipe_search() { _m_search "$@"; _m_vars search }'
+  t_run 'printf MARKER |> f()'; t_run 'print z'; t_run '_m_on=1'
+  t_type 'MARKER'; t_type $'\C-Xp'; t_expect_buffer 'printf MARKER |> f()'
+  t_type 'x'; t_type $'\C-Xv'; t_settle 0.1; t_cancel
+  t_type $'MARKER\C-Xp'; t_expect_buffer 'printf MARKER |> f()'; t_cancel
+  t_run '_m_on='
+  t_file vars; local -a l=(${${(f)REPLY}[2,-1]})       # without the first prompt
+  [[ $l[1] == 'search ['*MARKER*'] [MARKER] ['*']' && $l[4] == $l[1] ]] || t_fail "the search keeps nothing: $REPLY"
+  t_eq "$l[2]" 'key [] [] []' "after another key"
+  t_eq "$l[3]" 'prompt [] [] []' "at the next prompt"
+  t_eq "$l[5]" 'prompt [] [] []' "at the prompt after Ctrl+C"
+  # Something has replaced the hook that looks at the keys: then only the prompt is left.
+  t_run '_m_none() { : }; zle -N zle-line-pre-redraw _m_none; rm vars; _m_on=1'
+  t_type $'MARKER\C-Xp'; t_expect_buffer 'printf MARKER |> f()'; t_cancel; t_run '_m_on='
+  t_file vars; l=(${(f)REPLY}); t_eq "$l[3]" 'prompt [] [] []' "at the prompt, without the redraw hook"
+}
+
 # Continuation lines.
 test_H2_event_after_expipe_line() {
   _h_sentinel

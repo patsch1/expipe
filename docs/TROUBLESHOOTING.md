@@ -178,6 +178,11 @@ in the editor again; press Enter. This shell shows generated commands from now o
 `accept-line` changes the line after it was accepted. Only with `EXPIPE_DISPLAY=typed`;
 `expipe-zsh display command` goes back to the default.
 
+**`expipe: cannot tell whether this line ran: ...`.** Another plugin or a trap interfered with Enter
+and also with the hook by which expipe sees that a command runs, or a second shell added to a shared
+history at that moment. Look whether the command had its effect before you enter it again; Up shows it
+if it is in the history. Only with `EXPIPE_DISPLAY=typed`.
+
 **The typed line is there twice, or the prompt looks wrong after Enter.** With
 `EXPIPE_DISPLAY=typed` this is known only for a signal whose trap runs in the instant after the
 last drawing. `expipe-zsh display command` goes back to the default. Please

@@ -715,6 +715,8 @@ typeset -ga _d_table=(
   'BUFFER="print OK"; zle -N zle-line-finish noop'    0 =    0 ''      'another widget changed it after Enter'
   '[[ -n $BUFFER ]] || BUFFER=$save; zle -N zle-line-finish noop; zle -N zle-line-pre-redraw noop'  0 =  1 ''  'something replaced zle-line-finish'
   'zle -N zle-line-finish noop; zle -N zle-line-pre-redraw noop'  0 =  1 ''  'something replaced zle-line-finish'
+  # The limit: Zsh runs the typed line with either display. Then nothing says that it was not run.
+  'BUFFER=$save; zle -N zle-line-finish noop; zle -N zle-line-pre-redraw noop'  R ''  R ''  ''
   # Another text in the buffer.
   'BUFFER="print OK"'                                 0 =    0 ''      'another widget changed it after Enter'
   'BUFFER="print OK"; PREDISPLAY='                    0 =    0 ''      'another widget changed it after Enter'
@@ -743,6 +745,7 @@ wrap() { local save=$BUFFER; zle old; [[ $save != *abc* || -n $_t_done ]] || { _
     t_spy_calls; t_exec_lines
     if [[ $n == R ]]; then
       t_eq "$REPLY $(<$T/work/f)" '0 abc' "$1: $what: the known limitation"
+      t_eq $#reply 1 "$1: $what: commands"
     else
       t_eq $REPLY $n "$1: $what: calls"
       t_eq "$(<$T/work/f)" keep "$1: $what: the file"
@@ -770,8 +773,8 @@ wrap() { local save=$BUFFER; zle old; [[ $save != *abc* || -n $_t_done ]] || { _
   done
 }
 test_D14_handover_typed_1() { _d_rows typed 1 13 }
-test_D14_handover_typed_2() { _d_rows typed 14 22 }
-test_D14_handover_typed_3() { _d_rows typed 23 40 }
+test_D14_handover_typed_2() { _d_rows typed 14 23 }
+test_D14_handover_typed_3() { _d_rows typed 24 40 }
 test_D14_handover_command_1() { _d_rows command 1 20 }
 test_D14_handover_command_2() { _d_rows command 21 40 }
 
@@ -854,8 +857,16 @@ _t_orig \"\$@\"" }'
       t_run "(( \$+functions[_expipe_hold] )) || source ${(qq)T_PLUGIN}; _t_in $f; _t_hit="
       t_run "_t_act=$act"
       t_ready_count; local -i r=$REPLY
+      t_spy_calls; local -i c0=$REPLY n; T_OUT=
       t_type 'printf abc |> f'; t_type $'\r'; t_wait_ready $(( r + 1 )); t_settle 0.1
       t_eq "$(<$T/work/f)" keep "no redirection: $act in $f"
+      # It ran, or it is offered again; never both. What the message says is true.
+      t_spy_calls; n=$(( REPLY - c0 )); t_buffer; t_screen
+      if (( n )); then
+        t_eq "$n [$T_BUF]" '1 []' "ran once, and is not offered again: $act in $f"
+        [[ $REPLY != *'was not run'* ]] || t_fail "said not to have run, but it ran: $act in $f"
+      fi
+      t_run ''; t_spy_calls; (( REPLY - c0 <= 1 )) || t_fail "Enter ran it twice: $act in $f"
       t_type $'\e>\C-U'
       t_run 'print -r -- $_t_hit > hit; _t_act='; t_file hit; t_eq "$REPLY" $'1\n' "the trap ran: $act in $f"
       # The session is whole: load it again, and the next line works and looks right.
@@ -885,6 +896,43 @@ for f in _expipe_lower _expipe_finish; do functions[_t$f]=$functions[$f]; functi
     t_exit
   done
   t_eq "$seen[typed]" "$seen[command]" "the same with both displays"
+}
+
+# The message that a line was not run is only for a line that was not run: else Enter, which it
+# asks for, runs the producer twice. The producer counts its runs.
+typeset -g _d_both='zle -N zle-line-finish noop; zle -N zle-line-pre-redraw noop'
+_d_told() {  # what-the-wrapper-does [startup code] -> D_RUNS, D_NEXT, D_SAID after Enter, and the same after one more
+  T=; t_tmp; print keep > $T/work/f
+  _d_session -r "${2-}" -a 'noop() { : }; prod() { print x >> $T/work/runs; print abc }; zle -A accept-line old
+wrap() { local save=$BUFFER; zle old; [[ $save != *prod* || -n $_t_done ]] || { _t_done=1; '"$1"' } }; zle -N accept-line wrap'
+  t_type 'prod |> f'; t_ready_count; local -i r=$REPLY
+  t_type $'\r'; t_wait_ready $(( r + 1 )); t_settle 0.1
+  D_RUNS=$(cat $T/work/runs 2>/dev/null | grep -c x); t_buffer; D_NEXT=$T_BUF
+  t_screen; D_SAID=no; [[ $REPLY != *'expipe: this line was not run'* ]] || D_SAID=not-run
+  [[ $REPLY != *'expipe: cannot tell whether this line ran: prod |> f'* ]] || D_SAID=unknown
+  t_run ''
+  D_RUNS+=" $(cat $T/work/runs 2>/dev/null | grep -c x)"
+  t_exit
+}
+test_D15_says_not_run_only_if_so() {
+  local D_RUNS D_NEXT D_SAID x
+  # Zsh ran the typed line: the known limit. A user's hook before preexec may fail; the line may not be stored.
+  for x in '' 'preexec() { return 1 }' 'preexec() { : $(( 1 / 0 )) }' '_t_p() { : $(( 1 / 0 )) }; preexec_functions=(_t_p); setopt histignorespace' 'zshaddhistory() { return 1 }'; do
+    _d_told "BUFFER=\$save; $_d_both" "$x"
+    t_eq "$D_RUNS [$D_NEXT]" '1 1 []' "ran once: $x"
+    [[ $D_SAID != not-run ]] || t_fail "said not to have run: $x"
+  done
+  # Changed after the line was refused, by the finish widget that took the place of expipe's.
+  _d_told 'BUFFER="print OK"; _t_f() { BUFFER=$_t_s; _t_s= }; _t_s=$save; zle -N zle-line-finish _t_f'
+  t_eq "$D_RUNS [$D_NEXT] $D_SAID" '1 1 [] no' "refused, then written back"
+  # Nothing ran: it says so, and Enter runs the line, once.
+  _d_told "$_d_both"
+  t_eq "$D_RUNS [$D_NEXT] $D_SAID" '0 1 [prod |> f] not-run' "nothing ran"
+  _d_told 'BUFFER="print OK"'
+  t_eq "$D_RUNS [$D_NEXT] $D_SAID" '0 1 [prod |> f] not-run' "refused"
+  # What would tell is gone: it says that, shows the line, and offers nothing.
+  _d_told "BUFFER=\$save; preexec_functions=(); $_d_both" 'setopt histignorespace; zshaddhistory() { return 1 }'
+  t_eq "$D_RUNS [$D_NEXT] $D_SAID" '1 1 [] unknown' "nobody can tell"
 }
 
 # A hook that takes the line away, or parks it, has the last word.

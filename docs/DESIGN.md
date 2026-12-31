@@ -413,6 +413,14 @@ typed line comes back with a message.**
 - `expipe-zsh unload` waits for the next prompt if a line is being accepted, so no function
   disappears in the middle.
 
+That nothing ran is not known when a line is refused, since code that runs later can still write
+into the buffer. An earlier version said so at once, or because the line was still pending at the next
+prompt, and put the line back; when Zsh had run it after all, Enter ran the producer again.
+Now the line stays pending until the next prompt, and a `preexec` hook clears it as soon as Zsh runs anything.
+It is the first in the list, because Zsh skips the others if one fails with an error. The function `preexec`
+of the user runs before the list, so the number of the next history entry is looked at as well.
+If the two do not agree, the message says that expipe does not know.
+
 If a `zle-line-finish` hook has changed the line, shell code that it has put before or after it is
 kept as shell code around the command. Any other change is checked and lowered like a line from a
 widget that calls `.accept-line`.

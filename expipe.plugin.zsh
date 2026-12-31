@@ -1648,6 +1648,7 @@ _expipe_hook() {
 }
 # Before each prompt.
 _expipe_precmd() {
+  emulate -L zsh                              # options that warn at an assignment
   [[ -z $_expipe_typed ]] || _expipe_late
   _expipe_checked= _expipe_found= _expipe_needle= _expipe_from=     # after Ctrl+C
   (( ! ${+widgets[._expipe_finish_next]} )) || _expipe_release

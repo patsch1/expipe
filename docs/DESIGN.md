@@ -685,9 +685,9 @@ builds notice each other, in both directions.
   compiled code changes, the look at the directories, above, covers that.
 - *Why not the directory with the compiled code,* which is what counts? To find it, the client
   has to resolve its own path and that of the launcher, which it otherwise does only for a
-  one-shot call or a start. That made a warm call 0.06 to 0.07 ms longer. The client does so only if its file
-  has several hard links, because a package manager can join equal files of two builds that way,
-  and if variables for tests select other code.
+  one-shot call or a start. In a first version that cost a warm call more than the one `stat`. The
+  client does so only if its file has several hard links, because a package manager can join
+  equal files of two builds that way, and if variables for tests select other code.
 - *Who compares.* The process that would evaluate, in the step in which it gives away its slot.
   So there is no moment between the check and the call, no file that can be out of date, and
   no additional connection. A warm call costs the client one system call more

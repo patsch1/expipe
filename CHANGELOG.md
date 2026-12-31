@@ -22,6 +22,9 @@ have no dates: the date of a release is the date of its tag, listed on the
   starts a new runtime. A call that is running is not interrupted
   ([#9](https://github.com/patsch1/expipe/issues/9),
   [details](docs/TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)).
+- `expipe --runtime start` no longer reports success for a runtime that does not answer or
+  that would refuse the next call. It replaces an idle one of another build, and otherwise
+  exits 1 with the reason ([#9](https://github.com/patsch1/expipe/issues/9)).
 
 ## [0.1.0-rc.1]
 

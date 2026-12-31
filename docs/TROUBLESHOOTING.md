@@ -263,7 +263,7 @@ Exit statuses are explained under [Failure semantics](USAGE.md#failure-semantics
 | `unknown option ...` | 2 | Write `--` before an expression that begins with `-` |
 | `usage: expipe --runtime status\|start\|stop` | 2 | `--runtime` takes one of these three words |
 | `the resident runtime needs the native client; this is the one-shot launcher` | 2 | expipe was built without a C compiler. Run `make build` with one, and `make install` |
-| `cannot start the resident runtime: REASON` | 1 | REASON is one of the [reasons above](#why-a-call-runs-one-shot) |
+| `cannot start the resident runtime: REASON` | 1 | REASON is one of the [reasons above](#why-a-call-runs-one-shot), or `one of another build is evaluating a call`: try again when that has ended |
 | `cannot stop the resident runtime: REASON` | 1 | The same; for a runtime that does not react see "has not stopped yet" |
 | `input is not valid UTF-8 (first invalid byte at offset N)` | 1 | The input is binary or has another encoding. Convert it first, for example `iconv -f ISO-8859-1 -t UTF-8 FILE \|> ...` |
 | `cannot read standard input: ...` | 1 | stdin is a directory or not open for reading. Check the redirection |
@@ -335,8 +335,9 @@ its own; the others are in the lists.
   runs, within milliseconds, can still start a runtime. It ends with the shell or at its idle
   timeout.
 - Shells that are open during an upgrade
-  [keep the old plugin](INSTALL.md#shells-that-are-open), and a running runtime that keeps its
-  old files goes on with the old version.
+  [keep the old plugin](INSTALL.md#shells-that-are-open). A running runtime whose Elixir or
+  Erlang keeps its old files goes on with that version. It does give way to
+  [another build of expipe](#another-build-is-selected-while-a-runtime-is-running).
 - A running runtime does not notice code files of Elixir, Erlang or expipe that were
   overwritten in place, for example with `cp`, nor a second change within the same second as
   the last one before it started. Run `expipe --runtime stop` after such a change;

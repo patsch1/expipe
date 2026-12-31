@@ -233,9 +233,9 @@ after the shell command. U13 was added after 0.1.0-rc.1
 **About these records.** The runs in this section from
 [Release preparation](#release-preparation-2026-12-30) on, and the checks and measurements under
 [Release evidence](#release-evidence) up to the first public version, were made during the
-private development of expipe, on the states of the tree at the dates given. The commits and CI runs behind them are not
-public, so readers cannot inspect them; a state is identified by its date and by what it
-contained. The results of the public repository's own CI are on its
+private development of expipe, on the states of the tree at the dates given. The commits and
+CI runs behind them are not public, so readers cannot inspect them; a state is identified by its
+date and by what it contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
 ### Input of a one-shot call (2026-12-31)

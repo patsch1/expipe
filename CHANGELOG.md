@@ -62,7 +62,7 @@ have no dates: the date of a release is the date of its tag, listed on the
 - `dbg()` shows the input as `input` instead of an internal name.
 - One-shot calls, which scripts use, read large input much faster: a call with 21 MB took 0.29
   seconds instead of 4.2 (median, Apple M1 Pro, macOS, OTP 29). A call with small input takes
-  about 1.4 ms (0.6 %) longer, most of it for the handling of SIGTERM below
+  a few milliseconds (1 to 2 %) longer, about 1 ms of it for the handling of SIGTERM below
   ([#10](https://github.com/patsch1/expipe/issues/10),
   [figures](docs/USAGE.md#larger-input)). While an expression runs, the standard input of
   the VM is now empty, as in the resident runtime.

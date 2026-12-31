@@ -948,7 +948,7 @@ runners.
 | A10 | eval, process: A10 then/2 ... · e2e: A10_real_then | pass | pass |
 | A11 | eval: A11 frequencies over decoded JSON · process: A11 API response to JSON · e2e: A11_real_api_json | pass | pass |
 | A12 | process: A12 4 MiB of input with and without trailing LF; data never in argv · editor: A12_input_never_in_argv_or_history · e2e: A12_real_large_input | pass | pass |
-| A15 | one_shot_input: every test (46, on Linux 51) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31); messages of sockets and the loaded modules (6 tests, on Linux 11): [another tree](#input-of-a-one-shot-call-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); messages of sockets and the loaded modules (6 tests, on Linux 11): [another tree](#input-of-a-one-shot-call-2026-12-31) |
+| A15 | one_shot_input: every test (47, on Linux 52) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31); messages of sockets and the loaded modules (6 tests, on Linux 11): [another tree](#input-of-a-one-shot-call-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); messages of sockets and the loaded modules (6 tests, on Linux 11): [another tree](#input-of-a-one-shot-call-2026-12-31) |
 | B01 | editor: B01_one_key_workflow · e2e: B01_real_one_key_workflow, B01_real_bundled_cli_resolution | pass | pass |
 | B02 | editor: B02_typed_and_pasted_line | pass | pass |
 | B03 | editor: B03_marker_inside_string · e2e: B03_real_marker_in_string | pass | pass |
@@ -1016,7 +1016,7 @@ runners.
 | U07 | cli: U07 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
 | U13 | cli: U13 (7 tests) · eval: U13 (4 tests) · doc_commands: U13 the documented look at the byte offset of an error starts at that byte · runtime_parity: U13 no error of json() shows what it has read, one-shot and warm; Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
-| U14 | cli: U14 (5 tests) · one_shot_input: U14 (2 tests) · process: U14 --check with the client, with --one-shot and with the launcher alone, U14 a check does not run behind a launcher that does not know --check; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U14 a failed check keeps its status although the code directory was changed · install: U14 the launchers are installed after the compiled code · runtime_build: W24 U14 --check is not answered by a build that does not know it · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
+| U14 | cli: U14 (5 tests) · one_shot_input: U14 (3 tests) · process: U14 --check with the client, with --one-shot and with the launcher alone, U14 a check does not run behind a launcher that does not know --check; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U14 a failed check keeps its status although the code directory was changed · install: U14 the launchers are installed after the compiled code · runtime_build: W24 U14 --check is not answered by a build that does not know it · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31); the test with messages: not in that run | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); the test with messages: not in that run |
 | U15 | cli: U15 · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
 | U16 | dbg: U16 (7 tests) · process: U16 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
 
@@ -1770,7 +1770,14 @@ Not measured on Linux: 1 MiB, 100 MB, warm calls, and OTP 27 and 28.
 
 ##### Cost for small input (2026-12-31)
 
-A one-shot call with small input takes about 1.4 ms (0.6 %) longer than with 0.1.0-rc.1. The
+**With this change alone** a one-shot call with small input takes about 1.4 ms (0.6 %) longer than
+with 0.1.0-rc.1. With all changes of these days it is more. An earlier state of them together,
+before the correction for the module `Integer` below, took 3.0 ms (1.5 to 4.8) longer in one run and
+4.5 ms (3.6 to 5.2) in another, each with 180 pairs of calls. It loads two modules more than this change does,
+`Enumerable` and `Enumerable.Function`, to look for `import` and `use` in the expression, because
+of `dbg()`; what these cost was not measured. The present state was not measured again.
+
+For the change alone: the
 same machine with macOS and OTP 29, not idle (load average 5 to 7), `String.upcase()` with 3
 bytes from a pipe. In each round every build was called once, in changing order; two runs with
 240 rounds each through the native client, and two with `libexec/expipe-oneshot` called

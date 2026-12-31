@@ -272,9 +272,9 @@ defmodule Expipe.OneShotInputTest do
   printf "status=%d signal=%d %s\n", $? >> 8, $? & 127, mode();
   """
 
-  defp messages(d, exe, args) do
+  defp messages(d, exe, args, expression \\ "then(&{byte_size(&1), :erlang.crc32(&1)})") do
     script = ~S(expr=$1 sender=$2; shift 2; perl -e "$sender" "$@" ) <> exe <> ~S( "$expr")
-    sh(script, ["then(&{byte_size(&1), :erlang.crc32(&1)})", @messages | args], dir: d)
+    sh(script, [expression, @messages | args], dir: d)
   end
 
   defp received(sizes) do
@@ -315,6 +315,27 @@ defmodule Expipe.OneShotInputTest do
 
         assert {mode, sizes, r.out} ==
                  {mode, sizes, "#{received(all)}\nstatus=0 signal=0 #{mode}\n"}
+      end
+    end
+
+    test "U14 --check: the status depends on every message", %{tmp_dir: d} do
+      for exe <- [
+            ~S("$L" --one-shot --check),
+            Path.join(root(), "libexec/expipe-oneshot --check")
+          ],
+          kind <- @kinds,
+          mode <- ~w(blocking non-blocking),
+          {expression, status, out} <- [
+            {~S|then(&(&1 == "aaabbb"))|, 0, "true\n"},
+            {~S|then(&(&1 != "aaabbb"))|, 3, "false\n"},
+            {~S|then(fn "aaabbb" -> raise "all of it" end)|, 1, ""}
+          ] do
+        r = messages(d, exe, [kind, mode, "later", "3,3,0"], expression)
+
+        assert {exe, mode, expression, r.out} ==
+                 {exe, mode, expression, "#{out}status=#{status} signal=0 #{mode}\n"}
+
+        assert r.err =~ "all of it" == (status == 1)
       end
     end
 

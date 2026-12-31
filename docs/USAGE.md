@@ -634,10 +634,10 @@ The rewritten line is an ordinary pipeline, so Zsh's rules apply unchanged:
 `$?` is the status of `expipe`, `$pipestatus` holds every stage, and with
 `setopt pipefail` a failing producer makes the whole line fail. A producer's
 stderr goes to the terminal as usual. From the smoke-test session, where
-`false |> String.length()` was typed:
+`false |> String.length()` was typed (the screen shows the rewritten line):
 
 ```text
-demo% false |> String.length()
+demo% false | expipe '|>' 'String.length()'
 0
 demo% print -r -- $pipestatus
 1 0

@@ -193,7 +193,7 @@ and the default. To keep the line as you typed it, see
 `accept-line`, if a `zle-line-finish` hook changes the line, if the line was a history event
 such as `!!`, after `accept-and-hold` in an incremental search, if `SH_GLOB` was set when the
 plugin was loaded, or if another plugin has wrapped `zle-line-finish` at an unlucky moment; then
-open a new shell. The right command has run in any case. [The complete list](SPEC.md#5-editor-quality)
+open a new shell. What the screen shows then is the command that has run. [The complete list](SPEC.md#5-editor-quality)
 
 **`expipe: this line was not run, because something replaced zle-line-finish`.** Another
 plugin or a trap took away the hooks of expipe while the line was being accepted. The line is
@@ -203,6 +203,15 @@ in the editor again; press Enter. This shell shows generated commands from now o
 **`expipe: this line was not run: another widget changed it after Enter`.** A widget that wraps
 `accept-line` changes the line after it was accepted. Only with `EXPIPE_DISPLAY=typed`;
 `expipe-zsh display command` goes back to the default.
+
+**`expipe: this line was not run: Enter was interrupted`.** A signal arrived while the line was
+being accepted, and a trap function of yours returned a failure, which ends expipe's hook. The line is in the
+editor again; press Enter. Only with `EXPIPE_DISPLAY=typed`.
+
+**`expipe: cannot tell whether this line ran: ...`.** Another plugin or a trap interfered with Enter
+and also with the hook by which expipe sees that a command runs; or you have a function named `preexec`,
+with which expipe cannot be sure (one in `preexec_functions` is no problem). Look whether the command had its effect before you enter it again; Up shows it
+if it is in the history. Only with `EXPIPE_DISPLAY=typed`.
 
 **The typed line is there twice, or the prompt looks wrong after Enter.** With
 `EXPIPE_DISPLAY=typed` this is known only for a signal whose trap runs in the instant after the
@@ -395,12 +404,15 @@ its own; the others are in the lists.
   whatever function is running, also expipe's. If one signal arrives while Enter is handled and
   another one right after it, Zsh can run the line as typed: the expression is not run, and
   `|> word` creates or overwrites a file `word`. This was seen only with signals sent on
-  purpose, with both values of `EXPIPE_DISPLAY`, and in 0.1.0-rc.1, too. Let such a function
+  purpose, with both values of `EXPIPE_DISPLAY`, and in 0.1.0-rc.1, too. One signal is enough if the
+  function also replaces the line editor hooks. Let such a function
   return 0, or use `trap 'COMMANDS' USR1` without `return`.
-- A plugin that wraps `accept-line`, puts the typed line back into the buffer afterwards and
-  replaces `zle-line-finish` as well makes Zsh run the line as typed, with the same consequence.
-  With `EXPIPE_DISPLAY=typed` it takes the redraw hook, too. No plugin that does this is known
-  ([the exact rule](SPEC.md#5-editor-quality)).
+- Another plugin that writes the typed line back into the buffer after Enter can make Zsh run it as
+  typed, with the same consequence. By default, and in 0.1.0-rc.1, a `zle-line-finish` hook that runs
+  after that of expipe is enough for that. With `EXPIPE_DISPLAY=typed` such a hook is harmless, but
+  not code that does it later still or takes both hooks of expipe away. Unloading expipe in a
+  wrapper of `accept-line`, before Enter reaches expipe, has this effect with both. No plugin that does any
+  of this is known ([the exact conditions](SPEC.md#5-editor-quality)).
 - With `EXPIPE_DISPLAY=typed`, a `zle-line-finish` hook of another plugin sees the typed line,
   and saves a raw `|>` if it saves the line; see [Hooks that read or change the accepted line](COMPATIBILITY.md#limitations).
 

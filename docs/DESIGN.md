@@ -413,6 +413,15 @@ typed line comes back with a message.**
 - `expipe-zsh unload` waits for the next prompt if a line is being accepted, so no function
   disappears in the middle.
 
+That nothing ran is not known when a line is refused, since code that runs later can still write
+into the buffer. An earlier version said so at once, or because the line was still pending at the next
+prompt, and put the line back; when Zsh had run it after all, Enter ran the producer again.
+Now the line stays pending until the next prompt, and a `preexec` hook clears it as soon as Zsh runs anything.
+It is the first in the list, because Zsh skips the others if one fails with an error. The function `preexec`
+of the user runs before the list, and expipe cannot see whether it failed. So if there is one and the
+line is still pending, or if the hook is gone, the message says that expipe does not know. The
+number of the next history entry does not help: a line need not be stored, and other shells add to a shared history.
+
 If a `zle-line-finish` hook has changed the line, shell code that it has put before or after it is
 kept as shell code around the command. Any other change is checked and lowered like a line from a
 widget that calls `.accept-line`.
@@ -426,9 +435,12 @@ that one again, so that no step leads to the blank. The key comes in the redraw 
 the widget because wrappers of `accept-line` can read keys and queue some with `zle -U`. When it
 is taken out, everything that lies above and below it stays, in its order.
 
-The boundary is in [SPEC section 5](SPEC.md#5-editor-quality): code that writes the typed line
-into the buffer after the last of these looks cannot be stopped, because there is no later point
-in Zsh where a plugin could look.
+Code that writes the typed line into the buffer after the last of these looks cannot be stopped, because
+there is no later point in Zsh where a plugin could look. The default looks once, in its
+`zle-line-finish` hook, as 0.1.0-rc.1 did, so a hook that comes after it has the last word. `typed`
+looks after all the hooks of `zle-line-finish` as well, because it calls them itself. There it takes code
+that wraps `zle-line-finish` after Enter, or removes it and the redraw hook. The conditions for each
+display are in [SPEC section 5](SPEC.md#5-editor-quality).
 
 If another plugin has wrapped `_expipe_show`, which needs a line that was held but not
 accepted, expipe stops showing typed lines in this shell rather than make a loop.
@@ -437,7 +449,7 @@ One gap is left, which 0.1.0-rc.1 has as well and which does not depend on the d
 function of the user such as `TRAPUSR1` returns a failure, Zsh ends the function that is
 running. If that is expipe's Enter, before the line has been lowered, Zsh runs its own
 `accept-line` with the typed line; and if a second signal ends the hook that would lower it
-then, Zsh reads a raw `|>`. A plugin cannot prevent that, because any of its functions can be
+then, or if the trap has also taken the hooks away, Zsh reads a raw `|>`. A plugin cannot prevent that, because any of its functions can be
 ended before its first command.
 
 A trap that runs after `zle -I` makes Zsh draw once more, in the end the generated command.

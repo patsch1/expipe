@@ -503,7 +503,7 @@ Recommended: framework and prompt, then expipe, then the syntax highlighter.
 | 1 | Input not valid UTF-8 or not readable, compile error, runtime error, the result's `Inspect` implementation raised, stdout closed or not writable |
 | 2 | Usage error, empty expression, syntax error, more than one top-level expression |
 | 69 | The resident runtime was lost after it had accepted the call; see below |
-| 127 | A launcher, `elixir` or the compiled code cannot be found; in a one-shot call also: Elixir is older than 1.18, or the compiled code is incomplete or was built for a newer Erlang/OTP |
+| 127 | A launcher, `elixir` or the compiled code cannot be found; in a one-shot call also: Elixir is older than 1.18, or the compiled code is incomplete, belongs to another version of expipe or was built for a newer Erlang/OTP |
 | 141 | The reader of stdout went away (`expipe ... \| head -c 1`); no message |
 | 130 | Interrupted with Ctrl+C (reported by the shell) |
 | 143 | Terminated with SIGTERM (`kill`); no message (reported by the shell). While the VM of a one-shot call boots, [the signal can have another effect](TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts) |

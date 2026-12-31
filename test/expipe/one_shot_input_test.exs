@@ -16,6 +16,9 @@ defmodule Expipe.OneShotInputTest do
 
   defp run(script, args, opts), do: sh(@skip <> script, args, opts)
 
+  # Without the native client, bin/expipe is a symbolic link to the launcher.
+  defp native?, do: File.lstat!(launcher()).type == :regular
+
   describe "A15 · a call that evaluates nothing leaves its input alone" do
     # On OTP 26 and 27 the VM reads its standard input from boot on.
     for {name, expression, status, err} <- [
@@ -56,7 +59,7 @@ defmodule Expipe.OneShotInputTest do
       File.write!(stub, ~S"""
       #!/bin/sh
       printf '[%s]' "$(cat)"
-      cat "/dev/fd/$__EXPIPE_STDIN"
+      perl -e 'open my $f, "<&=", $ENV{__EXPIPE_STDIN} or die; print <$f>'
       """)
 
       File.chmod!(stub, 0o755)
@@ -181,8 +184,8 @@ defmodule Expipe.OneShotInputTest do
       "$L" --one-shot "$1" <&8; perl -e "$3" <&8
       """
 
-      # On macOS the VM cannot find out this mode of a FIFO.
-      known? = File.exists?("/proc/version")
+      # On macOS only the native client can tell this mode of a FIFO.
+      known? = native?() or File.exists?("/proc/version")
 
       for {set, mode} <- [{"", "blocking"}] ++ if(known?, do: [{set, "non-blocking"}], else: []) do
         r = run(script <> "rm fifo", ["String.upcase()", set, get], dir: d)
@@ -288,6 +291,23 @@ defmodule Expipe.OneShotInputTest do
              }
     end
 
+    test "C03 a directory; a usage error and a syntax error come first", %{tmp_dir: d} do
+      directory = "expipe: cannot read standard input: illegal operation on a directory\n"
+
+      for exe <- [~S("$L"), Path.join(root(), "libexec/expipe-oneshot")],
+          {expression, status, err} <- [
+            {"lines()", 1, directory},
+            {" ", 2, "expipe: empty EXPRESSION\n"},
+            {"\u00A0", 2, "expipe: empty EXPRESSION\n"},
+            {" \u2003 ", 2, "expipe: empty EXPRESSION\n"},
+            {"Enum.map(", 2, @syntax_error}
+          ] do
+        r = run(~s(#{exe} --one-shot "$1" </), [expression], dir: d)
+        assert {expression, r.status, r.out} == {expression, status, ""}
+        assert String.starts_with?(r.err, err)
+      end
+    end
+
     # What is left of the file counts, not its size. The limit is far more than any
     # VM needs, and far less than the size; macOS does not have this limit.
     test "the end of a huge file needs no memory for the rest", %{tmp_dir: d} do
@@ -318,13 +338,59 @@ defmodule Expipe.OneShotInputTest do
       for n <- @numbers, do: File.write!(Path.join(d, "f#{n}"), "#{n}")
       expr = ~S[then(fn s -> s <> Enum.map_join(3..9, &File.read!("/dev/fd/#{&1}")) end)]
 
-      # Without one of them, and with all: then no number is left for the input.
-      for missing <- [9, 5, 3, nil] do
+      # Without one of them, and with all: then only the client finds a number.
+      for missing <- [9, 5, 3] ++ if(native?(), do: [nil], else: []) do
         given = @numbers -- [missing]
         redirections = Enum.map_join(given, " ", &"#{&1}<f#{&1}")
         expr = String.replace(expr, "3..9", inspect(given, charlists: :as_lists))
         r = run(~s(printf in: | "$L" --one-shot "$1" #{redirections}), [expr], dir: d)
         assert {missing, r} == {missing, %{status: 0, out: "in:#{Enum.join(given)}\n", err: ""}}
+      end
+    end
+
+    @all_open Enum.map_join(@numbers, " ", &"#{&1}</dev/null")
+
+    test "all of 3 to 9 in use, and nothing to evaluate: the input stays", %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), "line1\nline2\n")
+
+      for exe <- [~S("$L"), Path.join(root(), "libexec/expipe-oneshot")],
+          expression <- ["Enum.map(", "\u00A0"],
+          script <- ["{ CALL; cat; } <in", "cat in | { CALL; cat; }"] do
+        call = ~s(#{exe} --one-shot "$1" #{@all_open}; echo "$?" >status)
+        r = run(String.replace(script, "CALL", call), [expression], dir: d)
+        assert {exe, script, r.out} == {exe, script, "line1\nline2\n"}
+        assert File.read!(Path.join(d, "status")) in ["1\n", "2\n"]
+      end
+    end
+
+    @tag :native_build
+    test "all of 3 to 9 in use: the client finds another number", %{tmp_dir: d} do
+      r = run(~s("$L" --one-shot "$1" 0>wo #{@all_open}), ["lines()"], dir: d)
+      assert r.err == "expipe: cannot read standard input: bad file number\n"
+      assert r.status == 1
+
+      r = run(~s("$L" --one-shot "$1" 0>wo #{@all_open}), ["Enum.map("], dir: d)
+      assert {r.status, r.err} == {2, @syntax_error}
+    end
+
+    # The launcher alone cannot name another one. It must not start a VM that
+    # could take the input before the expression is known to be valid.
+    test "all of 3 to 9 in use: the launcher alone refuses", %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), "data")
+      call = ~s("#{Path.join(root(), "libexec/expipe-oneshot")}" "$1")
+      r = run(~s({ #{call} #{@all_open}; echo "$?"; cat; } <in), ["lines()"], dir: d)
+
+      assert r == %{
+               status: 0,
+               out: "1\ndata",
+               err:
+                 "expipe: cannot pass on standard input: descriptors 3 to 9 are all in use; " <>
+                   "close one of them, for example with 9<&-\n"
+             }
+
+      # No input is needed for these.
+      for option <- ["--help", "--version"] do
+        assert run(~s(#{call} >out #{@all_open} <in), [option], dir: d).status == 0
       end
     end
 
@@ -344,6 +410,88 @@ defmodule Expipe.OneShotInputTest do
         r = run(script, [expr, exported], dir: d)
         assert {source, r} == {source, %{status: 0, out: "{false, nil, [], :eof}\n", err: ""}}
       end
+    end
+  end
+
+  describe "A15 · a launcher and compiled code that do not belong together" do
+    # Such code would take the VM's empty standard input for the input.
+    test "code that reads standard input is not started", %{tmp_dir: d} do
+      previous = """
+      defmodule Expipe.CLI do
+        def main(_), do: IO.puts("evaluated " <> inspect(IO.read(:stdio, :eof)))
+      end
+      """
+
+      ebin = Path.join(physical_path(d), "ebin")
+      File.mkdir_p!(ebin)
+      File.write!(Path.join(d, "previous.ex"), previous)
+      assert {"", 0} = System.cmd("elixirc", ["-o", ebin, "previous.ex"], cd: d)
+      File.write!(Path.join(d, "in"), "data")
+
+      for exe <- [~S("$L"), Path.join(root(), "libexec/expipe-oneshot")] do
+        script = ~s|{ #{exe} --one-shot 'byte_size()'; echo "$?"; cat; } <in|
+        r = run(script, [], dir: d, env: [{"EXPIPE_EBIN", ebin}])
+
+        # The path between the two parts has characters that are not ASCII.
+        assert {r.status, r.out} == {0, "127\ndata"}
+        assert r.err =~ "expipe: the compiled code in /"
+
+        assert r.err =~
+                 "/ebin is incomplete or was built for a newer Erlang/OTP than " <>
+                   "#{System.otp_release()}; build and install expipe again\n"
+      end
+    end
+
+    # `make install` replaces the code first and the launchers last.
+    test "a launcher that passes the input as standard input still works", %{tmp_dir: d} do
+      ebin = to_string(:code.lib_dir(:expipe)) <> "/ebin"
+      main = "Expipe.CLI.main(System.argv())"
+      options = "+Bd +fnu -kernel standard_io_encoding latin1"
+
+      # The variable is not from this launcher then.
+      for number <- ["", "7"] do
+        r =
+          run(
+            ~S[printf 'aä' | elixir --erl "$3" -pa "$1" -e "$2" -- 'String.upcase()'],
+            [ebin, main, options],
+            dir: d,
+            env: [{"__EXPIPE_STDIN", number}]
+          )
+
+        assert r == %{status: 0, out: "AÄ\n", err: ""}
+      end
+    end
+
+    # The function that makes a file from a descriptor is not documented. This is
+    # the real code, with another name of the same length in the tables of names.
+    test "an Erlang without the function that reads a descriptor", %{tmp_dir: d} do
+      ebin = Path.join(physical_path(d), "ebin")
+      File.cp_r!(to_string(:code.lib_dir(:expipe)) <> "/ebin", ebin)
+
+      for module <- ["CLI", "Input"] do
+        file = Path.join(ebin, "Elixir.Expipe.#{module}.beam")
+        {:ok, _, chunks} = :beam_lib.all_chunks(File.read!(file))
+        {_, names} = List.keyfind(chunks, ~c"AtU8", 0)
+        assert names =~ "file_desc_to_ref"
+        names = String.replace(names, "file_desc_to_ref", "no_such_function")
+
+        {:ok, code} =
+          :beam_lib.build_module(List.keystore(chunks, ~c"AtU8", 0, {~c"AtU8", names}))
+
+        File.write!(file, code)
+      end
+
+      File.write!(Path.join(d, "in"), "data")
+      script = ~S|{ "$L" --one-shot 'byte_size()'; echo "$?"; cat; } <in|
+      r = run(script, [], dir: d, env: [{"EXPIPE_EBIN", ebin}])
+
+      assert r == %{
+               status: 0,
+               out: "127\ndata",
+               err:
+                 "expipe: Erlang/OTP #{System.otp_release()} cannot pass on standard input " <>
+                   "in the way expipe needs; use Erlang/OTP 26 to 29\n"
+             }
     end
   end
 end

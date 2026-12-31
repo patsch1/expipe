@@ -258,6 +258,28 @@ static bool find_launcher(const char *argv0, const char *name,
     return false;
 }
 
+/* The launcher gives the VM another standard input and passes the caller's on a
+ * descriptor of its own. sh can only name 3 to 9, and the caller can have opened all
+ * of them, so the client makes the duplicate, above 9. __EXPIPE_STDIN tells its
+ * number and the process, which stays the same: so the launcher can tell it from a
+ * value that somebody has inherited. "+" says that the input is in non-blocking
+ * mode, which the VM cannot find out everywhere. Without a duplicate (stdin closed,
+ * no number left) the launcher does what it does without a client. */
+static void pass_stdin(void)
+{
+    char value[64];
+    int flags = fcntl(STDIN_FILENO, F_GETFL);
+    int fd = fcntl(STDIN_FILENO, F_DUPFD, 10);
+
+    (void)unsetenv("__EXPIPE_STDIN");
+    if (fd == -1)
+        return;
+    (void)snprintf(value, sizeof value, "%ld:%d%s", (long)getpid(), fd,
+                   flags != -1 && (flags & O_NONBLOCK) != 0 ? "+" : "");
+    if (setenv("__EXPIPE_STDIN", value, 1) != 0)
+        (void)close(fd);
+}
+
 /* Replaces this process with the one-shot launcher. ARGV[0] is overwritten;
  * the arguments after it are passed on unchanged. */
 static int one_shot(const char *argv0, char **argv)
@@ -271,6 +293,7 @@ static int one_shot(const char *argv0, char **argv)
                     "run 'make build' or install expipe again\n", stderr);
         return EXIT_NOT_FOUND;
     }
+    pass_stdin();
     restore_sigpipe();
     argv[0] = launcher;
     (void)execv(launcher, argv);

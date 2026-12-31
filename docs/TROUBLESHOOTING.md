@@ -43,7 +43,8 @@ expression did not run:
 | `compiled code not found in ...; run 'make build' in the expipe checkout` | The launcher of a checkout found no compiled modules. Run `make build` there |
 | `compiled code not found in ...; install expipe again` | The same in an installation. Run `make install` again |
 | `Elixir ... is too old; install Elixir 1.18 or newer and make sure it comes first on PATH` | Often a version manager that selects another Elixir in this directory. Only a one-shot call says this. A warm call works until the expression uses JSON, and then fails with `module JSON is not available` |
-| `the compiled code in ... is incomplete or was built for a newer Erlang/OTP than N; build and install expipe again` | A file is missing, or `PATH` now has an older Erlang than the one that built expipe. Select the newer one, or run `make build` and `make install` again |
+| `the compiled code in ... is incomplete or was built for a newer Erlang/OTP than N; build and install expipe again` | A file is missing or belongs to another version of expipe (`EXPIPE_EBIN`?), or `PATH` now has an older Erlang than the one that built expipe. Select the newer one, or run `make build` and `make install` again |
+| `Erlang/OTP N cannot pass on standard input in the way expipe needs; use Erlang/OTP 26 to 29` | This Erlang lacks a function that expipe reads the input with. Put a supported version first on `PATH` |
 | `cannot find the launcher expipe-oneshot; run 'make build' or install expipe again` | `bin/expipe` was copied or moved without the files that belong to it, or these are missing. Use it where `make build` or `make install` put it, or install again |
 | `elixir not found on PATH; install Elixir 1.18 or newer and make sure 'elixir' is on PATH` | See "elixir not found on PATH" below |
 | `cannot run .../expipe-oneshot: ...` | The launcher is there but the system does not start it; the end of the message says why, for example a missing execute permission. Install again |
@@ -412,9 +413,19 @@ time in which an interactive shell starts a process, so no setting changes it.
 
 ### One-shot calls and large input
 
-- If the caller has all of the descriptors 3 to 9 open, a one-shot call reads its input as
-  slowly as 0.1.0-rc.1 did. On OTP 26 and 27 it then hangs, until Ctrl+C, if stdin is open
-  but not readable. Close a descriptor that is not needed, for example with `9<&-`.
+- In a build without the native client, a one-shot call is refused if the caller has all of
+  the descriptors 3 to 9 open: `cannot pass on standard input: descriptors 3 to 9 are all in
+  use`. Close one that is not needed, for example with `9<&-`.
+- A one-shot call can fail with `cannot read standard input: resource temporarily
+  unavailable` if another program sets the same input to non-blocking mode while expipe
+  reads it, and the input is a socket on Linux or a named pipe (`mkfifo`) on macOS. In a build
+  without the native client this also happens with a named pipe on macOS that is in this mode
+  from the start. Put `cat |` in front of the call: expipe then has a pipe of its own.
+- On Erlang/OTP 26 and 27 a one-shot call puts its stderr into blocking mode, and with it the
+  terminal or pipe that other programs share with it. This is what the Erlang VM does; from
+  OTP 28 on it does not. `2>FILE` avoids it.
+- An input as in the second point in non-blocking mode is read slowly, about 7 seconds for 1 MB. `cat |` helps
+  here, too.
 
 #### SIGTERM while a one-shot call starts
 
@@ -434,17 +445,12 @@ notes](DESIGN.md#sigterm-during-the-start) explain why this part remains.
 
 #### A syntax error uses up the input on OTP 26 and 27
 
-This happens only if the caller has all of the descriptors 3 to 9 open. A one-shot call then
-has no descriptor left on which it could pass the input to the VM separately, and these
-versions read stdin from boot on, before expipe has parsed the expression. So a call that
-evaluates nothing can consume input that the next program on the same stdin was meant to
-read, as in `{ expipe 'Enum.map('; cat; } < file`. In 0.1.0-rc.1 this did not depend on the
-descriptors.
+This happened in 0.1.0-rc.1, in one-shot calls: these versions of Erlang read stdin from boot
+on, before expipe has parsed the expression. So a call that evaluates nothing consumed input
+that the next program on the same stdin was meant to read, as in
+`{ expipe 'Enum.map('; cat; } < file`. Later versions leave it alone.
 
-- **How to recognize it:** expipe reports a syntax error (status 2), and the next program finds
-  its input empty or incomplete.
-- **What to do:** close a descriptor that is not needed, for example with `9<&-`, and run the
-  whole command again.
+- **What to do:** install a later version, or check the expression with other input first.
 
 #### Large input needs time and memory
 

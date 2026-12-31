@@ -556,7 +556,8 @@ defmodule Expipe.ProcessTest do
     # which the launcher passes the input of an expression.
     @greedy_stub ~S"""
     #!/bin/sh
-    printf '[%s]' "$(cat; [ -z "${__EXPIPE_STDIN-}" ] || eval "cat <&$__EXPIPE_STDIN")"
+    printf '[%s]' "$(cat; [ -z "${__EXPIPE_STDIN-}" ] ||
+      perl -e 'open my $f, "<&=", $ENV{__EXPIPE_STDIN} or die; print <$f>')"
     """
 
     test "W17 one-shot --help and --version give the VM no input", %{tmp_dir: d} do

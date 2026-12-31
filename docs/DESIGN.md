@@ -257,8 +257,8 @@ resolves its own path through symlinks without `readlink -f`, then looks for
 the compiled code in `$EXPIPE_EBIN`, `<libexec>/../ebin`
 (installed) and `<libexec>/../_build/prod/lib/expipe/ebin` (checkout). It exits
 127 when the code or `elixir` is missing. It runs
-`elixir --erl "+Bd +fnu -kernel standard_io_encoding latin1" -pa EBIN -e
-EXPR -- ARGS`, where EXPR calls `Expipe.CLI.main/1`. Mix is never started, so there is
+`elixir --erl "+Bd +fnu" -pa EBIN -e
+EXPR -- ARGS`, where EXPR calls `Expipe.CLI.one_shot/1`. Mix is never started, so there is
 no project discovery and no dependency resolution per call.
 
 **A broken or unsuitable installation.** The usual cause is a version manager that
@@ -267,19 +267,28 @@ promise to load code compiled for a newer release. One-shot calls report this in
 one line with the remedy and exit 127. There is no check that costs time on every
 call:
 
-- `main/1` looks for the file of the `JSON` module (about 0.02 ms). Without it
+- `one_shot/1` looks for the file of the `JSON` module (about 0.02 ms). Without it
   Elixir is older than 1.18.
 - An undefined function of a module of expipe is caught where all other errors
   are. `Expipe.Helpers` and `Expipe.Render`, which every call needs anyway, are
   loaded before the input is read, so that the call fails before the expression runs.
 - If `Expipe.CLI` itself cannot be loaded, a second `-e` expression in the launcher
-  says so. It is not even parsed otherwise, because `main/1` never returns. The
+  says so. It is not even parsed otherwise, because `one_shot/1` never returns. The
   first one consists of function calls only: `if`, `case` or a capture at this
   place costs 2 to 3 ms per call, because the VM loads more of the compiler for it.
-  A test compares the loaded modules with those of a plain call of `main/1`. Before
+  A test compares the loaded modules with those of a plain call of `one_shot/1`. Before
   Elixir 1.20 it allows one more, the small `elixir_utils`, which Elixir needs to
   compile any call of a function of `:erlang`: every call that evaluates an expression
   loads it anyway, so it only comes earlier.
+
+- The same expression finds out whether the code has `one_shot/1`. Code of 0.1.0-rc.1 has
+  only `main/1`, which reads the VM's standard input. That is empty with this launcher, so
+  such code, for example behind an old `EXPIPE_EBIN`, would compute with empty input and
+  report success. It is refused with the same line. The other way round works: `main/1` is
+  still there for a launcher that passes the input as standard input, because `make
+  install` replaces the code first and the launchers last.
+- `one_shot/1` looks whether Erlang has the function that reads from a descriptor
+  ([below](#input-and-output)), and otherwise says so in one line, with status 127.
 
 The error handler is shared with the resident runtime, but the runtime has loaded
 its modules before the first call and does not look for `JSON`, and a missing
@@ -302,12 +311,12 @@ modes. A shell gets in the way: when a script assigns to a variable that it got
 from its environment, `sh` exports the new value. With `MODE` or `base` exported,
 the expression saw values of the script `elixir` or of the launcher; `erl` extends
 `PATH`. So before its first assignment the launcher copies the caller's values of
-all names that it and `elixir` use to `__EXPIPE_SAVED_NAME`, and `main/1` puts them
+all names that it and `elixir` use to `__EXPIPE_SAVED_NAME`, and `one_shot/1` puts them
 back and removes the copies. That takes no process. The names are a list in the
 launcher; a test compares it with the variables the launcher assigns, but a future
 `elixir` script could use others. A `PATH` that is not UTF-8 is not put back,
 because the VM could only set it re-encoded. To tell it from a `PATH` with
-characters such as `ü`, `main/1` runs one `sh`, only for a `PATH` whose characters
+characters such as `ü`, `one_shot/1` runs one `sh`, only for a `PATH` whose characters
 are all in Latin-1 and not all in ASCII. `SHELLOPTS`, if exported, carries every
 `set` of a script into the next one when `/bin/sh` is bash: `nounset` of the launchers
 made `elixir` fail, and `errexit` of `elixir` reached the programs of the expression.
@@ -315,16 +324,15 @@ So both launchers turn `nounset` off before they start `elixir`, and the one-sho
 launcher saves this variable too. Reserved names instead of `EXPIPE_...`
 keep the launcher's variables apart from those of a user.
 
-Two checks run in the launcher because the VM cannot make them: with
+One check runs in the launcher because the VM cannot make it: with
 descriptor 1 closed, the VM opens `/dev/null` in its place, so every write
 would succeed; `true 3>&1` (a builtin, no extra process) fails exactly when
 descriptor 1 is not open, and the launcher exits 1 with `expipe: cannot write
-to standard output`. `[ -d /dev/stdin ]` finds a directory on stdin, which needs no
-VM either.
+to standard output`.
 
 **The input is not the VM's standard input.** The VM gets `/dev/null` there, and a
-duplicate of the caller's descriptor 0 as the first of the descriptors 9 to 3 that is
-free; `__EXPIPE_STDIN` tells `main/1` the number. Two reasons:
+duplicate of the caller's descriptor 0 on another number, which `__EXPIPE_STDIN` tells
+`one_shot/1`. Two reasons:
 
 - OTP 26 and 27 read standard input from boot on, whether or not somebody asks for it.
   A call with a syntax error, which only the parser in the VM can find, consumed input
@@ -332,22 +340,28 @@ free; `__EXPIPE_STDIN` tells `main/1` the number. Two reasons:
 - Every release reads standard input at most 1 KiB at a time.
 
 A descriptor that the caller has opened is never replaced, because an expression can
-read it (`File.read!("/dev/fd/3")`). If 3 to 9 are all in use, the VM gets the input as
-its standard input, with the two disadvantages above. There is no higher number in
-POSIX `sh`. The redirections belong to the command that starts `elixir`: some shells
-close descriptors that a separate `exec 9<&0` has opened.
+read it (`File.read!("/dev/fd/3")`). The native client makes the duplicate, on a free
+number above 9. It puts its process number in front, which the launcher has inherited by
+`exec`, so that a value left over from another program is not taken for it. In a build
+without the client the launcher takes the first of 9 to 3 that is free; there is no higher
+number in POSIX `sh`. If all seven are in use it exits 1 and says so, before the VM starts.
+With the input as its standard input the VM would lose it on OTP 26 and 27 whenever the
+expression turns out to be wrong. In the launcher alone the redirections belong to the
+command that starts `elixir`: some shells close descriptors that a separate `exec 9<&0`
+has opened.
 
-For `--help`, `--version` and usage errors the launcher passes no input at all. This
-comes before the check for a directory, so these calls work with any stdin. The
+For `--help`, `--version` and usage errors the launcher passes no input at all. The
 launcher's function `without_expression` repeats the rules of `parse_args/1` in
 `lib/expipe/cli.ex` for this, and a test compares the two. In doubt the VM gets the
 descriptor, and does not read it: an expression that is blank only by Unicode's rules
-is a usage error that the launcher does not see.
+is a usage error that the launcher does not see. For the same reason the launcher does not
+judge the input itself, not even a directory. Whether it can be read is found out last, so
+usage and syntax errors do not depend on it.
 
 - **Current directory.** Erlang's code path contains `.`; on OTP 26 and
   older it comes first, and a planted `.beam` file in the current directory
   could be loaded even during VM boot. The launcher therefore starts the VM
-  in the trusted ebin directory; `Expipe.CLI.main/1` removes `.` from the code
+  in the trusted ebin directory; `Expipe.CLI.one_shot/1` removes `.` from the code
   path and only then changes to the caller's directory (passed as
   `__EXPIPE_CWD`, with the logical `PWD` as `__EXPIPE_PWD`). `~/.erlang` is still
   read, as for any Erlang program. When the caller's directory no longer
@@ -360,15 +374,11 @@ is a usage error that the launcher does not see.
 - **SIGTERM.** The VM handles SIGTERM as `init:stop/0`: a notice and exit 0.
   `:os.set_signal(:sigterm, :default)` restores the default action, so the VM dies from
   the signal (143 in a shell) without output. The launcher has this evaluated as early
-  as a switch can, and `main/1` does it again; see [SIGTERM during the
+  as a switch can, and `one_shot/1` does it again; see [SIGTERM during the
   start](#sigterm-during-the-start).
 - **Encodings.** `+fnu` treats file names as UTF-8 in any locale.
-  `-kernel standard_io_encoding latin1` makes the terminal driver pass stdin
-  bytes through unchanged; without it OTP 27 decodes piped input as UTF-8
-  under a UTF-8 locale and valid input was rejected. This matters only if the input
-  is the VM's standard input (above). Input and output share this setting, and OTP 26
-  and 27 read stdin from boot on, so the CLI then switches output to unicode only
-  after the end of the input, and otherwise at once.
+  The input does not pass through the VM's terminal driver, which decodes it, so
+  output is switched to unicode at once.
 
 ### SIGTERM during the start
 

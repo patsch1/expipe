@@ -67,7 +67,23 @@ expression runs only then.
 
 Call it with a stdin that is closed (empty input) or not open for reading (exit 1 with a
 message), and with the descriptors 3 to 9 of the caller open. Expect that the expression can
-read those, and sees nothing of the way that its input takes.
+read those, and sees nothing of the way that its input takes. With all of them open, and a
+syntax error or Unicode whitespace, the input stays; a build without the native client
+refuses every such call that needs input.
+
+Call it with a directory as stdin: exit 1 with a message for a valid expression, but exit 2 for
+a usage error, also of Unicode whitespace, and for a syntax error.
+
+Let the caller keep the pipe, socket, FIFO or terminal open, in blocking and in non-blocking
+mode. Expect the complete input, and the same mode after the call, also if SIGTERM, SIGINT or
+SIGHUP ends it. Set a pipe to non-blocking mode while the call waits. Nothing is lost.
+
+Call it at the end of a file of 1 TiB (sparse) with a limit of 64 GiB of memory. Expect the rest.
+
+Run the launcher with compiled code of an interface that reads standard input, and with code
+that does not find the function to read a descriptor. Expect exit 127, one line, untouched
+input and no evaluation. Code of this version works with a launcher that passes the input as
+standard input.
 
 ## B · Zsh editor and isolation
 
@@ -593,7 +609,7 @@ each of these runs.
 | A10 | eval, process: A10 then/2 ... · e2e: A10_real_then | pass | pass |
 | A11 | eval: A11 frequencies over decoded JSON · process: A11 API response to JSON · e2e: A11_real_api_json | pass | pass |
 | A12 | process: A12 4 MiB of input with and without trailing LF; data never in argv · editor: A12_input_never_in_argv_or_history · e2e: A12_real_large_input | pass | pass |
-| A15 | one_shot_input: every test (20) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, C06_real_ctrl_c_terminal_input | pass | pass |
+| A15 | one_shot_input: every test (38) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass | pass |
 | B01 | editor: B01_one_key_workflow · e2e: B01_real_one_key_workflow, B01_real_bundled_cli_resolution | pass | pass |
 | B02 | editor: B02_typed_and_pasted_line | pass | pass |
 | B03 | editor: B03_marker_inside_string · e2e: B03_real_marker_in_string | pass | pass |

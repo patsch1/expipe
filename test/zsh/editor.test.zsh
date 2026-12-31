@@ -1250,6 +1250,23 @@ test_X_unload_when_wrapped_by_another_widget() {
   t_file state; t_eq "$REPLY" $'user:_t_other builtin\n' "chain intact"
 }
 
+# zsh-history-substring-search goes on only while the line is the one it showed last. If it
+# does not know the line as typed, it takes it for a new search and stays there.
+test_H6_recall_history_substring_search() {
+  t_session -a '_history_substring_search_result=
+_t_up() {
+  [[ -z $BUFFER || $BUFFER == "$_history_substring_search_result" ]] || return 0
+  zle up-line-or-history
+  _history_substring_search_result=$BUFFER
+}
+zle -N _t_up; bindkey "^Xu" _t_up'
+  t_run 'print -r -- one'; t_run 'printf abc |> f()'; t_run 'print -r -- two'
+  t_type $'\C-Xu'; t_expect_buffer 'print -r -- two'
+  t_type $'\C-Xu'; t_expect_buffer 'printf abc |> f()'
+  t_type $'\C-Xu'; t_expect_buffer 'print -r -- one'
+  t_type $'\C-U'
+}
+
 test_X_history_options_and_parameters() {
   t_session -r 'setopt histignoredups'
   t_run 'print -r -- "$HISTFILE $HISTSIZE $SAVEHIST" > before'

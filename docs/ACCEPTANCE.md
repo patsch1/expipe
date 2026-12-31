@@ -251,6 +251,27 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### Display off by default, and wrappers that change the line (2026-12-31)
+
+The tree of the next section after more corrections to the [display](#d--what-the-screen-shows), the
+[search](#s--search-by-the-typed-line) and pasting. The generated command is the default again; D14, S06
+and a paste widget that is changed in place are new. All keys went through a pseudo-terminal; no real
+terminal program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 365 Zsh tests passed, 0 failed, 0 skipped |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 365 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat`, complete | 513 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | the Zsh suite | 365 passed, 0 failed, 0 skipped |
+
+Not run on this tree: OTP 26 to 28, Linux x86_64, the compatibility suite on Linux and with `/bin/zsh`.
+
+An earlier `make ci` had one failure, W15: the hook before each prompt printed warnings under
+`WARN_NESTED_VAR`. It was corrected before the runs above. An earlier complete compatibility run had 20
+failures, one case in 20 configurations: it checked the typed line on the screen but relied on the
+former default. It now asks for `typed`; the plugin did not change between that run and the one above.
+
 ### Plugin managers and history tools (2026-12-31)
 
 The tree of the next section with the cases K03 to K06 and the correction for
@@ -1347,26 +1368,24 @@ One suggestion with the first version of this search, which was never released, 
 
 #### Cost of the display (2026-12-31)
 
-These are the figures of the final version, 100 samples each, otherwise measured as those of the
-earlier version below.
+These are the figures of the current version, median / p95 in milliseconds, otherwise measured as those of
+the earlier version below: 60 samples each, and for the two rows marked with * 150 samples each in a
+second run, in which the order of the three shells changed with every sample.
 
-| Setup, line | 0.1.0-rc.1 | `typed` | `command` |
+| Setup, line | 0.1.0-rc.1 | `typed` | `command` (default) |
 | --- | ---: | ---: | ---: |
-| plain, `:` | 5.04 / 8.76 | 5.47 / 8.87 | 5.40 / 9.64 |
-| plain, a pipeline | 14.85 / 21.80 | 15.62 / 23.89 | 14.31 / 21.59 |
-| plain, a ` \|> ` line, warm | 19.22 / 25.15 | 20.96 / 28.59 | 20.09 / 26.76 |
-| Oh My Zsh, Powerlevel10k, both plugins, `:` | 46.10 / 61.12 | 45.59 / 62.83 | 45.66 / 59.03 |
-| the same, a pipeline | 42.69 / 49.58 | 43.04 / 50.62 | 42.77 / 51.25 |
-| the same, a ` \|> ` line, warm | 45.65 / 52.17 | 45.12 / 54.93 | 46.64 / 54.58 |
+| plain, `:` * | 4.92 / 7.60 | 4.97 / 8.49 | 4.69 / 7.82 |
+| plain, a pipeline | 15.60 / 23.19 | 14.53 / 19.05 | 14.64 / 17.37 |
+| plain, a ` \|> ` line, warm * | 19.32 / 26.03 | 22.51 / 29.24 | 18.68 / 25.41 |
+| Oh My Zsh, Powerlevel10k, both plugins, `:` | 44.77 / 58.08 | 44.93 / 55.09 | 45.98 / 58.75 |
+| the same, a pipeline | 42.06 / 49.95 | 43.60 / 49.67 | 43.57 / 51.26 |
+| the same, a ` \|> ` line, warm | 46.64 / 55.69 | 46.17 / 54.79 | 46.80 / 54.20 |
 
-In plain Zsh the median of a ` |> ` line is 1.7 ms higher with `typed`. The plugin's own functions
-need about 1.5 to 2 ms more for such a line, so this is probably real. An ordinary command `:` is
-0.4 ms slower there. That is small against the spread, but an earlier run showed it, too, so a
-part of it is probably real: the search for the widgets that paste, before each prompt, now takes 0.1 to
-0.2 ms longer. With the frameworks no difference can be seen.
+In plain Zsh a ` |> ` line takes about 3 ms longer with `typed`. The first run, with 60 samples, showed
+13.04 / 26.34, 18.32 / 29.67 and 15.30 / 22.00 for that row (same columns), so the difference is probably real. With the
+default no difference was seen in the second run. With the frameworks all differences are inside the spread.
 
 The earlier version, before it was made safe against other code that runs after Enter:
-
 
 Enter to the next prompt, in milliseconds, median / p95 of 60 samples after 5 discarded ones.
 Three shells ran side by side, 0.1.0-rc.1's plugin and the new one with either setting, and

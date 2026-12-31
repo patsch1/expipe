@@ -208,7 +208,7 @@ wrapped, and calls it. The widgets are looked up before each prompt,
 because a framework can define them at any time, and `unload`
 puts the original back. All widgets are looked at, whatever their names are: an earlier version
 took only those with `paste` in the name unless the number of widgets had changed, and missed one that
-got the function later. That takes 0.4 to 1.0 ms, depending on the number of
+got the function later. That takes about 0.5 to 1.2 ms, depending on the number of
 widgets, and nothing if `bracketed-paste-magic` is not defined. A
 search of `$widgets` by value would be faster, but Zsh can crash there after a widget with a key
 was deleted. A user's widget can still have saved the function name, so

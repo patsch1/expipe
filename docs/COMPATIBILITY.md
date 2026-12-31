@@ -25,7 +25,9 @@ plugin managers and history tools below, the suite had 513 tests. All passed on 
 complete run with each Zsh, and the 178 of the plugin managers and history tools also in a Linux arm64
 container (Debian 13, Zsh 5.9)
 ([details](ACCEPTANCE.md#plugin-managers-and-history-tools-2026-12-31)). On Ubuntu (x86_64) the suite
-has not run since these changes.
+has not run since these changes. After the last changes of that day to the display, the search and pasting, it
+ran again completely with Zsh 5.9.3 only, and all 513 passed
+([details](ACCEPTANCE.md#display-off-by-default-and-wrappers-that-change-the-line-2026-12-31)).
 
 The runs up to 2026-12-30 were made while expipe was developed in a private repository. The results are
 taken from its records, which readers cannot inspect. You can [repeat the tests](#run-it).

@@ -20,7 +20,11 @@ candidate; two tests with Powerlevel10k had failed in the first attempt and pass
 job was repeated. An earlier complete run on Ubuntu, the first one, found the last entry under
 [found and fixed](#found-and-fixed). The latency figures are from macOS only.
 
-These runs were made while expipe was developed in a private repository. The results are
+On 2026-12-31, with the typed line on the screen and the search widgets, the suite had 290
+tests, and all passed on the same Mac with Zsh 5.9.3; with `/bin/zsh` a part ran
+([details](ACCEPTANCE.md#display-and-search-2026-12-31)). On Ubuntu it has not run since.
+
+The runs up to 2026-12-30 were made while expipe was developed in a private repository. The results are
 taken from its records, which readers cannot inspect. You can [repeat the tests](#run-it).
 
 ## Short version

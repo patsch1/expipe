@@ -225,6 +225,24 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### Display and search (2026-12-31)
+
+The tree with the [display](#d--what-the-screen-shows) and the
+[search](#s--search-by-the-typed-line), after 0.1.0-rc.1. All keys went through a
+pseudo-terminal; no real terminal program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 288 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 288 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian, Zsh 5.9, OTP 29) | `make build`, the Zsh suite | 288 passed, 0 failed, 0 skipped |
+| macOS, Zsh 5.9.3 | `make test-compat` | 290 passed, 0 failed, 0 skipped |
+| macOS, `/bin/zsh` 5.9 | the cases for display, history, hooks, suggestions, search, instant prompt, vi command mode, colours and two shells | 167 passed. The run itself ended with an error, because the selection held no end-to-end case, which the suite demands |
+
+A first `make ci` had five failures: a new line in `expipe-zsh status` stood after the lines of
+the runtime. It was moved. Not run: OTP 26 to 28, Linux x86_64, the compatibility suite on
+Linux.
+
 ### Release preparation (2026-12-30)
 
 The preparation of the release changed documents, tests, packaging files, and in the
@@ -613,8 +631,8 @@ each of these runs.
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
 | H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
-| D01 to D09 | display: D01_... to D09_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | pass | – |
-| S01 to S03 | search: S01_..., S02_..., S03_suggestion_strategy | pass | – |
+| D01 to D09 | display: D01_... to D09_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#display-and-search-2026-12-31) | [pass](#display-and-search-2026-12-31) |
+| S01 to S03 | search: S01_..., S02_..., S03_suggestion_strategy | [pass](#display-and-search-2026-12-31) | [pass](#display-and-search-2026-12-31) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |
@@ -1191,6 +1209,25 @@ The check for the shell every 5 seconds is most of the idle load: with one runti
 of CPU time per minute, 0.2 % of one core.
 
 Not measured: Linux, and more than five shells.
+
+#### Cost of the display (2026-12-31)
+
+Enter to the next prompt, in milliseconds, median / p95 of 60 samples after 5 discarded ones.
+Three shells ran side by side, 0.1.0-rc.1's plugin and the new one with either setting, and
+took turns with every sample. Apple M1 Pro, macOS, Zsh 5.9.3; the method is that of
+`scripts/bench-compat.zsh`, the variant with three shells is not in the repository.
+
+| Setup, line | 0.1.0-rc.1 | `typed` | `command` |
+| --- | ---: | ---: | ---: |
+| plain, `:` | 4.66 / 8.15 | 4.54 / 6.98 | 4.54 / 12.65 |
+| plain, a pipeline | 14.72 / 19.06 | 14.72 / 24.36 | 15.05 / 21.57 |
+| plain, a ` \|> ` line, warm | 19.63 / 23.13 | 19.28 / 24.33 | 19.66 / 23.34 |
+| Oh My Zsh, Powerlevel10k, both plugins, `:` | 46.47 / 56.19 | 47.71 / 56.82 | 47.54 / 60.75 |
+| the same, a pipeline | 41.99 / 46.03 | 42.25 / 49.34 | 42.34 / 54.56 |
+| the same, a ` \|> ` line, warm | 44.87 / 50.85 | 43.09 / 48.89 | 45.25 / 51.93 |
+
+The medians differ by at most 2.2 ms, in both directions, which is inside the spread. No cost
+of the display can be seen.
 
 ### Cold start of the first implementation (2026-12-27)
 

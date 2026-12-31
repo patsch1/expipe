@@ -1211,7 +1211,7 @@ of CPU time per minute, 0.2 % of one core.
 
 Not measured: Linux, and more than five shells.
 
-#### Input of a one-shot call (2026-12-30)
+#### Time to read the input of a one-shot call (2026-12-31)
 
 macOS, the same machine (Apple M1 Pro, macOS 27.2, Elixir 1.20.5 / OTP 29), not idle. Before is
 0.1.0-rc.1, after is the build that reads the input from a descriptor of its own

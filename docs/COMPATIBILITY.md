@@ -95,8 +95,9 @@ Pinned with checksums in [`test/compat/manifest`](../test/compat/manifest).
 
 ## Matrix
 
-Every entry is an automated test and passed with both Zsh versions, with expipe
-loaded before and after everything else in the configuration (plain Zsh: one order). `-`
+Every entry is an automated test and passed, with expipe loaded before and after
+everything else in the configuration (plain Zsh: one order). The runs on 2026-12-30 were with both
+Zsh versions; the cases as they are since 2026-12-31 ran completely with Zsh 5.9.3 only. `-`
 means that the case was not run there.
 
 Core (K01): the key; Enter on a mixed line; quoted markers; ordinary commands and

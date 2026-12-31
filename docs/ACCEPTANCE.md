@@ -297,7 +297,8 @@ date and by what it contained. The results of the public repository's own CI are
 
 ### All changes together (2026-12-31)
 
-All changes after 0.1.0-rc.1 in one tree: those of the next section, the choice of a key, the
+The changes after 0.1.0-rc.1 in one tree, before the last corrections of that day (named pipes,
+`--runtime start` beside a call, the messages of the typed display): those of the next section, the choice of a key, the
 optional [display](#d--what-the-screen-shows) of the typed line, the
 [search](#s--search-by-the-typed-line), and W25, which is about their combination. macOS 27.2 arm64
 (Apple M1 Pro), Elixir 1.20.5 / OTP 29, before this record was written:
@@ -950,12 +951,12 @@ runners.
 | C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir, C06_real_ctrl_c_terminal_input · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143, SIGTERM before the VM starts, SIGTERM before Elixir starts | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
 | C07 | editor: C07_noninteractive_source_is_noop · process: C07 explicit CLI in a zsh -f pipeline | pass | pass |
 | H2 | history: H2_event_after_expipe_line, H2_legacy_entry_plain_format, H2_legacy_entry_extended_format, H2_legacy_event_after_comment, H2_legacy_event_no_bang_hist, H2_continuations_like_stock · editor: C04_continuation_refusal_names_ctrl_c | pass | pass |
-| H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_search_text_is_cleared, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass | pass |
+| H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_search_text_is_cleared, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass, H4_search_text_is_cleared [later](#true-messages-and-the-last-word-2026-12-31) | pass; H4_search_text_is_cleared not run |
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
 | H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept · editor: H6_recall_history_substring_search · compatibility suite: K06_history_hss | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
-| D01 to D16 | display: D01_... to D16_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
-| S01 to S06 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_..., S06_... | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
+| D01 to D16 | display: D01_... to D16_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#true-messages-and-the-last-word-2026-12-31) | [pass](#display-off-by-default-and-wrappers-that-change-the-line-2026-12-31), before the last corrections; D07_refused_and_the_editor_goes_on, D11_hook_that_undoes, D11_wrapper_that_holds, D15 and D16 not run |
+| S01 to S06 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_..., S06_... | [pass](#true-messages-and-the-last-word-2026-12-31) | [pass](#display-off-by-default-and-wrappers-that-change-the-line-2026-12-31) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |
@@ -1293,7 +1294,7 @@ twelve combinations with Oh My Zsh or Powerlevel10k, and 12 in the other sevente
 | Run | Every start hangs | Without this rule | Before it in the job | Limit of the job |
 | --- | ---: | ---: | ---: | ---: |
 | quick, 49 tests | 8.3 min, measured | about 21 min, calculated | about 10.5 min | 30 min |
-| complete, 224 tests | about 12 min, calculated | about 80 min, calculated | about 1 min | 45 min |
+| complete, 224 tests | about 12 min, calculated | about 80 min, calculated | about 1 min | then 45 min, now 75 |
 
 The quick run was measured on 2026-12-31 on macOS 27.2 arm64, with a plugin that never returns
 in the place of expipe: 49 tests failed, none passed. The time before it is that of the public
@@ -1306,8 +1307,8 @@ the choice of a key. It now has 517 tests, 65 of them in the quick run, and more
 quick run takes about two minutes longer on the same Mac, and so does one in which every start hangs, by
 calculation; with about 16 minutes before it, the job would still end inside its limit. A complete
 run took 44 minutes there. A runner of GitHub needed about nine tenths of the Mac's time for the earlier quick
-run, so a complete run can be expected to take about 40 minutes, close to the limit of 45. If the frameworks
-hang as well, it would not end in time. The complete run has not been repeated on GitHub.
+run, so a complete run can be expected to take about 40 minutes. That was close to the limit of its job, which
+is now 75 minutes and also leaves time for frameworks that hang. The complete run has not been repeated on GitHub.
 
 ### Supported keymaps
 

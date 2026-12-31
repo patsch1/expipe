@@ -280,13 +280,13 @@ run 3 minutes 20 seconds, and the seven jobs of the complete matrix 69 minutes 4
 together, 16 of the 74 counted minutes on macOS. The other numbers are estimates from
 these. The suites have grown since: on one Mac `make ci` went from 9 to 15 minutes and the quick
 compatibility run from 4 to about 6 minutes, and the complete compatibility suite now takes 44. The table allows for that, but
-none of it was measured on GitHub's runners, and the complete suite may come close to the limit of
-its job, 45 minutes. Also since then the macOS job runs one ExUnit case per core
+none of it was measured on GitHub's runners. Also since then the macOS job runs one ExUnit case per core
 (`EXPIPE_TEST_MAX_CASES`) instead of two, which is expected to take longer and was not
 measured for this table; the Linux jobs keep ExUnit's default.
 
 The job with the complete compatibility suite is stopped after 75 minutes, not after 45 as before:
-the suite has grown to more than 500 tests, which took 44 minutes on a Mac (M1 Pro). The limit of
+the suite has grown to 517 tests. Without the four of the first start of a framework it took
+44 minutes on a Mac (M1 Pro). The limit of
 each test is the same as before.
 
 `scripts/ci-changes.sh` holds the rules. Ask it what a branch would get:

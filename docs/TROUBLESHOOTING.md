@@ -134,8 +134,10 @@ interactive shells.
 
 | Message | What to do |
 | --- | --- |
-| `lists, jobs, heredocs and compound commands are not supported before \|>` | Group the producer and use the CLI: `(printf x && printf y) \| expipe 'String.upcase()'` |
-| `\|> works on a single line only; use: ...` | Join the lines, or use the CLI. Newlines at the end, as after pasting a copied line, do not count: such a line runs |
+| `lists, jobs, heredocs and compound commands are not supported before \|>` | Put a list into a group: `(printf x && printf y) \|> String.upcase()`. In `a && b \|> f()` the pipe would belong to `b` only. For loops, jobs and heredocs use the CLI: `for i in 1 2; do echo $i; done \| expipe 'lines()'` |
+| `\|> must stand after the closing ) of the group` | Close the group before `\|>`; inside a group, use the CLI |
+| `the shell command before \|> must be on a single line` | Join the lines up to the first `\|>`, or use the CLI |
+| `these lines are not clearly one Elixir expression` | End a line with `\|>` or begin the next one with it, and close all brackets and quotes. Comments are not accepted. Two commands must be pasted one by one |
 | `\|> works on a single line only; press Ctrl+C to cancel the continuation lines` | There is a `\|>` in a multi-line command, typed (also in a heredoc body) or from a history event; press Ctrl+C and enter it on one line |
 | `put a space on both sides of \|>` | Write ` \|> ` with spaces |
 | `missing shell command before \|>`, `missing Elixir expression after \|>`, `missing command before \|>`, `missing command in the pipeline before \|>`, `missing redirection target before \|>` | Complete the line |
@@ -342,8 +344,11 @@ its own; the others are in the lists.
 
 ### The line
 
-- Zsh only; Bash is not supported. One physical line; no lists, compound
-  commands or heredocs before `|>`.
+- Zsh only; Bash is not supported. Before `|>` only commands, pipelines and groups of them, on
+  one line; no lists outside of a group, loops, jobs or heredocs.
+- The expression can go on over several lines only if it is clearly one; a few valid ones
+  are [refused](SPEC.md#1-user-interaction). Enter does not start a new line; Alt+Enter does,
+  or in vi mode Ctrl+V Ctrl+J.
 - Input is buffered until EOF; no streaming mode.
 - Text that is evaluated later, in `eval`, an alias or `zsh -c`, is not checked for `|>`; see
   [Trust boundary](USAGE.md#trust-boundary).

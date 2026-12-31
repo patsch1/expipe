@@ -567,8 +567,8 @@ test_C04_unsupported_producer_refused() {
   t_refused "$p || $p |> victim" 'not supported'
   t_refused "$p; $p |> victim" 'not supported'
   t_refused "$p & $p |> victim" 'not supported'
-  t_refused "{ $p; } |> victim" 'not supported'
-  t_refused "($p) |> victim" 'not supported'
+  t_refused "{ $p; $p } && $p |> victim" 'not supported'
+  t_refused "($p); $p |> victim" 'not supported'
   t_refused "if true; then $p; fi |> victim" 'not supported'
   t_refused "for i in 1; do $p; done |> victim" 'not supported'
   t_refused "$p <<EOF |> victim" 'not supported'
@@ -1667,14 +1667,14 @@ test_C04_direct_accept_line_refused() {
     " $m"                     'expipe: missing shell command before |>'
     "$p |>"                   'expipe: missing Elixir expression after |>'
     $' \t true && '"$p 'ä \\n %s %% \\\\ !' $m \\"$'\t ' 'expipe: lists, jobs, heredocs'
-    "true"$'\n'"$p $m"        'expipe: |> works on a single line only'
+    "true"$'\n'"$p $m"        'expipe: the shell command before |> must be on a single line'
   )
   for l msg in "${(@)lines}"; do
     case $msg in
       (*heredocs) msg+=" and compound commands are not supported before |>; use: ... | expipe '...'" ;;
       (*substitution) msg+=" is not supported; use the CLI there: \$(... | expipe '...')" ;;
       (*'before >') msg+="; write ' |> ' with spaces or separate the tokens" ;;
-      (*only) msg+="; use: ... | expipe '...'" ;;
+      (*'single line') msg+="; use: ... | expipe '...'" ;;
     esac
     _t_direct "$l" "$msg"
     T_OUT=
@@ -1745,11 +1745,13 @@ test_U01_pasted_trailing_newline_runs() {
 test_U01_other_newlines_stay_refused() {
   t_session
   local l
-  for l in $'\nprintf abc |> String.upcase()' $'printf abc |> String.upcase()\n|> lines()' \
+  for l in $'\nprintf abc |> String.upcase()' $'printf abc |> String.upcase()\nlines()' \
            $'printf abc |> String.upcase()\n \n' $'true\nprintf abc |> String.upcase()\n'; do
     _t_paste "$l"
     T_OUT=
-    t_enter_refused; t_expect_buffer "$l"; t_visible 'works on a single line only'
+    t_enter_refused; t_expect_buffer "$l"
+    if [[ $l == printf* ]]; then t_visible 'not clearly one Elixir expression'
+    else t_visible 'must be on a single line'; fi
     t_type $'\C-C'; t_settle 0.1
   done
   _t_paste $'printf abc |>\n'
@@ -1781,12 +1783,12 @@ test_U01_ordinary_paste_like_stock() {
 test_U05_multiline_paste_names_the_single_line_rule() {
   t_session
   local l
-  for l in $'printf abc\n|> lines()\n|> length()' $'printf abc |>\nlines() |>\nlength()' \
-           $'printf abc\n  |> lines()\n  |> length()' $'printf abc |> lines()\n|> length()\n'; do
+  for l in $'printf abc\n|> lines()\n|> length()' $'printf abc\n  |> lines()\n  |> length()' \
+           $'printf abc\n|> lines() |>\nlength()'; do
     _t_paste "$l"
     T_OUT=
     t_enter_refused; t_expect_buffer "$l"
-    t_visible "expipe: |> works on a single line only; use: ... | expipe '...'"
+    t_visible "expipe: the shell command before |> must be on a single line; use: ... | expipe '...'"
     [[ $REPLY != *'space on both sides'* ]] || t_fail "the message about spaces is shown"
     t_type $'\C-C'; t_settle 0.1
   done

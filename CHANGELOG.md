@@ -33,6 +33,10 @@ have no dates: the date of a release is the date of its tag, listed on the
   loading, fzf, Atuin, zsh-history-substring-search and zsh-autocomplete. What to expect with
   them, and why expipe itself should not be deferred, is in
   [COMPATIBILITY.md](docs/COMPATIBILITY.md#plugin-managers-and-history-tools).
+- Groups before `|>`: `(printf a; printf b) |> String.upcase()` and
+  `{ printf a; printf b; } |> String.upcase()`. A list without a group, `a && b |> f()`, stays refused
+  ([details](docs/USAGE.md#groups-and-several-lines), [#3](https://github.com/patsch1/expipe/issues/3)).
+- The Elixir part can go on over several lines if it is clearly one expression.
 
 ### Changed
 

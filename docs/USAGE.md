@@ -60,6 +60,29 @@ has the same CLI. The screen shows this command, too, unless you
 set it to keep the typed line; Up brings the line back as you typed it.
 See [What the screen shows](#what-the-screen-shows) and [History](#history).
 
+### Groups and several lines
+
+To send the output of several commands to Elixir, group them:
+
+```text
+(printf a; printf b) |> String.upcase()
+```
+
+`{ printf a; printf b; } |> ...` does the same. As in every pipeline of Zsh, a `cd` or an assignment
+in a group does not change your shell. Without the group, `a && b |> f()` is refused:
+in the shell the pipe would belong to `b` only.
+
+A long expression can go on over several lines. Paste it, or press Alt+Enter for a new line (in vi mode, where that does not work, Ctrl+V and then Ctrl+J):
+
+```text
+cat file.json |>
+  json() |>
+  Enum.map(& &1["name"])
+```
+
+The first `|>` must be on the line of the shell command. After that, a line ends with `|>` or another
+operator, or the next one begins with `|>`, or a bracket is open. Otherwise the line is refused: it could be the next command.
+
 ## CLI
 
 ```text

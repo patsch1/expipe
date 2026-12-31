@@ -262,36 +262,88 @@ _expipe_scan() {
     _expipe_msg="expipe: missing shell command before |>"; return 0
   elif [[ -z ${suf//[$hw$'\n']/} ]]; then
     _expipe_msg="expipe: missing Elixir expression after |>"; return 0
-  elif [[ ${s%%$'\n'#} == *$'\n'* ]]; then     # newlines at the end are no lines
+  elif [[ $pre == *$'\n'* ]]; then
     REPLY=refuse
-    _expipe_msg="expipe: |> works on a single line only; use: ... | expipe '...'"
+    _expipe_msg="expipe: the shell command before |> must be on a single line; use: ... | expipe '...'"
     return 0
-  elif [[ $pre != *[$hw] || $suf != [$hw]* ]]; then
+  elif [[ $pre != *[$hw] || $suf != [$hw$'\n']* ]]; then
     _expipe_msg="expipe: put a space on both sides of |>"; return 0
   fi
+  suf=${suf%%$'\n'#}                             # newlines at the end are no lines
+  # The next line can also be the next command of a paste.
+  if [[ $suf == *$'\n'* ]] && ! _expipe_term "$suf" whole; then
+    REPLY=refuse
+    _expipe_msg="expipe: these lines are not clearly one Elixir expression; connect them with |>, join them, or use: ... | expipe '...'"
+    return 0
+  fi
+  _expipe_producer
+}
+
+# Classify the command before the boundary, whose tokens are in `reply` (with the two of
+# the boundary at the end); REPLY and _expipe_msg as for _expipe_scan. It may be
+# a pipeline whose stages are simple commands or groups, `(...)` or `{...}`. A list may
+# stand in a group only: after `a && b` a pipe belongs to `b` alone. `nest` holds the
+# closing brackets of the open groups, the innermost first. `seg` says what may follow:
+# 0 anything (in a command), 1 only a command, 2 a command or the end of the group
+# (after `;`), 3 only redirections (after a group), 4 a simple command or, in a
+# group, its end (after an assignment or a precommand modifier).
+_expipe_producer() {
+  local w nest=
+  local -i seg=1 redir=0
   REPLY=refuse
   _expipe_msg="expipe: lists, jobs, heredocs and compound commands are not supported before |>; use: ... | expipe '...'"
   for w in "${(@)reply[1,-3]}"; do
     case $w in
-      ('|'|'|&')
-        (( seg )) && { REPLY=error _expipe_msg="expipe: missing command in the pipeline before |>"; return 0 }
-        seg=1; continue ;;
-      (';'|'&'|'&&'|'||'|'&!'|'&|'|';;'|';&'|';|'|'<<'|'<<-'|'('|')'|'{'|'}'|'()'|'[['|']]'|'(('*|*'=(')
-        return 0 ;;
+      ('&'|'&!'|'&|'|';;'|';&'|';|'|'<<'|'<<-'|'()'|'[['|']]'|'(('*|*'=(') return 0 ;;
+      (';'|'&&'|'||') [[ -n $nest ]] || return 0 ;;
+      ('|'|'|&'|'('|'{'|')'|'}') ;;
+      (*) # A word, or a redirection and its target.
+        if (( redir )); then redir=0; continue; fi
+        if [[ $w == [0-9]#[\<\>\&\|\!]## && $w == *[\<\>]* ]]; then
+          redir=1
+          (( seg == 3 )) || seg=0
+          continue
+        fi
+        case $seg:$w in
+          (0:*) ;;
+          (3:*|?:(if|for|foreach|while|until|repeat|case|select|function|coproc)) return 0 ;;
+          # Precommand modifiers and assignments keep the command position.
+          (4:(time|'!')) ;;
+          (?:(time|'!')) seg=1 ;;
+          (?:(noglob|nocorrect|command|builtin|exec|-|[[:IDENT:]]##=*)) seg=4 ;;
+          (*) seg=0 ;;
+        esac
+        continue ;;
     esac
-    if (( seg )); then
-      case $w in
-        (if|for|foreach|while|until|repeat|case|select|function|coproc) return 0 ;;
-        # Precommand modifiers and assignments keep the command position.
-        (time|'!'|noglob|nocorrect|command|builtin|exec|-|[[:IDENT:]]##=*) continue ;;
-      esac
-      seg=0
+    if (( redir )); then
+      REPLY=error _expipe_msg="expipe: missing redirection target before |>"; return 0
     fi
+    case $w in
+      ('('|'{') (( seg == 1 || seg == 2 )) || return 0
+        if [[ $w == '(' ]]; then nest=")$nest"; else nest="}$nest"; fi
+        seg=1 ;;
+      (')'|'}') [[ $nest == "$w"* ]] || return 0
+        # With these options `}` is an ordinary word there.
+        [[ $w == ')' ]] || (( seg )) || (( ! ${_expipe_on[(I)ignore(|close)braces]} )) || return 0
+        if (( seg == 1 )); then
+          REPLY=error _expipe_msg="expipe: missing command in the group before |>"; return 0
+        fi
+        nest=${nest[2,-1]} seg=3 ;;
+      (*) # an operator
+        if [[ $seg == [12] || $seg$w == 4\|(|\&) ]]; then
+          REPLY=error _expipe_msg="expipe: missing command in the ${${nest:+group}:-pipeline} before |>"
+          return 0
+        fi
+        seg=1
+        [[ $w != ';' ]] || seg=2 ;;
+    esac
   done
-  if (( seg )); then
-    REPLY=error _expipe_msg="expipe: missing command before |>"
-  elif [[ ${reply[-3]} == [0-9]#[\<\>\&\|\!]## && ${reply[-3]} == *[\<\>]* ]]; then
+  if [[ -n $nest ]]; then
+    _expipe_msg="expipe: |> must stand after the closing ${nest[-1]} of the group; inside it, use: ... | expipe '...'"
+  elif (( redir )); then
     REPLY=error _expipe_msg="expipe: missing redirection target before |>"
+  elif (( seg == 1 || seg == 4 )); then
+    REPLY=error _expipe_msg="expipe: missing command before |>"
   else
     REPLY=ok
   fi
@@ -304,8 +356,11 @@ _expipe_scan() {
 # `nest` holds what is open, two characters each, the innermost first: b and i with
 # the closing bracket for a bracket and an interpolation; q, s and S with the
 # delimiter for quotes and for sigils with and without interpolation. `op` is the operator directly before the token.
+# A newline outside of brackets after a complete term ends the expression, unless the
+# next line begins with `|>`: status 1. With $2, Enter asks: is $1 one whole expression?
+# Then no bracket may be open either.
 _expipe_term() {
-  (( $#1 <= 2000 )) || return 1                 # keep a key press short
+  (( $#1 <= ${${2:+10000}:-2000} )) || return 1  # keep a key press short
   setopt localoptions extendedglob multibyte
   local c op= top nest=
   local -A close=('(' ')' '[' ']' '{' '}' '<' '>')
@@ -315,7 +370,7 @@ _expipe_term() {
     local MATCH MBEGIN MEND
     t=(${(0)1//(#m)([[:alnum:]_]##|[$' \t']##|?)/$MATCH$'\0'})
   } "$1"
-  local -i i n=$#t ok=0
+  local -i i j n=$#t ok=0
   for (( i = 1; i <= n; i++ )); do
     c=$t[i] top=${nest[1,2]}
     if [[ $top == [qsS]* ]]; then
@@ -330,6 +385,16 @@ _expipe_term() {
     fi
     case $c in
       ([$' \t']*) op= ;;
+      ($'\n') op=
+        [[ -z $nest ]] || continue
+        for (( j = i + 1; j <= n; j++ )); do [[ $t[j] == [$' \t\n']* ]] || break; done
+        if (( ok )); then
+          [[ $t[j]$t[j+1] == '|>' ]] || return 1
+        else                                      # `;` and `&` end a shell command
+          [[ $t[i-1] != [$' \t']* ]] || i+=-1
+          [[ $t[i-1] != \; && $t[i-2]$t[i-1] != [^\&]\& ]] || return 1
+        fi
+        i=j-1 ;;                                  # all blank lines at once
       ([[:alnum:]_]*) ok=1
         if [[ $c != [0-9]* && ( $t[i+1] == \? || $t[i+1] == \! && $t[i+2] != '=' ) ]]; then
           [[ $c != [[:upper:]]* ]] || return 1
@@ -347,7 +412,7 @@ _expipe_term() {
         nest="q$c$nest" ;;
       (\?) i+=1 ok=1 op=                          # a character: `?a`, `?\n`
         [[ $t[i] == \\ ]] && { i+=1; [[ $t[i] != [xu] ]] || return 1 }
-        [[ $t[i] == [^$' \t'] ]] || return 1 ;;
+        [[ $t[i] == [^$' \t\n'] ]] || return 1 ;;
       (\~) if [[ $op == '=' ]]; then op='=~'; continue; fi
         [[ $op != *[\<=] || $op == ([=\!]=(|=)|[\<\>]=) ]] || return 1    # `<<~`, `|>=~`
         [[ $t[i+1] == ([a-z]|[A-Z][A-Z0-9]#) && $t[i+2] == [\"\'/\|\(\[\{\<] ]] || return 1
@@ -357,7 +422,7 @@ _expipe_term() {
       (*) return 1 ;;                             # a comment, or not Elixir
     esac
   done
-  (( ok )) && [[ $nest != *[iqsS]* ]]
+  (( ok )) && [[ $nest != *[iqsS]* && ( -z $2 || -z $nest ) ]]
 }
 
 # Executable named $1 on PATH. The command hash table can miss commands
@@ -410,7 +475,7 @@ _expipe_cli() {
 _expipe_lower() {
   setopt localoptions extendedglob
   local arg=${${1[_expipe_off+2,-1]}%%$'\n'#}
-  [[ $arg == ' '[^$' \t']* ]] && arg=${arg[2,-1]}
+  [[ $arg == ' '[^$' \t\n']* ]] && arg=${arg[2,-1]}
   REPLY="${1[1,_expipe_off-1]}| $2 '|>' ${(qq)arg}"
 }
 
@@ -953,7 +1018,7 @@ _expipe_view() {
   [[ ${reply[1]} == '|' && ${reply[3]} == "'|>'" ]] || return 1
   pre=${1%"${(j: :)reply}"} arg=${(Q)reply[4]}
   [[ $pre != $1 ]] || return 1
-  [[ $arg == [$' \t']* ]] || arg=" $arg"
+  [[ $arg == [$' \t\n']* ]] || arg=" $arg"
   _expipe_scan "$pre|>$arg"
   [[ $REPLY == ok && $_expipe_off == $(( $#pre + 1 )) ]] && _expipe_cli || return 1
   _expipe_lower "$pre|>$arg" "${reply[1]}"

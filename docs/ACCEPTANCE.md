@@ -155,6 +155,23 @@ Added 2026-12-30.
 | S05 | 3,000 and 20,200 entries from expipe; a text that every stored entry contains and no typed line does; the same line 300 times; a text that begins or ends inside ` \|> ` | The number of entries that are converted stays small (counted, not timed). A suggestion looks at the newest 20,000 entries, also if the texts at that distance come again later, and never suggests an ignored entry; a search looks at all. |
 | S06 | 230 entries that look like a match and are none, before a real one; every kind of entry that recall shows as stored although it has the shape of one of expipe, with 34 search texts, compared with a look at each entry | The search stops after 100, says that it can go on, and does so at the next press. Search and suggestions find exactly what the comparison finds. |
 
+## G · Groups and several lines
+
+Added 2026-12-31 ([#3](https://github.com/patsch1/expipe/issues/3)); the reasons are in
+[DESIGN.md](DESIGN.md#groups-lists-and-several-lines).
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| G01 | Run `( ... )` and `{ ...; }` before `\|>`, nested, with lists, redirections, `cd`, assignments, `exit`, failing commands and brackets in quotes; the same pipelines in a stock shell; with `PIPE_FAIL` and an ERR trap | Input of the CLI, `$?`, `$pipestatus`, executed command, history file, directory, variables and files are the same as in the stock shell. One call for each line. |
+| G02 | Write a group with §, recall it, run it again, also in a shell without the plugin | The line is shown as typed; the same command runs. |
+| G03 | `\|>` in a group, an unclosed group, a list after a group, jobs, loops and `always` in or after one, words after one | Refused, nothing runs, no file changes, the line stays. |
+| G04 | Random token sequences that the scanner accepts, run in Zsh | Each one is a pipeline that calls the CLI once, in the shell itself. |
+| G05 | Paste an expression over several lines, with `\|>` at the ends or starts of lines, `fn` over lines, a string over lines, tabs and empty lines; recall, a new shell, a shell without the plugin; `HIST_REDUCE_BLANKS`, `SHARE_HISTORY`, `r` | The paste runs nothing. The CLI gets the text byte for byte, once per Enter. Up shows the lines as typed. |
+| G06 | Look at the screen after Enter on such an expression | All lines stay as typed, once; the generated command is not drawn. |
+| G07 | Paste two commands, an unfinished expression, one with a comment, a shell command over several lines | Refused, nothing runs, no file changes, the text stays. |
+| G08 | The examples of the issue with the real CLI | The results of the expressions. |
+| G09 | Type such an expression with Alt+Enter and §; accept one with a widget that calls `zle .accept-line` | § inserts the operator after a complete term; the line is lowered as with Enter. |
+
 ## N · Nested markers
 
 Added 2026-12-28, after the same review had found that Zsh could execute a `|>` inside a
@@ -203,7 +220,7 @@ configurations, versions, results and limits are in
 | ID | Exercise | Acceptance |
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
-| K02 | Line editor hooks, key, choosing a key, vi command mode, paste, continuation lines, history, search by the typed line, a chosen key together with the typed line in suggestions, search and on the screen, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K02 | Line editor hooks, key, choosing a key, vi command mode, paste, groups and expressions over several lines, continuation lines, history, search by the typed line, a chosen key together with the typed line in suggestions, search and on the screen, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
 | K03 | antidote and zinit load the other plugins after the first prompt, and expipe either at once or in the same way. Run K01 and the K02 cases for hooks, keys, paste, history, suggestions, search, the screen and a chosen key; read the startup file again. The configurations of K04 to K06 run K01 and most of these K02 cases, too | As in K01 and K02 once the plugins are loaded. expipe prints nothing. Reading the startup file again leaves one call per Enter |
 | K04 | fzf: Ctrl+R with a part of the entry and with the whole line as typed, Enter, Esc; Ctrl+T, `**` with Tab, Alt+C with an unfinished ` \|> ` line | The entry comes into the line as the stored command and runs once; Up then shows it as typed. Esc and Alt+C keep the typed line. A chosen file is the input of the expression |
 | K05 | Atuin: Ctrl+R, Tab, Enter, Esc; Up in its default configuration; its suggestions, and those of expipe after it | The chosen entry is the stored command and runs once, with Enter at once. Esc keeps the typed line |
@@ -217,11 +234,11 @@ after the shell command.
 
 | ID | Action | Acceptance condition |
 | --- | --- | --- |
-| U01 | Paste a `\|>` line that ends with one or more newlines (bracketed paste) and press Enter | Nothing runs before Enter. The line runs once; history and recall are those of the typed line. A newline anywhere else is refused as before. Ordinary lines behave as in a stock shell. |
+| U01 | Paste a `\|>` line that ends with one or more newlines (bracketed paste) and press Enter | Nothing runs before Enter. The line runs once; history and recall are those of the typed line. A newline before the command, or before a line that does not continue the expression, is refused. Ordinary lines behave as in a stock shell. |
 | U02 | Call a misspelled function of an existing module, one-shot and warm | The error names similar functions with their arity. No argument and no stack trace. A behaviour whose code raises does not replace the error. A missing module and other exceptions are reported as before. |
 | U03 | Put `> out.txt`, `> out`, `>> out`, `2>/dev/null`, `< in.txt`, `\| grep x` or `&` after the expression | The same error and exit status as before, then one hint. No hint for ordinary Elixir errors, runtime errors and valid expressions with `>` or `\|`. A failing expression of tens of kilobytes is reported without delay. |
 | U04 | `printf 1 \|> Enum.count()` | The same error, then one hint to divide the input. No hint for other values or protocols. |
-| U05 | Paste several lines whose continuation lines start with `\|>`, indented or not, or whose lines end with `\|>` | Refused with the single-line message. |
+| U05 | Paste several lines, the shell command alone on the first one and `\|>` at the start of the next, indented or not | Refused with the message that the shell command must be on a single line. (With the first `\|>` on the first line: G05.) |
 | U06 | `expipe-zsh key F5`, `EXPIPE_KEY=F5`, `EXPIPE_KEY=off` | Status 2 and a message with the `bindkey` notation, the previous key stays. At load time the message is printed once and no key is bound; `off` binds none without a message. Single characters, control and escape sequences and non-ASCII keys are accepted. |
 | U07 | `printf 'a b\n' \|> grep app` | The warning about the ambiguous pipe ends with a complete sentence. |
 | U08 | Press § after complete stages (`printf abc§String.trim()§String.upcase()`), also after a boundary typed by hand, with a custom key and with text to the right; in strings, charlists, sigils, comments, characters and interpolations; after an incomplete term; twice in a later stage; in a paste and after Ctrl+V | Each press after a complete term inserts one ` \|> ` without doubled spaces. Everywhere else, and in doubt, the key is literal. The CLI gets the whole chain as one argument, the producer runs once per Enter, Up shows the typed line and Enter runs it again. |
@@ -769,6 +786,7 @@ each of these runs.
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
 | D01 to D16 | display: D01_... to D16_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
 | S01 to S06 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_..., S06_... | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
+| G01 to G09 | syntax: G01_... to G09_... · scan: SCAN_boundary_table, SCAN_braces_follow_user_options | [pass](#groups-and-several-lines-2026-12-31) | not run |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |

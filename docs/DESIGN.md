@@ -127,10 +127,11 @@ costs a message; a wrong pass could overwrite a file. SPEC section 2 lists the
 known wrong refusals; ACCEPTANCE.md describes the random comparison with stock
 Zsh that found many of these cases.
 
-The tokens before the boundary are then classified. Lists (`;`, `&&`, `||`,
-`&`), heredocs, compound commands, subshells and braces, array assignments
-and multi-line buffers are refused with a message, before anything runs. An
-operator glued to the marker (`||>`, `>|>`, `&|>`) is refused as ambiguous,
+The tokens before the boundary are then classified by `_expipe_producer`: a pipeline
+whose stages are simple commands or groups. Lists outside of a group, background jobs,
+heredocs, other compound commands, array assignments and shell code over several lines are
+refused with a message, before anything runs
+([the reasons](#groups-lists-and-several-lines)). An operator glued to the marker (`||>`, `>|>`, `&|>`) is refused as ambiguous,
 because stock Zsh would redirect into a file named after the suffix.
 
 The § key uses the same lexer: it inserts ` |> ` only when a sentinel word
@@ -156,6 +157,80 @@ With more than 2,000 characters after the boundary the key is literal without a
 look. The scanner was compared with Elixir's own tokenizer on every prefix of the
 example lines and on random token sequences; SPEC section 1 lists the cases in
 which it is wrong.
+
+## Groups, lists and several lines
+
+Up to 0.1.0-rc.1 the shell part was one simple command or pipeline, and the whole line one
+physical line ([#3](https://github.com/patsch1/expipe/issues/3)). This is what was found for
+each further form, and what was decided. The statements about Zsh were checked with 5.9 and 5.9.3
+on macOS.
+
+| Form | What one expects | What Zsh does with the same pipeline | Decision |
+| --- | --- | --- | --- |
+| `(a; b) \|> f()` | f gets the output of both | the same: `(a; b) \| c` | supported |
+| `{ a; b; } \|> f()` | the same | the same. Zsh runs the group in a child process, as every stage of a pipeline but the last: `cd`, assignments and `exit` in it do not reach the shell | supported |
+| `a && b \|> f()`, `a \|\| b`, `a; b` | often: f gets the output of both | the pipe belongs to `b` only; `a` writes to the screen, and f does not run at all if `a` fails | refused; write a group |
+| `a & b \|> f()` | unclear | `a` is a job of its own, the pipe belongs to `b` | refused |
+| `a \|>⏎ f() \|>⏎ g()`, or `\|>` at the start of the next line | one expression, as in an Elixir file | no counterpart | supported if the lines are clearly one expression |
+| `a⏎ \|> f()` | the same as on one line | the newline ends the command `a`; a line cannot begin with `\|` | refused |
+| `(a⏎ b) \|> f()` | f gets the output of both | the newline is a `;` | refused; write `;` |
+| `for`, `while`, `if`, `case` before `\|>` | f gets all output | the same | refused; the CLI takes them |
+| `a <<E \|> f()`, then the body | the body is the input of `a` | the same | refused; `<<<` or the CLI |
+
+More on what matters for each of them:
+
+| | Groups | Lists | Expression over several lines | Heredoc |
+| --- | --- | --- | --- | --- |
+| Status, `pipestatus` | the group is one stage; its status is that of its last command | of the pipeline after the operator; if that does not run, of `a`, with one element | as on one line | as on one line |
+| Side effects | none in the shell, for both kinds | `a` runs in the shell itself, so `cd x && ls \|> f()` stays in `x` | none | none |
+| History | one entry, `(a; b) \| expipe '\|>' 'f()'`; valid in every shell; Up shows the typed line | would be one entry | one entry, whose quoted word holds the newlines; Up shows the lines as typed | the entry would end with the body, not with the call, so Up could not show the typed line |
+| Quotes | Zsh's lexer finds the closing bracket, so `(printf ')')` is no problem | no problem | a string can go on over lines | the lexer reads the body as commands, so a quote in it changes what follows |
+| Unfinished input | `(a \|> f()` is refused and stays in the editor | | `f() \|>⏎ g(` is refused and stays in the editor | Zsh asks for the body after the line has been accepted |
+| Unambiguous | yes | no | if a line cannot also be the next command | no: is the next line body or expression? |
+| Other plugins | nothing special | nothing special | Zsh leaves a paste, or Alt+Enter, in one buffer; tested with highlighters and suggestions | the body comes at the `PS2` prompt, where the first line can no longer be changed |
+
+**Lists.** `a && b |> f()` has two meanings that both make sense: that of the shell, and "all of
+it". There were three options:
+
+- *Refuse it* and ask for a group. Nothing runs, and `(a && b) |> f()` says which one is meant.
+  This is the present state.
+- *Follow the shell.* The lowering would be trivial. But who expects the other meaning gets
+  a part of the data without any message, and `false && a |> f()` prints nothing at all.
+- *Add the group silently.* It would change the meaning of the shell part: `cd x && ls |> f()`
+  would no longer change the directory. It also could not be told from the first one in the
+  history.
+
+**Groups.** `_expipe_producer` goes over the tokens of Zsh's lexer once. It keeps the open
+brackets and whether a command may begin, must begin or cannot. A bracket is a group only where Zsh
+looks for a command; elsewhere it is part of a pattern or an error. In the group it accepts what it
+accepts outside, plus `;`, `&&` and `||`. It is stricter than Zsh in places: reserved words,
+`[[ ]]`, functions, `always` and `&` are refused, because the tokens alone do not show where such a
+construct ends (`(case x in a)`). A mistake here cannot make a file: the generated line holds no
+`|>` outside of quotes, so the worst case is a syntax error from Zsh. A test compares random
+sequences with Zsh itself.
+
+**Expressions over several lines.** The danger is a paste of two commands:
+
+```text
+printf abc |> f()
+rm notes.txt
+```
+
+As Elixir that is one expression and then another one. expipe rejects it, but only after the first
+command has run, and nobody meant the second line as Elixir. So `_expipe_term`, the scanner behind the
+key, reads the text and accepts a line break only inside of brackets or quotes, after an operator, or
+before a `|>`. A shell command cannot begin with that. A line that ends with `;` or a single `&` is refused.
+The expression must also be complete at the end. All in doubt is refused: comments, `"""`, a `do ... end`
+outside of brackets, and more than 10,000 characters. Elixir's other operators at the start of a line,
+such as `||` and `<>`, are not accepted: `&&` and `||` could belong to the shell.
+
+What this does not do: Enter after `cat file.json |>` does not open a second line. It is refused, as before;
+Alt+Enter makes one, or in vi mode Ctrl+V Ctrl+J. Opening a line on Enter would suit the form well, but it changes what Enter does, and an
+expression that is only wrong would then look like one that is not finished. At a `PS2` prompt
+every `|>` stays refused, because Zsh has read the earlier lines already and Up would bring them back in pieces.
+
+A shell command over several lines was left out because its newlines are part of the shell code:
+`a⏎ |> f()` would need the newline removed, so recall could not show the line as it was typed.
 
 ## History
 

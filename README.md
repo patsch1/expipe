@@ -288,8 +288,9 @@ anything longer than a line that you want to read again, write an `.exs` file.
   `tail -f app.log |> lines()` never prints anything. It is meant for input up to a few
   megabytes; [larger input](docs/USAGE.md#larger-input) works but is much slower than awk.
 - **Interactive use needs Zsh 5.9.** Elsewhere there is only the command `expipe`.
-- **A `|>` line is one physical line.** Lists (`a && b`), compound commands and heredocs are
-  not supported before `|>`; such a line is refused, and nothing runs.
+- **Before `|>` stands one line with a command, a pipeline or a group** such as `(a && b)`. Lists
+  without a group, loops and heredocs are refused, and nothing runs. The expression
+  [can go on over several lines](docs/USAGE.md#groups-and-several-lines).
 - **Everything after the first `|>` is Elixir**, up to the end of the line. `> out.txt`,
   `| grep` or `&` does not work there; use `COMMAND | expipe 'ELIXIR' > out.txt`.
 - **Each shell in which you use expipe keeps an Elixir VM running.** It takes

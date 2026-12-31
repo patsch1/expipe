@@ -135,6 +135,23 @@ _t_styles() { zstyle -L ':bracketed-paste*' paste-init; zstyle -L ':bracketed-pa
   [[ -n $b ]] || t_fail "no styles"
 }
 
+# --- Groups and expressions over several lines ---
+
+_c_syntax() {  # configuration order
+  c_session $1 $2
+  local on=$'\e[200~' off=$'\e[201~' l; local -i n=0
+  for l in '(printf a; printf b) |> f()' '{ printf a; printf b; } |> f()' \
+           $'printf ab |>\n  f() |>\n  g("x")'; do
+    t_type "$on$l$off"; c_settle; t_expect_buffer "$l"
+    t_run ''
+    (( ++n )); t_spy_calls; t_eq $REPLY $n "runs once"
+    t_eq "$(<$T/spy/$n.stdin)" ab "input"
+    t_type $'\e[A'; c_settle; t_expect_buffer "$l"
+    c_clear
+  done
+  t_spy_arg $n 2; t_eq "$REPLY" $'\n  f() |>\n  g("x")' "expression"
+}
+
 # --- Continuation lines ---
 
 _c_continuation() {  # configuration order
@@ -496,6 +513,7 @@ _c_magic_space() {  # configuration order
     paste 'plain omz as sh omz_full p10k_full vi_full'
     paste_dynamic 'omz omz_full'
     continuation 'plain omz p10k starship omz_full p10k_full vi_full'
+    syntax 'plain as sh fsh omz_full p10k_full vi_full'
     history "$C_CONFIGS $C_EXTRA"
     two_shells 'plain omz omz_full p10k_full'
     suggest 'as omz_full p10k_full starship_full vi_full omz_vi_full'

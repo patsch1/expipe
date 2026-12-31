@@ -241,10 +241,12 @@ _c_suggest() {  # configuration order
   c_line; t_eq "$REPLY" 'printf abc' "the suggestion is not run"
 }
 
-# With the strategy of expipe: suggestions as typed, also after a typed operator.
+# With the strategy of expipe: suggestions as typed, also after a typed operator. The display is
+# `typed`, so the generated command is not drawn after an accepted suggestion either.
 _c_suggest_typed() {  # configuration order
   c_session $1 $2 -a 'ZSH_AUTOSUGGEST_STRATEGY=(expipe history)'
   local l='printf abc |> String.upcase()'
+  t_run 'expipe-zsh display typed'; c_settle
   t_run "$l"
   t_type 'printf a'; c_settle; c_wait_post "${l#printf a}"
   t_type $'\e[C'; t_expect_buffer "$l"        # accept all

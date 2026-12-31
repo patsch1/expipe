@@ -792,6 +792,15 @@ test_W24_real_another_build_is_selected() {
   _w_answers three; _w_running "third build"
   t_eq "$W_INFO[ebin] $W_INFO[requests]" "$T/three/lib/expipe/ebin 1" "the first call is warm"
 
+  # EXPIPE_LIBEXEC selects the launchers, and with them the code beside them.
+  t_run "export EXPIPE_LIBEXEC=$T/two/lib/expipe/libexec"
+  _w_status
+  [[ $REPLY == *$'\ncli version: '$version$'\n'*$'\nwarning: '* ]] || t_fail "other launchers: $REPLY"
+  _w_answers two; _w_answers two; _w_running "code of the second build"
+  t_eq $W_INFO[ebin] $T/two/lib/expipe/ebin "the client of the third build runs it"
+  _w_status; [[ $REPLY != *warning* ]] || t_fail "the runtime is that of these launchers: $REPLY"
+  t_run 'unset EXPIPE_LIBEXEC'
+
   # And back, by PATH.
   t_run 'path=("${(@)path[2,-1]}")'
   _w_answers one; _w_answers one; _w_running "first build again"

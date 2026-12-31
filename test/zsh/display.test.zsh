@@ -898,6 +898,42 @@ for f in _expipe_lower _expipe_finish; do functions[_t$f]=$functions[$f]; functi
   t_eq "$seen[typed]" "$seen[command]" "the same with both displays"
 }
 
+# The boundary, as docs/SPEC.md describes it: code that has the last word in the line editor. Each row:
+# startup code after expipe, and what happens with `command` (as in 0.1.0-rc.1) and with `typed`:
+# 1, the command runs once; R, Zsh runs the typed line, which overwrites the file. $_t_l is that line.
+typeset -ga _d_last_word=(
+  # A line-finish hook that runs after that of expipe; the same hook before it.
+  'hook() { [[ $BUFFER != *abc* ]] || BUFFER=$_t_l }; add-zle-hook-widget line-finish hook'      R 1
+  'hook() { [[ $BUFFER != *abc* ]] || BUFFER=$_t_l }; add-zle-hook-widget -d line-finish _expipe_finish; add-zle-hook-widget line-finish hook; add-zle-hook-widget line-finish _expipe_finish'  1 1
+  # A wrapper of accept-line that writes the line and takes zle-line-finish away; and the redraw hook, too.
+  'zle -A accept-line old; wrap() { zle old; BUFFER=$_t_l; zle -N zle-line-finish noop }; zle -N accept-line wrap'  R 1
+  'zle -A accept-line old; wrap() { zle old; BUFFER=$_t_l; zle -N zle-line-finish noop; zle -N zle-line-pre-redraw noop }; zle -N accept-line wrap'  R R
+  # The last moment: around the finish widget, and in a redraw hook that runs after that of expipe.
+  'zle -A accept-line old; wrap() { zle old; zle -A zle-line-finish fin; zle -N zle-line-finish last }; last() { zle fin; BUFFER=$_t_l }; zle -N accept-line wrap'  R R
+  'hook() { [[ $KEYS != $'\''\r'\'' ]] || { zle -N zle-line-finish noop; BUFFER=$_t_l } }; add-zle-hook-widget line-pre-redraw hook'  R R
+  # expipe is unloaded before it has seen Enter.
+  'zle -A accept-line old; wrap() { expipe-zsh unload; zle old; }; zle -N accept-line wrap'  R R
+  # One trap function that takes the hooks away and fails, in expipe'\''s accept-line.
+  'TRAPUSR1() { zle -N zle-line-finish noop; zle -N zle-line-pre-redraw noop; return 1 }; functions[_t_low]=$functions[_expipe_lower]; _expipe_lower() { kill -USR1 $$; _t_low "$@" }'  R R
+)
+test_D16_last_word() {
+  local what n1 n2 n d
+  for d in command typed; do
+    for what n1 n2 in "${(@)_d_last_word}"; do
+      n=$n1; [[ $d == command ]] || n=$n2
+      T=; t_tmp; print keep > $T/work/f
+      t_session -e EXPIPE_DISPLAY=$d -a "autoload -Uz add-zle-hook-widget; noop() { : }; _t_l='printf abc |> f'; $what"
+      t_ready_count; local -i r=$REPLY
+      t_type 'printf abc |> f'; t_type $'\r'; t_wait_ready $(( r + 1 )); t_settle 0.1
+      t_spy_calls
+      if [[ $n == R ]]; then t_eq "$REPLY $(<$T/work/f)" '0 abc' "$d: Zsh runs the typed line: $what"
+      else t_eq "$REPLY $(<$T/work/f)" '1 keep' "$d: the command runs: $what"; fi
+      t_screen; [[ $REPLY != *'was not run'* ]] || t_fail "$d: said not to have run: $what"
+      t_exit
+    done
+  done
+}
+
 # The message that a line was not run is only for a line that was not run: else Enter, which it
 # asks for, runs the producer twice. The producer counts its runs.
 typeset -g _d_both='zle -N zle-line-finish noop; zle -N zle-line-pre-redraw noop'

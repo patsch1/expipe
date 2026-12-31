@@ -56,7 +56,8 @@ printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
 ```
 
 and Zsh runs it. The history has this command, which is safe to replay in any shell that
-has the same CLI. The screen and Up show the line as you typed it.
+has the same CLI. The screen shows this command, too, unless you
+set it to keep the typed line; Up brings the line back as you typed it.
 See [What the screen shows](#what-the-screen-shows) and [History](#history).
 
 ## CLI

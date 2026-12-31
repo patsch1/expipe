@@ -167,7 +167,7 @@ and the default. To keep the line as you typed it, see
 `accept-line`, if a `zle-line-finish` hook changes the line, if the line was a history event
 such as `!!`, after `accept-and-hold` in an incremental search, if `SH_GLOB` was set when the
 plugin was loaded, or if another plugin has wrapped `zle-line-finish` at an unlucky moment; then
-open a new shell. The right command has run in any case. [The complete list](SPEC.md#5-editor-quality)
+open a new shell. What the screen shows then is the command that has run. [The complete list](SPEC.md#5-editor-quality)
 
 **`expipe: this line was not run, because something replaced zle-line-finish`.** Another
 plugin or a trap took away the hooks of expipe while the line was being accepted. The line is
@@ -374,12 +374,15 @@ its own; the others are in the lists.
   whatever function is running, also expipe's. If one signal arrives while Enter is handled and
   another one right after it, Zsh can run the line as typed: the expression is not run, and
   `|> word` creates or overwrites a file `word`. This was seen only with signals sent on
-  purpose, with both values of `EXPIPE_DISPLAY`, and in 0.1.0-rc.1, too. Let such a function
+  purpose, with both values of `EXPIPE_DISPLAY`, and in 0.1.0-rc.1, too. One signal is enough if the
+  function also replaces the line editor hooks. Let such a function
   return 0, or use `trap 'COMMANDS' USR1` without `return`.
-- A plugin that wraps `accept-line`, puts the typed line back into the buffer afterwards and
-  replaces `zle-line-finish` as well makes Zsh run the line as typed, with the same consequence.
-  With `EXPIPE_DISPLAY=typed` it takes the redraw hook, too. No plugin that does this is known
-  ([the exact rule](SPEC.md#5-editor-quality)).
+- Another plugin that writes the typed line back into the buffer after Enter can make Zsh run it as
+  typed, with the same consequence. By default, and in 0.1.0-rc.1, a `zle-line-finish` hook that runs
+  after that of expipe is enough for that. With `EXPIPE_DISPLAY=typed` such a hook is harmless, but
+  not code that does it later still or takes both hooks of expipe away. Unloading expipe in a
+  wrapper of `accept-line`, before Enter reaches expipe, has this effect with both. No plugin that does any
+  of this is known ([the exact conditions](SPEC.md#5-editor-quality)).
 - With `EXPIPE_DISPLAY=typed`, a `zle-line-finish` hook of another plugin sees the typed line,
   and saves a raw `|>` if it saves the line; see [Hooks that read or change the accepted line](COMPATIBILITY.md#limitations).
 

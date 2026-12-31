@@ -32,9 +32,16 @@ brew trust --formula patsch1/expipe/expipe
 brew install --dry-run patsch1/expipe/expipe
 ```
 
-Without the first two, Homebrew refuses the dry run.
+Without the first two, Homebrew refuses the dry run. If you decide against expipe, take both
+back; `brew untap` alone would keep the trust:
+
+```sh
+brew untrust --formula patsch1/expipe/expipe
+brew untap patsch1/expipe
+```
+
 [The installation page](https://github.com/patsch1/expipe/blob/main/docs/INSTALL.md#look-at-the-plan-first)
-explains what trust means here, and how to take it back.
+explains what trust means here.
 
 For the Zsh integration add this line to your `~/.zshrc` and open a new shell. Nothing edits
 that file for you:
@@ -65,8 +72,9 @@ brew uninstall expipe
 brew untap patsch1/expipe
 ```
 
-By default `brew uninstall` also removes dependencies that nothing else needs, here Elixir
-and Erlang. To keep them, run `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall expipe`.
+The first command also ends the trust in the formula. By default it removes dependencies that
+nothing else needs as well, here Elixir and Erlang. To keep them, run
+`HOMEBREW_NO_AUTOREMOVE=1 brew uninstall expipe`.
 
 ## Tests
 

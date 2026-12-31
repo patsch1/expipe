@@ -186,8 +186,10 @@ On 2026-12-30, in the documentation ([Taps](https://docs.brew.sh/Taps),
   commands and the decision to users.
 - After `brew tap patsch1/expipe` alone, `brew install expipe` stops with `Refusing to load
   formula patsch1/expipe/expipe from untrusted tap patsch1/expipe`, and names the command
-  that helps: `brew trust --formula patsch1/expipe/expipe`. `brew untap` removes the trust.
-  *Seen.*
+  that helps: `brew trust --formula patsch1/expipe/expipe`. *Seen.*
+- `brew untap` does not remove the trust. `brew untrust --formula patsch1/expipe/expipe` does,
+  before or after it, and so does `brew uninstall expipe` after an installation. *Seen* on
+  2026-12-31 with 7.0.24 in a Linux container (arm64), with the public tap.
 - Homebrew reads the version `0.1.0-rc.1` from `.../archive/refs/tags/v0.1.0-rc.1.tar.gz`,
   and sorts `0.1.0-rc.1`, `0.1.0-rc.2`, `0.1.0-rc.10`, `0.1.0` in this order. So users of a
   candidate get the final release with `brew upgrade`. *Seen* with `brew ruby`.

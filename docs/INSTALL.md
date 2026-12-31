@@ -228,7 +228,17 @@ is short.
   cover this one formula. `brew trust patsch1/expipe` would cover everything that the tap has
   or will have; expipe does not need that.
 - In a script, without a terminal, `brew install` with the full name does not ask.
-- `brew untap patsch1/expipe` removes the tap and the trust.
+- **To take the trust back** after a look at the plan, without an installation:
+
+  ```sh
+  brew untrust --formula patsch1/expipe/expipe
+  brew untap patsch1/expipe
+  ```
+
+  `brew untap` alone keeps the trust: after the next `brew tap patsch1/expipe` Homebrew would
+  load the formula without a question. If expipe was installed, `brew uninstall expipe` removes
+  the trust by itself. `brew trust` lists what is trusted. Seen on 2026-12-31 with Homebrew
+  7.0.24 in a Linux container (arm64).
 
 What was tested, on which systems, and what was not, is recorded in
 [packaging/homebrew](../packaging/homebrew/README.md#what-was-verified). The file `expipe.rb` there is a
@@ -359,7 +369,8 @@ brew untap patsch1/expipe
 
 By default the first one also removes packages that were only installed for expipe, such as
 Elixir and Erlang; an Elixir that you installed yourself with `brew install elixir` stays. To
-keep them all, run `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall expipe`.
+keep them all, run `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall expipe`. It also ends the
+[trust](#look-at-the-plan-first) in the formula, which `brew untap` does not.
 
 Three things can remain:
 

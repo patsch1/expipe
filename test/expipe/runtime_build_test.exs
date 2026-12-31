@@ -34,11 +34,16 @@ defmodule Expipe.RuntimeBuildTest do
   end
 
   # The same with other numbers, compiled in a VM of its own.
-  defp rebuild(prefix, file, from, to) do
-    source = File.read!(Path.join(ProcessCase.root(), file))
-    assert [before, rest] = String.split(source, from)
+  defp rebuild(prefix, file, changes) do
+    source =
+      for {from, to} <- changes, reduce: File.read!(Path.join(ProcessCase.root(), file)) do
+        source ->
+          assert [before, rest] = String.split(source, from)
+          before <> to <> rest
+      end
+
     changed = Path.join(prefix, Path.basename(file))
-    File.write!(changed, [before, to, rest])
+    File.write!(changed, source)
     ebin = Path.join(prefix, "lib/expipe/ebin")
 
     assert {_, 0} =
@@ -51,14 +56,9 @@ defmodule Expipe.RuntimeBuildTest do
     prefix
   end
 
-  defp other_version(prefix) do
-    prefix
-    |> build()
-    |> rebuild(
-      "lib/expipe/cli.ex",
-      "@version Mix.Project.config()[:version]",
-      ~s(@version "#{@other}")
-    )
+  defp other_version(prefix, changes \\ []) do
+    version = {"@version Mix.Project.config()[:version]", ~s(@version "#{@other}")}
+    prefix |> build() |> rebuild("lib/expipe/cli.ex", [version | changes])
   end
 
   defp beam(prefix), do: Path.join(prefix, "lib/expipe/ebin/Elixir.Expipe.CLI.beam")
@@ -192,6 +192,45 @@ defmodule Expipe.RuntimeBuildTest do
     end
   end
 
+  # Its runtime would answer a check with a usage error.
+  test "W24 U14 --check is not answered by a build that does not know it", %{tmp_dir: d} = c do
+    new = build(Path.join(d, "new"))
+
+    option = ~S{["--check" | rest] -> parse_args(rest, true)} <> "\n"
+    old = other_version(Path.join(d, "old"), [{option, "\n"}])
+    env = [{"EXPIPE_DEBUG", "1"}]
+    File.write!(Path.join(d, "in"), "data")
+    failed = %{status: 3, out: "false\n", err: ""}
+    check = fn script -> sh(c, script, [A: old, B: new], env) end
+    # It is what the test takes it for.
+    assert %{status: 2, err: err} = check.(~S["$A" --one-shot --check 'lines()' <in])
+    assert err =~ "unknown option --check"
+
+    # Idle: refused, one-shot, and the second one is warm.
+    assert through(c, old) == answer(old)
+    %{"os_pid" => pid} = status(c.socket)
+    script = ~S["$B" --check 'then(&(&1 == "other"))' <in]
+    assert check.(script) == %{failed | err: @refused}
+    assert gone?(pid)
+    assert check.(script) == failed
+    assert %{"requests" => "1"} = status(c.socket)
+
+    # The way through a refusal and the launcher leaves the input of a wrong check alone.
+    for _ <- 1..2, do: assert(through(c, old) == answer(old))
+    r = check.(~S[{ "$B" --check 'Enum.map('; echo "$?"; cat; } <in])
+    assert %{status: 0, out: "2\ndata", err: @refused <> "expipe: 1:9: syntax error" <> _} = r
+
+    # Evaluating: the old one stays.
+    assert through(c, old) == answer(old)
+    %{"os_pid" => pid, "build" => id} = status(c.socket)
+    {:ok, conn} = connect(c.socket)
+    :ok = :gen_tcp.send(conn, request(["--", "String.upcase()"], build: id))
+    assert {:ok, "A"} = :gen_tcp.recv(conn, 0, 30_000)
+    assert check.(script) == %{failed | err: @refused}
+    assert %{status: 0, out: "ABC\n"} = result(conn, "abc")
+    assert %{"os_pid" => ^pid} = status(c.socket)
+  end
+
   # The expression reads a FIFO without a writer, which blocks Erlang's file server.
   # A runtime that was told to stop would end after 3 seconds.
   # Writes to the FIFO. If nobody reads it, because the runtime has ended, the writer
@@ -237,7 +276,7 @@ defmodule Expipe.RuntimeBuildTest do
   test "W24 so does one of another protocol version", %{tmp_dir: d} = c do
     a = build(Path.join(d, "a"))
     b = build(Path.join(d, "b"))
-    rebuild(b, "lib/expipe/runtime/protocol.ex", "@version 3\n", "@version 2\n")
+    rebuild(b, "lib/expipe/runtime/protocol.ex", [{"@version 3\n", "@version 2\n"}])
     pid = start_runtime(c.socket, [{"EXPIPE_EBIN", Path.dirname(beam(b))}])
     assert %{"protocol" => "2"} = status(c.socket)
 

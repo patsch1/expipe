@@ -988,6 +988,31 @@ test_D11_hook_that_undoes() {
   done
 }
 
+# The message names the right reason, and the display changes only if a hook was replaced: then
+# every line would come back.
+test_D15_reason() {
+  local D_RUNS D_NEXT x why
+  # Another line is accepted before the first one: expipe is asked again while a line is pending.
+  T=; _d_session -a 'zle -A accept-line old; wrap() { local save=$BUFFER; zle old; [[ $save != *abc* || -n $_t_done ]] || { _t_done=1; PREDISPLAY=; BUFFER="printf b |> g()"; zle old } }; zle -N accept-line wrap'
+  t_run 'printf abc |> f()'
+  _d_ran 'printf b |> g()' 1; t_expect_buffer 'printf abc |> f()'
+  t_visible 'expipe: this line was not run: another widget changed it after Enter'
+  t_run ''; _d_ran 'printf abc |> f()' 2
+  t_run 'expipe-zsh display > d'; t_file d; t_eq "$REPLY" $'display: typed\n' "after another line"
+  t_exit
+  # A trap that fails ends the hook of expipe, before and after it has given the widget back.
+  for x in _expipe_show_line _expipe_settle _expipe_unsignal; do
+    T=; _d_session -a 'TRAPUSR1() { return 1 }; functions[_t_orig]=$functions['$x']; '$x'() { [[ $_t_go != 1 || -z $_expipe_typed ]] || { _t_go=; kill -USR1 $$ }; _t_orig "$@" }'
+    t_run '_t_go=1'; t_run 'printf abc |> f()'
+    t_spy_calls; t_eq $REPLY 0 "$x: nothing ran"
+    t_expect_buffer 'printf abc |> f()'
+    t_visible 'expipe: this line was not run: Enter was interrupted'
+    t_run ''; _d_ran 'printf abc |> f()' 1
+    t_run 'expipe-zsh display > d'; t_file d; t_eq "$REPLY" $'display: typed\n' "after a trap in $x"
+    t_exit
+  done
+}
+
 # A hook that takes the line away, or parks it, has the last word.
 test_D11_hook_that_cancels() {
   local h

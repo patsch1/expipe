@@ -535,7 +535,7 @@ _expipe_accept() {
     if [[ $PREDISPLAY == *"$_expipe_typed"* ]] || _expipe_ours; then
       zle ._expipe_orig_accept-line -- "$@"; return
     fi
-    _expipe_late     # no: another line, and no prompt hook has run in between
+    _expipe_late changed     # no: another line, and no prompt hook has run in between
   fi
   if _expipe_plain accept; then
     zle ._expipe_orig_accept-line -- "$@"; return
@@ -733,7 +733,7 @@ _expipe_ran() {
 # A new prompt, or another key, and the line is still pending: it was cancelled (Ctrl+C) or
 # refused, or Zsh has read the blank, because _expipe_show was not called. If other code has
 # taken _expipe_ran away or made it fail, or Zsh has stored a line, nobody knows.
-_expipe_late() {
+_expipe_late() {  # [changed]
   emulate -L zsh
   local typed=$_expipe_typed
   _expipe_typed= _expipe_line=
@@ -743,13 +743,16 @@ _expipe_late() {
     print -ru2 -- "expipe: cannot tell whether this line ran: ${(V)typed}"
     return 0
   fi
-  if (( _expipe_phase == 4 )); then
-    print -ru2 -- "expipe: this line was not run: another widget changed it after Enter"
-    print -zr -- "$typed"
-    return 0
+  local why=": another widget changed it after Enter"
+  if [[ -z ${1-} && $_expipe_phase != 4 ]]; then
+    why=": Enter was interrupted"      # by a trap that has ended our hook
+    if [[ ${+widgets[._expipe_finish_next]} == 1 && ${widgets[zle-line-finish]-} != user:_expipe_show ]]; then
+      # It would happen with every line.
+      _expipe_display=command
+      why=", because something replaced zle-line-finish. Enter runs it; from now on the screen shows the generated command (expipe-zsh display)"
+    fi
   fi
-  _expipe_display=command
-  print -ru2 -- "expipe: this line was not run, because something replaced zle-line-finish. Enter runs it; from now on the screen shows the generated command (expipe-zsh display)"
+  print -ru2 -- "expipe: this line was not run$why"
   print -zr -- "$typed"
 }
 

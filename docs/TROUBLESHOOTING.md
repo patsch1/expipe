@@ -178,6 +178,10 @@ in the editor again; press Enter. This shell shows generated commands from now o
 `accept-line` changes the line after it was accepted. Only with `EXPIPE_DISPLAY=typed`;
 `expipe-zsh display command` goes back to the default.
 
+**`expipe: this line was not run: Enter was interrupted`.** A signal arrived while the line was
+being accepted, and a trap function of yours returned a failure, which ends expipe's hook. The line is in the
+editor again; press Enter. Only with `EXPIPE_DISPLAY=typed`.
+
 **`expipe: cannot tell whether this line ran: ...`.** Another plugin or a trap interfered with Enter
 and also with the hook by which expipe sees that a command runs, or a second shell added to a shared
 history at that moment. Look whether the command had its effect before you enter it again; Up shows it

@@ -230,9 +230,10 @@ after the shell command. U13 was added after 0.1.0-rc.1
 
 ## Platform runs
 
-**About these records.** The runs in this section except the first ones, and the checks and measurements under
-[Release evidence](#release-evidence), were made during the private development of expipe,
-on the states of the tree at the dates given. The commits and CI runs behind them are not
+**About these records.** The runs in this section from
+[Release preparation](#release-preparation-2026-12-30) on, and the checks and measurements under
+[Release evidence](#release-evidence) up to the first public version, were made during the
+private development of expipe, on the states of the tree at the dates given. The commits and CI runs behind them are not
 public, so readers cannot inspect them; a state is identified by its date and by what it
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
@@ -240,7 +241,7 @@ contained. The results of the public repository's own CI are on its
 ### Input of a one-shot call (2026-12-31)
 
 The change of the way a one-shot call reads its input, and of its handling of SIGTERM during
-the start. Complete local runs on the changed tree:
+the start. Complete local runs on a tree with this change alone, without the others of these days:
 
 | Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
 | --- | --- | --- | --- | --- |
@@ -257,8 +258,9 @@ in the containers. The compatibility suite was not repeated, because the plugin 
 
 ### Another build is selected (2026-12-31)
 
-Runs on the tree with the build id in each request (W24), after its review and before this
-record and the measurement [below](#cost-of-the-build-id-w24-2026-12-31) were written:
+Runs on a tree with the build id in each request (W24) and none of the other changes of these
+days, after its review and before this record and the measurement
+[below](#cost-of-the-build-id-w24-2026-12-31) were written:
 
 - macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3, Elixir 1.20.5 / OTP 29: `make ci` with ExUnit
   605 passed, Zsh suite 266 passed, 0 failed, 0 skipped, smoke passed;

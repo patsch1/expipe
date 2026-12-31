@@ -637,8 +637,8 @@ The launcher now shortens it to a few milliseconds: it puts `-eval
 os:set_signal(sigterm,default).` in front of the caller's `ELIXIR_ERL_OPTIONS`, the only
 place in front of the switches that start Elixir. Only `ERL_AFLAGS` comes before it: what
 that evaluates runs in the third phase. `one_shot/1` puts the variable back. This
-loads two modules earlier that every evaluation loads anyway: the median of 80 calls went
-from 217.9 to 219.1 ms, which is within the spread.
+loads two modules earlier that every evaluation loads anyway, and costs every one-shot call
+about 1.1 ms on macOS ([measurement](ACCEPTANCE.md#cost-for-small-input-2026-12-31)).
 
 On Linux, in a container with OTP 26 and 29, the same phases follow each other faster: in steps
 of 20 ms with two calls each, the second began within the first 40 ms, and the fourth now
@@ -1156,19 +1156,41 @@ the kind of input:
 | --- | --- | --- |
 | Pipe | Opened again as `/proc/self/fd/N`: this gives an open file of its own, in blocking mode | Its size (`fstat`) is what there is to read: just that is read, or one byte to wait for more |
 | Terminal | as a pipe | Opened again as `/dev/ttysNNN` or `/dev/tty` |
-| Socket | cannot be opened again: in pieces of 64 KiB in blocking mode, which `/proc/self/fdinfo/N` tells, else byte by byte | as a pipe |
+| Stream socket, seen by the native client | cannot be opened again: in pieces of 64 KiB in blocking mode, which `/proc/self/fdinfo/N` tells, else with the module `socket` | as a pipe |
+| Other socket, or one whose type is not known | in blocking mode with one read of up to 256 MiB, else with the module `socket` | the same |
 | FIFO | as a pipe | neither is possible: in pieces of 64 KiB in blocking mode, else byte by byte. Only the native client can ask for the mode, and marks it with a `+` in `__EXPIPE_STDIN` |
+
+**Sockets with messages.** On a datagram or seqpacket socket a read that asks for less than the
+next message drops the rest of it, without an error. So one byte must never be read there to
+wait for more, and no piece may end inside a message. In blocking mode one large read takes
+message after message until the end. If it comes back full, the last message may have been cut,
+and the call fails with `message too long`. In non-blocking mode `:file.read/2` would drop the
+messages that it has when the next one is not there yet. The module `socket` of
+Erlang/OTP waits without that and takes one message at a time. It puts a socket into
+non-blocking mode when it takes it over, which is why expipe uses it only for one that is in
+this mode, and into blocking mode when it closes it, so expipe never closes it: the end of the
+VM does not change the mode.
+
+The type of a socket cannot be found out in the VM without taking it over. The native client
+asks for it and marks a stream with an `s` in `__EXPIPE_STDIN`. Without the mark a socket is
+read as if it had messages, which is right for a stream, too, but limits it to 256 MiB in
+blocking mode. Without the client the VM does not know the mode on macOS either. There it asks
+`lsof`, a part of macOS, which took 25 ms; this happens only if the input is a socket.
+
+An empty message is the end of the input, as in 0.1.0-rc.1 and for every program that calls
+`read(2)`, which returns 0 for it as at the end.
 
 This is about the input. On OTP 26 and 27 the VM puts its standard error into blocking mode,
 so a terminal that is both ends up in this mode, as in 0.1.0-rc.1.
 
-A read of one byte loses nothing if it fails; expipe then asks again every 10 ms. Byte by
-byte takes about 7 seconds for 1 MB. What remains are a socket on Linux and a FIFO on macOS
-that become non-blocking while they are read, and on macOS a FIFO in this mode in a build
-without the client: there the call can fail with `resource temporarily unavailable`
-([known limitation](TROUBLESHOOTING.md#one-shot-calls-and-large-input)). It never computes
-with a part of the input. On Linux a FIFO is opened for writing as well for a moment, because
-to open it for reading waits for a writer if there is none any more.
+A read of one byte loses nothing if it fails; expipe then asks again every 10 ms. Byte by byte
+takes about 7 seconds for 1 MB. What remains are inputs that become non-blocking while they are
+read: a FIFO on macOS, and a socket, except a stream on macOS with the native client; and on
+macOS a FIFO in this mode in a build without the client. There the call can fail with `resource
+temporarily unavailable` ([known
+limitation](TROUBLESHOOTING.md#one-shot-calls-and-large-input)). It never computes with a part
+of the input. On Linux a FIFO is opened for writing as well for a moment, because to open it
+for reading waits for a writer if there is none any more.
 
 A launcher of 0.1.0-rc.1 passes the input as standard input. For it `Expipe.Input` still reads
 the standard IO server in latin1 binary mode, which on the BEAM means "bytes unchanged", and

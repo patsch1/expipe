@@ -61,17 +61,17 @@ have no dates: the date of a release is the date of its tag, listed on the
   front of it ([details](docs/TROUBLESHOOTING.md#troubleshooting)).
 - `dbg()` shows the input as `input` instead of an internal name.
 - One-shot calls, which scripts use, read large input much faster: a call with 21 MB took 0.29
-  seconds instead of 4.2 (median, Apple M1 Pro, macOS, OTP 29), and calls with small input as
-  long as before
+  seconds instead of 4.2 (median, Apple M1 Pro, macOS, OTP 29). A call with small input takes
+  about 1.4 ms (0.6 %) longer, most of it for the handling of SIGTERM below
   ([#10](https://github.com/patsch1/expipe/issues/10),
   [figures](docs/USAGE.md#larger-input)). While an expression runs, the standard input of
   the VM is now empty, as in the resident runtime.
 - A launcher and compiled code of different versions, for example with an old `EXPIPE_EBIN`,
   are refused with status 127 if the code would not find the input.
 - In a build without the native client, a one-shot call that needs input is refused if the
-  caller has all of the descriptors 3 to 9 open. Some inputs in non-blocking mode (a socket on
-  Linux, a named pipe on macOS) are read slowly, or cannot be read if the mode changes during
-  the call ([details](docs/TROUBLESHOOTING.md#one-shot-calls-and-large-input)).
+  caller has all of the descriptors 3 to 9 open. A named pipe in non-blocking mode on macOS is
+  read slowly, and the call can fail if another program sets a socket or a named pipe to this
+  mode while it is read ([details](docs/TROUBLESHOOTING.md#one-shot-calls-and-large-input)).
 - The generator of the Homebrew tap also writes the workflow that installs and tests expipe
   from the tap. A file that was changed in the tap stays, and a workflow file that was deleted
   there stays away, unless `--update-texts` asks for the ones of this repository.
@@ -100,6 +100,8 @@ have no dates: the date of a release is the date of its tag, listed on the
   instead of hanging. A pipe that is open only for writing is reported on every release.
 - A one-shot call with an expression of Unicode whitespace only, or with a syntax error, ends
   with status 2 also if stdin is a directory.
+- A one-shot call takes the messages of a datagram or seqpacket socket as its input completely.
+  A message above 1,024 bytes was cut.
 - `--one-shot` given twice is a usage error in every build. With the native client the second
   one was ignored, and the expression ran.
 - SIGTERM shortly before a one-shot call evaluates its expression ends the call with status

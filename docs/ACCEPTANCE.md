@@ -78,6 +78,11 @@ Let the caller keep the pipe, socket, FIFO or terminal open, in blocking and in 
 mode. Expect the complete input, and the same mode after the call, also if SIGTERM, SIGINT or
 SIGHUP ends it. Set a pipe to non-blocking mode while the call waits. Nothing is lost.
 
+Send messages of 3 bytes, and longer ones (1,500 bytes on macOS, 100,000 on Linux), through a
+datagram socket and on Linux also a seqpacket socket, before the call reads and while it waits,
+in both modes, through the client and through the launcher alone. Expect every byte, and the
+same mode after the call. An empty message is the end of the input.
+
 Call it at the end of a file of 1 TiB (sparse) with a limit of 64 GiB of memory. Expect the rest.
 
 Run the launcher with compiled code of an interface that reads standard input, and with code
@@ -357,6 +362,19 @@ the start. Complete local runs on a tree with this change alone, without the oth
 Each container ran `make build && make test`. `make ci` includes the smoke test. The client
 under ASan and UBSan (`make test-client-sanitize`) passed its 48 tests on macOS and was not run
 in the containers. The compatibility suite was not repeated, because the plugin is unchanged.
+
+Afterwards the reading of sockets with messages, the modules that a call loads and the count of
+`--one-shot` were changed. The runs on that tree:
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
+| --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), `make ci` | 5.9.3 | 1.20.5 / 29 | 638 passed | 266 passed, 0 failed, 0 skipped |
+| macOS 27.2 arm64 (Apple M1 Pro), build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 578 passed, 60 excluded | 233 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 642 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 26 | 5.9 | 1.18.4 / 26.2.5.21 | 642 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+
+The client under ASan and UBSan passed its 48 tests on macOS. With OTP 27 and 28 only three
+files with tests of the input and the launcher ran in the containers, 121 tests, all passed.
 
 ### Another build is selected (2026-12-31)
 
@@ -930,7 +948,7 @@ runners.
 | A10 | eval, process: A10 then/2 ... · e2e: A10_real_then | pass | pass |
 | A11 | eval: A11 frequencies over decoded JSON · process: A11 API response to JSON · e2e: A11_real_api_json | pass | pass |
 | A12 | process: A12 4 MiB of input with and without trailing LF; data never in argv · editor: A12_input_never_in_argv_or_history · e2e: A12_real_large_input | pass | pass |
-| A15 | one_shot_input: every test (40) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
+| A15 | one_shot_input: every test (46, on Linux 51) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31); messages of sockets and the loaded modules (6 tests, on Linux 11): [another tree](#input-of-a-one-shot-call-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); messages of sockets and the loaded modules (6 tests, on Linux 11): [another tree](#input-of-a-one-shot-call-2026-12-31) |
 | B01 | editor: B01_one_key_workflow · e2e: B01_real_one_key_workflow, B01_real_bundled_cli_resolution | pass | pass |
 | B02 | editor: B02_typed_and_pasted_line | pass | pass |
 | B03 | editor: B03_marker_inside_string · e2e: B03_real_marker_in_string | pass | pass |
@@ -1711,9 +1729,8 @@ Warm calls, one resident runtime for each build. This path has not changed:
 | 100 MB | file | 5 | 491.3 / 503.4 | 486.2 / 496.5 | -5.1 (-1.0 %) |
 | 100 MB | pipe | 5 | 488.5 / 491.0 | 494.8 / 500.5 | +6.3 (+1.3 %) |
 
-The differences up to 64 KiB lie within the spread. In a separate run, 80 calls in turn with
-empty input, the medians were 217.4 ms before, 217.9 ms with the new input alone, and 219.1 ms
-with the earlier handling of SIGTERM as well.
+Up to 64 KiB, 20 or 30 calls are too few to tell a difference of a few milliseconds from the
+spread. With more calls there is one: [cost for small input](#cost-for-small-input-2026-12-31).
 
 The way to read was changed again after these measurements, so that it does not touch the mode
 of a shared input. Repeated on 2026-12-31 with that build, on the same machine with the native
@@ -1750,6 +1767,40 @@ about itself (`VmHWM`):
 | 21 MB | pipe | 3169 ms, 133 MB | 284 ms, 110 MB | 4564 ms, 136 MB | 388 ms, 120 MB |
 
 Not measured on Linux: 1 MiB, 100 MB, warm calls, and OTP 27 and 28.
+
+##### Cost for small input (2026-12-31)
+
+A one-shot call with small input takes about 1.4 ms (0.6 %) longer than with 0.1.0-rc.1. The
+same machine with macOS and OTP 29, not idle (load average 5 to 7), `String.upcase()` with 3
+bytes from a pipe. In each round every build was called once, in changing order; two runs with
+240 rounds each through the native client, and two with `libexec/expipe-oneshot` called
+directly ("launcher"). The difference is the median of the differences within a round, with a
+95 % interval from resampling. 0.1.0-rc.1 was there twice, to see what two equal builds differ
+by; the others are compared with the mean of the two.
+
+| Build | Client, median / p95 | Launcher, median / p95 | Difference, client | Difference, launcher | All 960 rounds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.1.0-rc.1 | 222.9 / 241.7 | 221.4 / 239.2 | | | |
+| a copy of it, compared with it | 223.0 / 242.8 | 221.5 / 244.3 | +0.1 (-0.8 to +0.8) | +0.8 (-0.1 to +1.6) | +0.4 (-0.1 to +1.0) |
+| the change as first written | 225.3 / 247.2 | 224.3 / 240.7 | +2.0 (+1.1 to +3.1) | +2.3 (+1.7 to +3.4) | +2.2 (+1.6 to +2.9) |
+| the change now | 225.1 / 243.3 | 223.7 / 244.5 | +1.4 (+0.7 to +2.3) | +1.4 (+0.7 to +2.3) | +1.4 (+0.9 to +2.1) |
+| now, without the early SIGTERM switch | 223.9 / 247.6 | 223.1 / 243.8 | +0.4 (-0.4 to +1.4) | +0.4 (-0.2 to +1.7) | +0.4 (-0.1 to +1.2) |
+
+All in milliseconds. Between the runs of one kind the client and the reading of sockets
+changed; neither is part of what a call with a pipe does in the VM.
+
+- The first version loaded the module `Integer` to parse the number of the descriptor. Without
+  it a call is 1.3 ms (0.5 to 2.0) faster. A test now compares the loaded modules.
+- 1.1 ms (0.4 to 1.5) is the price for SIGTERM: the switch `-eval` that restores its default
+  action before Elixir starts ([design](DESIGN.md#sigterm-during-the-start)).
+- The rest is no larger than what two equal builds differ by. The launcher takes 0.14 to
+  0.19 ms more until it starts `elixir`, measured with a stand-in, 400 pairs; it starts no
+  further program. For the check that the code takes the input no cost could be measured: 0.4
+  (-2.0 to +1.8) ms, 180 pairs.
+
+On Linux, in a container with 3 CPUs, 180 rounds through the client gave no clear difference:
+with OTP 26 +1.6 ms (-0.3 to +2.8), where the copy gave -0.2 ms (-1.4 to +1.3), and with OTP 29
++0.3 ms (-0.9 to +2.6), where the copy gave -2.1 ms (-4.0 to +0.7).
 
 #### Cost of the search (2026-12-31)
 

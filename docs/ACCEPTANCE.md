@@ -257,6 +257,7 @@ Afterwards the reading of sockets with messages, the modules that a call loads a
 | Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
 | --- | --- | --- | --- | --- |
 | macOS 27.2 arm64 (Apple M1 Pro), `make ci` | 5.9.3 | 1.20.5 / 29 | 638 passed | 266 passed, 0 failed, 0 skipped |
+| macOS 27.2 arm64 (Apple M1 Pro), build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 578 passed, 60 excluded | 233 passed, 0 failed, 0 skipped |
 | Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 642 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
 | Linux, Debian 13 aarch64, container, OTP 26 | 5.9 | 1.18.4 / 26.2.5.21 | 642 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
 

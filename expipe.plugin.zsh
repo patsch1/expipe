@@ -75,7 +75,7 @@ typeset -g _expipe_ins= _expipe_ins_at=     # last ` |> ` inserted by the key
 typeset -g _expipe_last=                    # widget of the last key since then
 typeset -g _expipe_checked=    # line that Enter has just checked
 typeset -g _expipe_display=typed    # what stays on the screen: typed or command
-typeset -g _expipe_names=           # of all widgets, at the last prompt
+typeset -g _expipe_count=           # of the widgets, at the last prompt
 typeset -g _expipe_display_env=     # EXPIPE_DISPLAY at load time: 1VALUE, or 0 if unset
 typeset -g _expipe_typed= _expipe_line=     # accepted line: as shown, as run
 typeset -g _expipe_before=     # PREDISPLAY without the typed line
@@ -1450,11 +1450,10 @@ _expipe_paste_widgets() {  # [off]
   local from=bracketed-paste-magic to=_expipe_paste w
   [[ $1 != off ]] || { to=$from from=_expipe_paste }
   local -a reply near
-  # All widgets take about a millisecond, so do that only if there are new names. Every
+  # All widgets take about a millisecond, so do that only if their number has changed. Every
   # known copy of the widget for pasting has `paste` in its name.
-  local names="${(kj: :)widgets}"
-  [[ -n $1 || $names != "$_expipe_names" ]] || near=(bracketed-paste ${(k)widgets[(I)*paste*]})
-  _expipe_names=$names
+  [[ -n $1 || ${#widgets} != "$_expipe_count" ]] || near=(bracketed-paste ${(k)widgets[(I)*paste*]})
+  _expipe_count=${#widgets}
   _expipe_running $from $near
   for w in $reply; do zle -N -- $w $to; done
 }
@@ -1588,7 +1587,7 @@ _expipe_unload() {
     _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting \
     _expipe_display _expipe_typed _expipe_line _expipe_before _expipe_cursor _expipe_colors _expipe_signal \
     _expipe_found _expipe_needle \
-    _expipe_key_env _expipe_display_env _expipe_names _expipe_tty
+    _expipe_key_env _expipe_display_env _expipe_count _expipe_tty
   if [[ -n $neutral ]]; then
     # Another plugin wrapped our widget after us; removing it would break
     # Enter. It stays in the chain as a pure pass-through.

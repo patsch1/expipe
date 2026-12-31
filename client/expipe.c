@@ -1318,7 +1318,9 @@ int main(int argc, char **argv)
         return manage(argv0, argv + 2);
     if (argc > 1 && strcmp(argv[1], "--one-shot") == 0) {
         because("--one-shot was given");
-        return one_shot(argv0, argv + 1);
+        /* The launcher takes the option away, here as without a client. If both
+         * did, a second one would be lost. */
+        return one_shot(argv0, argv);
     }
     if (runtime_allowed() && evaluate(argv0, argv + 1, &status))
         return status;

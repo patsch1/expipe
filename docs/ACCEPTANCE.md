@@ -661,7 +661,7 @@ each of these runs.
 | W15 | runtime.zsh: W15_real_unusual_options | pass | pass |
 | W15, `ERR` trap | runtime.zsh: W15_real_err_trap | pass | pass |
 | W16 | client_runtime: W16 client of version 1, runtime of version 2 and W16 client of version 2, runtime of version 1: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop · runtime: Q of another version is refused, S and T are answered | pass | pass |
-| W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (4 tests) | pass | pass |
+| W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (6 tests) | pass | pass |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |

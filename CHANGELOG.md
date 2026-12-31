@@ -32,6 +32,8 @@ have no dates: the date of a release is the date of its tag, listed on the
   instead of hanging. A pipe that is open only for writing is reported on every release.
 - A one-shot call with an expression of Unicode whitespace only, or with a syntax error, ends
   with status 2 also if stdin is a directory.
+- `--one-shot` given twice is a usage error in every build. With the native client the second
+  one was ignored, and the expression ran.
 - SIGTERM shortly before a one-shot call evaluates its expression ends the call with status
   143 and without output, and no longer with status 0 and a message of the Erlang VM. This
   is a part of the start only: earlier, while the VM boots, it still ignores the signal, or,

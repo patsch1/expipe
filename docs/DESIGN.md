@@ -200,13 +200,18 @@ repair keeps the first saved hook. It then runs last and sees that name in
 `$WIDGET`, and it stays after unload, because it is not expipe's. Passing a
 wrapped dispatcher to `add-zle-hook-widget` instead would make it call itself.
 
-One `precmd` hook stays, for pasting. `bracketed-paste-magic` replays pasted text
+One `precmd` hook stays, mainly for pasting. `bracketed-paste-magic` replays pasted text
 as keys, and with a multibyte key bound that loses or blocks characters, so the key
 has its previous binding while the function runs. For that, `_expipe_paste` replaces
 it in every widget whose function it is, also in the copy that another plugin has
-wrapped, and calls it. The widgets are looked up before each prompt (about 0.05 ms
-with 800 widgets), because a framework can define them at any time, and `unload`
-puts the original back. A user's widget can still have saved the function name, so
+wrapped, and calls it. The widgets are looked up before each prompt,
+because a framework can define them at any time, and `unload`
+puts the original back. All widgets are looked at, whatever their names are: an earlier version
+took only those with `paste` in the name unless the number of widgets had changed, and missed one that
+got the function later. That takes 0.4 to 1.0 ms, depending on the number of
+widgets, and nothing if `bracketed-paste-magic` is not defined. A
+search of `$widgets` by value would be faster, but Zsh can crash there after a widget with a key
+was deleted. A user's widget can still have saved the function name, so
 `unload` leaves a function `_expipe_paste` that only calls `bracketed-paste-magic`.
 The rejected alternatives:
 
@@ -251,14 +256,19 @@ function `_expipe_view`. Converting an entry is the expensive part, and so is lo
 its number, for which Zsh walks along the list. Therefore `_expipe_pattern` makes one pattern
 for the stored forms in which the searched text can occur: in an ordinary entry, before the
 boundary, in the quoted expression, or across a boundary. Zsh compares the whole list with it in
-one step. Only what matches is converted, to be sure, and a search gives up after 100
-different entries that turned out to be something else. The time grows with the number
+one step. Only what matches is converted, to be sure. An ordinary entry can look like one of
+expipe, for example with `true &&` in front; recall shows it as stored, so the search has to find
+it as stored. Where the pattern cannot tell, the conversion does. After 100 different entries that turned
+out to be something else the search stops, says so, and goes on from there at the next
+press of the key. A test compares the results with a look at every single entry. The time grows with the number
 of entries, not with its square ([figures](ACCEPTANCE.md#cost-of-the-search-2026-12-31)).
 
 `_zsh_autosuggest_strategy_expipe` uses the same pattern for zsh-autosuggestions. That plugin
 calls it only if the user names it in `ZSH_AUTOSUGGEST_STRATEGY`, but then at every key. So it
-takes the newest match, for which Zsh stops reading, and looks at about the newest 20,000
-entries only: the pattern also matches one entry at that distance. A cache was not used,
+takes the newest match, for which Zsh stops reading, and looks at the newest 20,000
+entries only: the pattern also matches the text of one entry just beyond that distance. The number of the
+match tells whether it is near enough. If the same text comes again later and hides
+other matches, another entry is taken, and after three the whole list is read. A cache was not used,
 because the plugin usually calls a strategy in a process of its own, which then ends.
 
 ## Choosing a key

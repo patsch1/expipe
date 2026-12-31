@@ -157,13 +157,16 @@ typeset -g _s_many='_t_many() { local i; for i in {$1..$2}; do print -rs -- "cat
 functions[_t_view]=$functions[_expipe_view]; _expipe_view() { (( ++_t_conv )); _t_view "$@" }; typeset -gi _t_conv
 _t_s() { local suggestion; _t_conv=0; _zsh_autosuggest_strategy_expipe "$1"; print -r -- "$_t_conv [$suggestion]" >> out }'
 test_S05_many_entries() {
-  t_session -a 'HISTSIZE=10000; setopt hist_ignore_space' -a "$_s_many" -a "$_s_keys"
+  t_session -a 'HISTSIZE=10000; setopt hist_ignore_space' -a "$_s_many" -a "$_s_alike" -a "$_s_keys"
   t_run ' _t_many 1 3000'
   t_run " _t_s e; _t_s 'cat 7'; _t_s 'cat 17.json |> t'; _t_s 'cat 5.json |> x'; _t_s 'cat 5.json | s'"
   t_file out
   t_eq "$REPLY" $'0 []\n1 [cat 799.json |> take(799)]\n1 [cat 17.json |> take(17)]\n0 []\n0 []\n' "conversions and suggestions"
   t_run ' _t_conv=0'; t_type 'xpip'; _s_back; t_expect_buffer 'xpip'; t_type $'\C-U'
-  t_run ' print $_t_conv > n; _t_conv=0'; t_file n; (( REPLY <= 100 )) || t_fail "conversions: $REPLY"
+  t_run ' print $_t_conv > n; _t_conv=0'; t_file n; t_eq "$REPLY" $'0\n' "conversions of entries that cannot match"
+  # Text that the pattern cannot tell from a match: no more than 100 are converted at once.
+  t_run ' _t_alike 1 130; _t_conv=0'; t_type '|> f()'; _s_back; t_expect_buffer '|> f()'; t_type $'\C-U'
+  t_run ' print $_t_conv > n; _t_conv=0'; t_file n; t_eq "$REPLY" $'100\n' "conversions of entries that only look alike"
   t_type '17.json |>'; _s_back 2; t_expect_buffer 'cat 2817.json |> take(2817)'
   t_type $'\e>\C-U'; t_run ' print $_t_conv > n'; t_file n; (( REPLY < 10 )) || t_fail "conversions: $REPLY"
   # The same line again and again counts once.
@@ -180,6 +183,98 @@ test_S05_very_long_history() {
   t_run " print -rs -- \"cat first | \${(qq)EXPIPE_BIN} '|>' 'f()'\"; _t_many 1 19900"
   t_run " _t_s 'cat first'"
   t_run " _t_many 30001 30300; _t_s 'cat first'; _t_s 'cat 19900.'"
-  t_file out; t_eq "$REPLY" $'1 [cat first |> f()]\n1 []\n1 [cat 19900.json |> take(19900)]\n' "suggestions"
+  t_file out; t_eq "$REPLY" $'1 [cat first |> f()]\n0 []\n1 [cat 19900.json |> take(19900)]\n' "suggestions"
   t_type 'cat first'; _s_back; t_expect_buffer 'cat first |> f()'
 }
+
+# The limit is a position in the list, whatever texts are near it; an ignored entry is never
+# suggested; and the second newest match is found if the newest line hides behind it.
+typeset -g _s_sug='HISTSIZE=100000 SAVEHIST=0; setopt hist_ignore_space
+s() { local suggestion; _zsh_autosuggest_strategy_expipe "$1"; print -r -- "[$suggestion]" >> out }'
+test_S05_limit_is_a_position() {
+  t_session -a "$_s_sug"
+  # The texts just beyond the limit come again as the newest line.
+  t_run ' repeat 30 print -rs -- "abc"; repeat 19970 print -rs -- "x"; print -rs -- "target line"; print -rs -- "abc"'
+  t_run ' s target; ZSH_AUTOSUGGEST_HISTORY_IGNORE=abc; s abc; unset ZSH_AUTOSUGGEST_HISTORY_IGNORE; s abc; s ab; s none'
+  t_file out; t_eq "$REPLY" $'[target line]\n[]\n[abc]\n[abc]\n[]\n' "repeated texts"
+  # Exactly at the limit: the 20,000 newest entries, and none beyond.
+  t_run ' fc -p; HISTSIZE=100000; print -rs -- "old one"; print -rs -- "old two"; repeat 19999 print -rs -- "y"; rm out; print $HISTCMD > h; s "old o"; s "old t"'
+  t_file h; local -i first=$(( REPLY - 20000 ))
+  t_file out; t_eq "$REPLY $first" $'[]\n[old two]\n 1' "the limit"
+}
+test_S05_suggestion_behind_a_lookalike() {
+  t_session -a "$_s_sug"
+  t_run ' print -rs -- "true && cat x | ${(qq)EXPIPE_BIN} '\''|>'\'' '\''f()'\''"; print -rs -- "printf a | ${(qq)EXPIPE_BIN} '\''|>'\'' '\''g()'\''"; print -rs -- "printf a | ${(qq)EXPIPE_BIN} '\''|>'\'' '\'' g()'\''"'
+  t_run ' s "true && c"; s "printf a |> "; s "printf a | "; s "printf a |> x"'
+  t_file out; t_eq "$REPLY" "[true && cat x | '$T/bin/spy' '|>' 'f()']
+[printf a |> g()]
+[printf a | '$T/bin/spy' '|>' ' g()']
+[]
+" "suggestions"
+}
+
+# The search stops after 100 lines that look like a match and are none; it says so, and the
+# next press goes on from there, in both directions, until there is a match or none is left.
+typeset -g _s_alike='_t_alike() { local i; for i in {$1..$2}; do print -rs -- "true && cat $i | ${(qq)EXPIPE_BIN} '\''|>'\'' '\''f()'\''"; done }'
+test_S06_stops_and_goes_on() {
+  t_session -a "$_s_many" -a "$_s_alike" -a "$_s_keys" -a 'HISTSIZE=1000 SAVEHIST=0; setopt hist_ignore_space'
+  t_run 'printf abc |> f()'
+  t_run ' _t_alike 1 230; _t_conv=0'
+  t_type '|> f()'; _s_back; t_expect_buffer '|> f()'
+  t_visible 'expipe: not found yet, after 100 similar lines; press the key again to go on: |> f()'
+  t_screen; [[ $REPLY != *'no earlier line'* ]] || t_fail "it says that there is none"
+  t_type $'\C-U'; t_run ' print $_t_conv > n'; t_file n; t_eq "$REPLY" $'100\n' "conversions"
+  t_type '|> f()'; _s_back 3; t_expect_buffer 'printf abc |> f()'
+  t_type $'\e>\C-U'; t_type '|> f()'; _s_back 3; _s_forth 3; t_expect_buffer 'printf abc |> f()'
+  t_visible 'no later line contains: |> f()'
+  # Another key begins from the end again.
+  t_type $'\e>\C-U'; t_type '|> f('; _s_back; t_type ')'; _s_back; t_expect_buffer '|> f()'
+  t_type $'\C-U'; t_type '|> q()'; _s_back 4; t_expect_buffer '|> q()'; t_visible 'no earlier line contains: |> q()'
+  t_spy_calls; t_eq $REPLY 1 "nothing ran"
+}
+
+# The search finds what a look at every entry, as Up shows it, finds: nothing more, nothing
+# less, and the nearest first. The same for the suggestions.
+test_S06_same_as_every_entry() {
+  t_session -a 'HISTSIZE=1000 SAVEHIST=0; setopt hist_ignore_space' -a "$_s_cmp"
+  t_run ' _t_corpus'
+  t_run ' _t_compare > out'
+  t_file out; t_eq "$REPLY" "" "differences"
+  t_file n; (( REPLY > 300 )) || t_fail "too few comparisons: $REPLY"
+}
+typeset -g _s_cmp='_t_corpus() {
+  local p a c=${(qq)EXPIPE_BIN}
+  for p in "cat x " "printf '\''a b'\'' " "true && cat x " "cat x | jq . " "repeat 3 cat x " "coproc cat x " "time " "noglob cat x " "cat x" "  " \
+      "{ cat x } " "cat <(ls) " "print '\''|>'\'' " "print \"a |> b\" " "cat x; cat y " "a=1 cat x " "./x-y_z.sh a:b,c%d+e@f~ " "! cat x " "[[ -f x ]] " "- cat x "; do
+    for a in "'\''f()'\''" "'\''f(\"x\") |> g()'\''" "'\'' f()'\''" "'\'''\''" "'\'' '\''" "'\''f('\''\\'\'''\''x'\''\\'\'''\'')'\''" "'\''f'\''\"x\"'\''y'\''" "'\''f('\''" "'\''f() # c'\''"; do
+      print -rs -- "$p| $c '\''|>'\'' $a"
+    done
+  done
+  print -rs -- "print plain"; print -rs -- "cat x | '\''/bin/echo'\'' '\''|>'\'' '\''f()'\''"; print -rs -- "expipe --help"; print -rs -- "cat x |> f()"
+}
+_t_compare() {
+  emulate -L zsh; setopt extendedglob
+  local -a _expipe_on=(${(k)options[(R)on]}) reply; local REPLY _expipe_off _expipe_msg pattern literal x q i want got; local -A shown; local -i _expipe_hit n=0 max=$((HISTCMD+1))
+  for i in ${(k)history}; do _expipe_view "$history[$i]" || REPLY=$history[$i]; shown[$i]=$REPLY; done
+  for q in "f()" "|> f()" "x |> f" "'\''|>'\'' '\''f" "'\''|>'\'' " "| '\''" spy "spy'\'' " "() |> g" "cat x |" "cat x " "> f" "> " "|>" "'\''" "'\'''\''" "|>  f" "'\'' f()'\''" "f('\''x" "f('\''\\" \
+      "# c" "&& cat" "repeat" "b'\'' |> f" "print \"a |> b\" |> f" expipe plain "/bin/echo'\'' '\''|>" "\"x\"" " " "a b" "[" "{ cat" "time |"; do
+    for i in $max 150 60 5; do
+      # backward and forward from i
+      for x in -1 1; do
+        want=; for got in ${${(M)x:#-1}:+${(Onk)shown}} ${${(M)x:#1}:+${(onk)shown}}; do
+          (( (got - i) * x > 0 )) && [[ $shown[$got] == *"$q"* ]] && { want="$got $shown[$got]"; break }
+        done
+        _expipe_pattern "$q"; pattern=$REPLY; got=
+        _expipe_find $x $i "" && got="$_expipe_hit $REPLY"
+        (( ++n )); [[ $got == "$want" ]] || print -r -- "[$q] $x $i: found [$got], not [$want]"
+      done
+    done
+    for x in "" "*g()*" "*(f|x)*"; do
+      ZSH_AUTOSUGGEST_HISTORY_IGNORE=$x
+      want=; for i in ${(Onk)shown}; do [[ $shown[$i] == "$q"* && ( -z $x || $history[$i] != ${~x} ) ]] && { want=$shown[$i]; break }; done
+      _zsh_autosuggest_strategy_expipe "$q"; (( ++n )); [[ $suggestion == "$want" ]] || print -r -- "suggestion for [$q] without [$x]: [$suggestion], not [$want]"
+      q=${q#?}; [[ -n $q ]] || q="cat x |> f"
+    done
+  done
+  print $n > n
+}'

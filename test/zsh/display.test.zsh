@@ -221,6 +221,7 @@ _d_fail_safe() {  # _d_session options
     t_eq "$(<$T/work/f)" keep "no redirection"
     t_spy_calls; (( REPLY == n * D_CALLS )) || t_fail "calls: $REPLY"
   done
+  [[ -z ${D_MARKS-} ]] || t_eq "$(cat $T/work/did 2>/dev/null)" "$D_MARKS" "the action has run"
   t_run 'print -r -- ${widgets[zle-line-finish]} > w'
   t_file w; [[ $REPLY != *_expipe_show* ]] || t_fail "the hook was not given back"
   t_run 'print -r -- plain'; t_visible $'\nplain\n'
@@ -244,12 +245,14 @@ test_D06_never_raw() {
 }
 test_D06_hook_taken_away() {
   local D_CALLS=1
-  local w='_t_a() { zle _t_o; [[ $BUFFER != *abc* ]] || { %s } }; zle -A accept-line _t_o; zle -N accept-line _t_a'
+  # Each action leaves a mark, so that the test cannot pass without it.
+  local w='_t_a() { local save=$BUFFER; zle _t_o; [[ $save != *abc* ]] || { %s; print x >> $T/work/did } }; zle -A accept-line _t_o; zle -N accept-line _t_a'
+  local D_MARKS=$'x\nx'
   # A wrapper of accept-line replaces, deletes or wraps the hook after expipe has set it.
   _d_fail_safe -a "_t_f() { : }; ${w/\%s/zle -N zle-line-finish _t_f}"
   _d_fail_safe -a "${w/\%s/zle -D zle-line-finish}"
-  _d_fail_safe -a '_t_f() { zle _t_g }
-_t_a() { zle _t_o; [[ $BUFFER != *abc* || -n ${widgets[_t_g]} ]] || { zle -A zle-line-finish _t_g; zle -N zle-line-finish _t_f } }
+  D_MARKS=x _d_fail_safe -a '_t_f() { zle _t_g }
+_t_a() { local save=$BUFFER; zle _t_o; [[ $save != *abc* || -n ${widgets[_t_g]} ]] || { zle -A zle-line-finish _t_g; zle -N zle-line-finish _t_f; print x >> $T/work/did } }
 zle -A accept-line _t_o; zle -N accept-line _t_a'
 }
 # Unloading leaves the wrapper working, and nothing that Zsh would miss.

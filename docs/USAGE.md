@@ -711,6 +711,11 @@ contains this text appears; press it again for an older one, and Ctrl+X f to go 
 widgets find ordinary commands, too. They do not search while you type, and they only find
 exactly the text you typed. Nothing runs before Enter.
 
+An entry that only looks like a line of expipe, such as `true && cat a | expipe '|>' 'f()'`, is
+found as Up shows it, that is, as stored. If the search meets 100 different entries that look
+like a match and are none, it stops with the message `not found yet, after 100 similar lines`.
+Press the key again and it goes on from there.
+
 With **zsh-autosuggestions**, this line in `~/.zshrc` makes the suggestions show ` |> ` lines as
 you typed them, also while you type the Elixir part:
 
@@ -718,7 +723,7 @@ you typed them, also while you type the Elixir part:
 ZSH_AUTOSUGGEST_STRATEGY=(expipe history)
 ```
 
-Without it the plugin suggests the stored command. A suggestion comes from about the newest
+Without it the plugin suggests the stored command. A suggestion comes from the newest
 20,000 entries of the history; the two widgets search all of it. Remove `expipe` from the
 list if you stop loading expipe.
 

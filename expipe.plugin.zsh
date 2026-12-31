@@ -76,7 +76,6 @@ typeset -g _expipe_ins= _expipe_ins_at=     # last ` |> ` inserted by the key
 typeset -g _expipe_last=                    # widget of the last key since then
 typeset -g _expipe_checked=    # line that Enter has just checked
 typeset -g _expipe_display=command   # the default of EXPIPE_DISPLAY
-typeset -g _expipe_count=           # of the widgets, at the last prompt
 typeset -g _expipe_display_env=     # EXPIPE_DISPLAY at load time: 1VALUE, or 0 if unset
 typeset -g _expipe_typed= _expipe_line=     # pending line: as shown, as run (_expipe_hold)
 typeset -g _expipe_phase=0     # how far it has come
@@ -85,7 +84,8 @@ typeset -ga _expipe_colors     # region_highlight at Enter
 typeset -g _expipe_key_seq=    # a key that no keyboard has
 typeset -ga _expipe_key_maps   # keymaps in which it is bound
 typeset -g _expipe_key_below=0 # bytes in the input below it
-typeset -g _expipe_found= _expipe_needle=   # history search: line and text
+typeset -g _expipe_found= _expipe_needle=   # history search: line and text, as long as it goes on
+typeset -g _expipe_from=       # and where it goes on, if it has stopped on the way
 typeset -g _expipe_socket=     # the session of this shell, once exported
 typeset -g _expipe_client=     # native client that can stop its runtime
 typeset -g _expipe_cold=       # why calls do not use a resident runtime
@@ -944,6 +944,8 @@ _expipe_isearch() { : }
 # widget in LASTWIDGET for the next key, so keep the name of the key's widget.
 _expipe_recall() {
   _expipe_last=$LASTWIDGET
+  # Another key ends a search. Keep no copy of the line: it may not even be in the history.
+  [[ -z $_expipe_found$_expipe_needle || $LASTWIDGET == expipe-history-search-* ]] || _expipe_found= _expipe_needle= _expipe_from=
   if [[ $_expipe_phase == 1 && -n $_expipe_typed ]]; then _expipe_after_enter; return 0; fi
   # The key of a cancelled line that did not come.
   [[ -z $_expipe_key_maps ]] || (( KEYS_QUEUED_COUNT )) || _expipe_unsignal
@@ -1044,14 +1046,19 @@ _expipe_finish() {
 # -> literal. Entries that match $3 are left out; Zsh does not do that right for a group
 # that has such an exception in it already, so each part gets its own.
 _expipe_pattern() {
-  local any='*' own suf pre not=${3:+"~($3)"}
+  local ws=$'\t\n' any='*' own sure suf pre not=${3:+"~($3)"}
   local quoted=${1//\'/\'\\\'\'}                 # as in the quotes of the command
   local -a alt
   [[ $2 != prefix ]] || any=
   literal="$any${(b)1}*"
   _expipe_cli || { REPLY="($literal$not)"; return 0 }
   own="\\| ${(b)reply[1]} '\\|>' '"
-  alt=("$literal~*$own?*'" "$literal$own*")     # no expipe entry, or in the producer
+  # The stored text matches, and the entry is shown as stored, unless it is surely converted:
+  # a producer of plain words and an expression without quotes. The rest is left to
+  # _expipe_shows. So a part of the CLI's name does not lead to every entry of expipe.
+  sure="[[:alnum:]_./-][[:alnum:]_./:,%+@~ -]# ${own}[^' $ws][^'$ws[2]]#'"
+  sure="($sure~(repeat|coproc|exec|command|builtin|noglob|nocorrect|time|-) *)"
+  alt=("$literal~$sure" "$literal$own*")        # or the text is in the producer
   if [[ -n $any ]]; then
     alt+=("*$own*${(b)quoted}*")                 # in the expression
     # From the middle of the `|> `, which the command does not have.
@@ -1078,25 +1085,26 @@ _expipe_shows() {
   [[ $REPLY == ${~literal} ]]
 }
 
-# Find $1 in the history as the editor would show it: the nearest entry before (direction
-# $3 is -1) or after (1) entry number $2 that contains it and is not equal to $4.
-# REPLY: the line as shown; _expipe_hit: its number; status 1: none. Zsh reads the whole
+# Find a line in the history as the editor would show it, with $pattern and $literal from
+# _expipe_pattern: the nearest entry before (direction -1) or after (1) an entry number that
+# matches and is not equal to a line, down to the number `limit`.
+# REPLY: the line as shown; _expipe_hit: its number; status 1: none, 2: stopped at entry
+# _expipe_hit, because 100 different entries that match have turned out to be something
+# else, and to convert them takes time. Zsh reads the whole
 # list once, in one step; to look entries up one by one takes time that grows with the
-# square of their number. Of the entries that match, at most 100 different ones that turn
-# out to be something else are converted.
-_expipe_find() {
-  setopt localoptions extendedglob
-  local literal n e
+# square of their number.
+_expipe_find() {  # direction from-number not-this-line [limit]
+  local n e
   local -a hits failed
-  _expipe_pattern "$1"
-  hits=("${(@kv)history[(R)$REPLY]}")         # number, entry, ..., the newest first
-  if (( $3 > 0 )); then hits=("${(@Oa)hits}"); fi
+  hits=("${(@kv)history[(R)$pattern]}")       # number, entry, ..., the newest first
+  if (( $1 > 0 )); then hits=("${(@Oa)hits}"); fi
   for n e in "${(@)hits}"; do
-    if (( $3 > 0 )); then REPLY=$n n=$e e=$REPLY; fi
-    (( (n - $2) * $3 > 0 )) && [[ -z ${failed[(re)$e]} ]] || continue
-    if _expipe_shows "$e" && [[ $REPLY != "$4" ]]; then _expipe_hit=$n; return 0; fi
+    if (( $1 > 0 )); then REPLY=$n n=$e e=$REPLY; fi
+    (( (n - $2) * $1 > 0 && n > ${4:-0} )) && [[ -z ${failed[(re)$e]} ]] || continue
+    _expipe_hit=$n
+    if _expipe_shows "$e" && [[ $REPLY != "$3" ]]; then return 0; fi
     failed+=("$e")
-    (( $#failed < 100 )) || break
+    (( $#failed < 100 )) || return 2
   done
   return 1
 }
@@ -1106,50 +1114,62 @@ _expipe_find() {
 # again, they go on with the same text. Zsh's own searches see the stored command only.
 _expipe_search() {
   local -a _expipe_on=(${(k)options[(R)on]}) reply
-  local REPLY _expipe_off _expipe_msg
-  local -i _expipe_hit dir=-1
+  local REPLY _expipe_off _expipe_msg pattern literal
+  local -i _expipe_hit dir=-1 from=$HISTNO
   emulate -L zsh
+  setopt extendedglob
   [[ $WIDGET != *-forward ]] || dir=1
   if [[ $CONTEXT != start ]]; then zle .beep; return 0; fi
   if [[ ${_expipe_last:-$LASTWIDGET} != expipe-history-search-* || $BUFFER != "$_expipe_found" ]]; then
-    _expipe_needle=$BUFFER
+    _expipe_needle=$BUFFER _expipe_from=
   fi
-  if ! _expipe_find "$_expipe_needle" $HISTNO $dir "$BUFFER"; then
-    zle -M -- "expipe: no ${${dir:#1}:+earlier}${${dir:#-1}:+later} line contains: ${(V)_expipe_needle}"
-    _expipe_found=$BUFFER
-    return 0
-  fi
-  HISTNO=$_expipe_hit
-  # An entry that was edited before stays as it was left.
-  if [[ $BUFFER == "${history[$_expipe_hit]}" ]]; then BUFFER=$REPLY _expipe_moved=; fi
-  CURSOR=$#BUFFER
+  # The last press has stopped on the way: go on from there.
+  [[ $_expipe_from != $dir:* ]] || from=${_expipe_from#*:}
+  _expipe_from=
+  _expipe_pattern "$_expipe_needle"
+  pattern=$REPLY
+  _expipe_find $dir $from "$BUFFER"
+  case $? in
+    (0) HISTNO=$_expipe_hit
+      # An entry that was edited before stays as it was left.
+      if [[ $BUFFER == "${history[$_expipe_hit]}" ]]; then BUFFER=$REPLY _expipe_moved=; fi
+      CURSOR=$#BUFFER ;;
+    (1) zle -M -- "expipe: no ${${dir:#1}:+earlier}${${dir:#-1}:+later} line contains: ${(V)_expipe_needle}" ;;
+    (2) _expipe_from=$dir:$_expipe_hit
+      zle -M -- "expipe: not found yet, after 100 similar lines; press the key again to go on: ${(V)_expipe_needle}" ;;
+  esac
   _expipe_found=$BUFFER
 }
 
 # A strategy for zsh-autosuggestions, used only if the user puts `expipe` into
 # ZSH_AUTOSUGGEST_STRATEGY: like its `history`, but with lines as they were typed. It runs
-# at every key, so it looks at about the newest 20,000 entries only. Zsh cannot be told to
-# read a part of the list, but it stops at the first match: so the pattern matches an
-# entry at that distance, too, the longest of ten, which hardly occurs twice.
+# at every key, so it looks at the newest 20,000 entries only. Zsh cannot be told to read
+# a part of the list, but it stops at the first match: so the pattern matches an entry just
+# beyond that distance, too, and the number of the match tells whether it is near enough.
+# If the same text is there again later, try another entry, and in the end read them all.
 _zsh_autosuggest_strategy_expipe() {
-  local -a _expipe_on=(${(k)options[(R)on]}) reply
-  local REPLY _expipe_off _expipe_msg literal e last= pattern
-  local -i i
+  local -a _expipe_on=(${(k)options[(R)on]}) reply hit far
+  local REPLY _expipe_off _expipe_msg literal e pattern
+  local -i i limit=$(( HISTCMD - 20000 )) _expipe_hit
   emulate -L zsh
   setopt extendedglob
   typeset -g suggestion=
   _expipe_pattern "$1" prefix "$ZSH_AUTOSUGGEST_HISTORY_IGNORE"
   pattern=$REPLY
-  if (( HISTCMD > 20000 )); then
-    for i in {1..10}; do
-      e=${history[$(( HISTCMD - 20000 - i ))]-}
-      (( $#e <= $#last )) || last=$e
-    done
-    [[ -z $last ]] || pattern="($pattern|${(b)last})"
+  if (( limit > 0 )); then
+    # Three of ten, the longest: they are hardly repeated.
+    for i in {1..10}; do e=${history[$(( limit - i ))]-}; [[ -z $e ]] || far+=("${(l:8::0:)#e} $e"); done
+    far=("${(@)${(@uO)far}[1,3]#* }")
   fi
-  e=${history[(r)$pattern]}
-  [[ -n $e ]] && _expipe_shows "$e" || return 0
-  suggestion=$REPLY
+  for e in "${(@)far}" ''; do
+    hit=("${(@kv)history[(r)${e:+(${(b)e}|}$pattern${e:+)}]}")
+    (( $#hit == 2 && hit[1] > limit )) || return 0
+    [[ $hit[2] != ${~pattern} ]] || break
+  done
+  if _expipe_shows "$hit[2]"; then suggestion=$REPLY
+  # An entry that looks like one of expipe, but is not: go on behind it.
+  elif _expipe_find -1 $hit[1] '' $limit; then suggestion=$REPLY
+  fi
 }
 
 # Widget for the key: insert ` |> ` at shell top level, or in the Elixir part
@@ -1578,24 +1598,20 @@ _expipe_paste_widgets() {  # [off]
   emulate -L zsh
   local from=bracketed-paste-magic to=_expipe_paste w
   [[ $1 != off ]] || { to=$from from=_expipe_paste }
-  local -a reply near
-  # All widgets take about a millisecond, so do that only if their number has changed. Every
-  # known copy of the widget for pasting has `paste` in its name.
-  [[ -n $1 || ${#${(k)widgets}} != "$_expipe_count" ]] || near=(bracketed-paste ${(k)widgets[(I)*paste*]})
-  _expipe_count=${#${(k)widgets}}
-  _expipe_running $from $near
+  local -a reply
+  # Any widget can have got this function since the last prompt, whatever its name is. To look
+  # at 800 of them takes about a millisecond, so do it only if the function exists.
+  (( ${+functions[bracketed-paste-magic]} )) || return 0
+  _expipe_running $from
   for w in $reply; do zle -N -- $w $to; done
 }
 
-# The widgets that run the function $1 -> reply; only those named in the other arguments,
-# if there are any. One by one: if a widget was deleted that still has a key, as in
+# The widgets that run the function $1 -> reply. One by one: if a widget was deleted that still has a key, as in
 # _expipe_delete, Zsh can crash when it searches $widgets by value, and at ${#widgets}.
 _expipe_running() {
   local from=user:$1 w
-  shift
-  (( $# )) || set -- ${(k)widgets}
   reply=()
-  for w; do [[ ${widgets[$w]-} != $from ]] || reply+=($w); done
+  for w in ${(k)widgets}; do [[ ${widgets[$w]-} != $from ]] || reply+=($w); done
 }
 
 # Install the hooks of the line editor: when the plugin is loaded, and once more before
@@ -1632,6 +1648,7 @@ _expipe_hook() {
 # Before each prompt.
 _expipe_precmd() {
   [[ -z $_expipe_typed ]] || _expipe_late
+  _expipe_checked= _expipe_found= _expipe_needle= _expipe_from=     # after Ctrl+C
   (( ! ${+widgets[._expipe_finish_next]} )) || _expipe_release
   _expipe_paste_widgets
 }
@@ -1723,8 +1740,8 @@ _expipe_unload() {
     _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting \
     _expipe_display _expipe_typed _expipe_line _expipe_phase _expipe_undo _expipe_cursor _expipe_colors \
     _expipe_key_seq _expipe_key_maps _expipe_key_below \
-    _expipe_found _expipe_needle \
-    _expipe_key_env _expipe_display_env _expipe_count _expipe_tty
+    _expipe_found _expipe_needle _expipe_from \
+    _expipe_key_env _expipe_display_env _expipe_tty
   if [[ -n $neutral ]]; then
     # Another plugin wrapped our widget after us; removing it would break
     # Enter. It stays in the chain as a pure pass-through.

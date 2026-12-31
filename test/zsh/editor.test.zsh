@@ -906,6 +906,16 @@ test_X_paste_magic_without_a_key() {
   t_file empty; [[ $REPLY != *insert-boundary* && $REPLY == *$'0\n' ]] || t_fail "a binding was made: $REPLY"
 }
 
+# A widget with another name gets the function between two prompts: same names, same number.
+test_X_paste_widget_changed_in_place() {
+  t_session -r 'autoload -Uz bracketed-paste-magic; noop() { : }; zle -N hidden noop; front() { zle hidden }; zle -N bracketed-paste front'
+  t_run 'zle -N hidden bracketed-paste-magic'
+  t_run 'print -r -- $widgets[hidden] > h'; t_file h; t_eq "$REPLY" $'user:_expipe_paste\n' "the widget"
+  t_type $'\e[200~print hello§x\e[201~'; t_settle 0.15; t_expect_buffer 'print hello§x'
+  t_type $'\C-U'; t_run 'expipe-zsh unload; print -r -- $widgets[hidden] > h'
+  t_file h; t_eq "$REPLY" $'user:bracketed-paste-magic\n' "after unload"
+}
+
 # --- The styles of bracketed-paste-magic belong to the user ---
 #
 # _t_paste_session STYLES: paste hooks `_t_NAME` that append NAME to $T/hooks,

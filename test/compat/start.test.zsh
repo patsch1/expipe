@@ -19,8 +19,8 @@ _c_first_start() {  # configuration order
   t_eq $#made 2 "files for the next start: $made"
   c_exit
 }
-test_K03_first_start_p10k__after()       { _c_first_start p10k after }
-test_K03_first_start_p10k_full__before() { _c_first_start p10k_full before }
+test_K07_first_start_p10k__after()       { _c_first_start p10k after }
+test_K07_first_start_p10k_full__before() { _c_first_start p10k_full before }
 
 # Runs a suite of its own, with short limits: 4 seconds for a wait, 12 for the first start of
 # a framework. Sets K_OUT, K_RC and K_TOOK.
@@ -43,7 +43,7 @@ _c_inner_suite() {  # definitions of the tests
 # Powerlevel10k that hangs in its first prompt fails the test. It is used up only once for
 # each configuration and load order: the later tests with the same one fail at once, and
 # name the first. Tests with another one run as usual.
-test_K03_start_that_hangs_fails() {
+test_K07_start_that_hangs_fails() {
   _c_inner_suite "test_1_hangs() { c_session p10k -a '_p9k_init() { sleep 617 }' }
 test_2_same() { c_session p10k; t_eq 1 1 }
 test_3_same_again() { c_session p10k after; t_eq 1 1 }
@@ -56,7 +56,7 @@ test_5_other() { c_session plain; t_eq 1 1; c_exit }"
 }
 
 # The longer limit is only for the first start of a framework.
-test_K03_other_starts_keep_the_usual_limit() {
+test_K07_other_starts_keep_the_usual_limit() {
   _c_inner_suite "test_1_second() { c_session p10k -a '[[ ! -e \$T/second ]] || _p9k_init() { sleep 618 }; : > \$T/second' }
 test_2_plain() { c_session plain -a 'sleep 619' }"
   t_eq $K_RC 1 "exit status, output: $K_OUT"

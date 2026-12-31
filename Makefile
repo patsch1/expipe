@@ -365,7 +365,7 @@ test-compat: build
 # with its transient prompt, a highlighter loaded late, Enter in vi command mode, a change
 # of directory, Oh My Zsh's space key, expipe deferred by antidote, and Ctrl+R of fzf and
 # Atuin. Only the complete suite has the other configurations and load orders.
-COMPAT_QUICK = 'K01*__after' K03_first_start K03_start_that K03_other_starts 'K02*_omz_full' \
+COMPAT_QUICK = 'K01*__after' K07 'K02*_omz_full' \
 	K02_p10k_instant K02_display_p10k__ K02_highlighter \
 	K02_vicmd_vi__after K02_real_cd_plain__after K02_magic_space \
 	K03_real_core_antidote_all__after K04_fzf_history__after K05_atuin_search__after

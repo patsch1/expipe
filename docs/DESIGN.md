@@ -339,8 +339,10 @@ screen therefore showed the generated command.
 The plugin now separates what is drawn from what is read, with means of the line editor
 only. It counts no rows and sends no escape sequences:
 
-1. `accept-line` runs with the generated command in the buffer, as before. Then
-   `_expipe_hold` empties the buffer, shows the typed line as `PREDISPLAY`, with its colors,
+1. The generated command goes into the buffer. The widget that was on `accept-line` before
+   runs in a function with a `local BUFFER` that has the typed line, because it can draw:
+   zsh-autosuggestions does, if expipe was loaded after its start. When the function ends,
+   the buffer has the command again. Then `_expipe_hold` empties the buffer, shows the typed line as `PREDISPLAY`, with its colors,
    and puts `_expipe_show` in the place of the widget `zle-line-finish`, for this one line.
 2. Zsh draws the line, which looks the same, and calls `zle-line-finish`. `_expipe_show`
    gives the widget back to its owner, puts the command into the buffer, and calls the widget.
@@ -366,8 +368,8 @@ try to repair the buffer in each of these cases. What is in the buffer is right 
 - From step 1 to step 2 the buffer is empty. If `_expipe_show` never gets its turn, Zsh reads
   an empty line. As long as the redraw hook of expipe runs, it notices that and puts the
   command into the buffer.
-- In steps 2 and 3 the buffer has the command. The hooks and the drawing run in functions with
-  a `local BUFFER` for the typed line. When such a function ends, Zsh itself brings the value
+- In all other steps the buffer has the command. The widgets of others and the drawing run in
+  functions with a `local BUFFER` for the typed line. When such a function ends, Zsh itself brings the value
   from outside back, also if an error, Ctrl+C or a failing trap has ended it. An `always`
   block, which was here first, can be ended like any other code of the plugin.
 - `expipe-zsh unload` waits for the next prompt if a line is being accepted, so no function

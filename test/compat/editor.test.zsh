@@ -343,10 +343,18 @@ _c_p10k_instant() {  # configuration order
 # After Enter the typed line stays, once, with the prompt that the theme leaves there
 # (with the transient prompt of Powerlevel10k the short one), directly above the
 # output. The generated command is not drawn, not even for a moment; with
-# EXPIPE_DISPLAY=command it is drawn instead of the typed line.
+# EXPIPE_DISPLAY=command it is drawn instead of the typed line. The order `late`: expipe is
+# loaded at a prompt, after zsh-autosuggestions has wrapped accept-line, which then draws
+# the line itself before Zsh does.
 _c_display() {  # configuration order
   local l='printf abc |> String.upcase()' low when p='*' want
-  c_session $1 $2
+  if [[ $2 == late ]]; then
+    c_session $1 none; t_run "source ${(qq)T_PLUGIN}"
+    t_run '[[ $widgets[._expipe_orig_accept-line] == user:_zsh_autosuggest* ]] && : > wrapped'
+    [[ -e $T/work/wrapped ]] || t_fail "zsh-autosuggestions has not wrapped accept-line"
+  else
+    c_session $1 $2
+  fi
   low="printf abc | '$T/bin/spy' '|>' 'String.upcase()'"
   c_has 'p10k*' && p='❯ '
   local -i n=0
@@ -502,5 +510,8 @@ _c_magic_space() {  # configuration order
         functions[test_K02_${${t:#cd}:-real_cd}_${c}__$o]="_c_$t $c $o"
       done
     done
+  done
+  for c in as omz_full p10k_full starship_full vi_full; do
+    functions[test_K02_display_${c}__late]="_c_display $c late"
   done
 }

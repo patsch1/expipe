@@ -619,7 +619,7 @@ TRAPUSR1() { _t_hit=1; case $_t_act in
 _t_in() { functions[_t_orig]=$functions[$1]; functions[$1]="[[ \$_t_hit == 1 || -z \$_t_act ]] || kill -USR1 \$\$
 _t_orig \"\$@\"" }'
   for act in unload hook nohook both fail; do
-    for f in _expipe_hold _expipe_recall _expipe_show _expipe_show_line _expipe_release _expipe_unsignal \
+    for f in _expipe_below _expipe_hold _expipe_recall _expipe_show _expipe_show_line _expipe_release _expipe_unsignal \
              _expipe_holding _expipe_show_hooks _expipe_finish _expipe_show_end; do
       t_run "(( \$+functions[_expipe_hold] )) || source ${(qq)T_PLUGIN}; _t_in $f; _t_hit="
       t_run "_t_act=$act"
@@ -667,5 +667,29 @@ test_D11_hook_that_cancels() {
     [[ $h != *push* ]] || t_expect_buffer 'printf abc |> f()'
     t_type $'\C-U'; t_run 'printf abc |> f()'; _d_ran 'printf abc |> f()' 1
     t_exit
+  done
+}
+
+# A wrapper of accept-line that was there before expipe draws the line itself, as
+# zsh-autosuggestions does, adds to it, or stores it.
+test_D13_wrapper_below_draws() {
+  t_session -r '_t_a() { zle -R; zle .accept-line; print -r -- "$BUFFER" >> $T/work/seen; zle -R }; zle -N accept-line _t_a'
+  _d_line 'printf abc |> f()' 1
+  t_type $'\e[A'; t_run ''; _d_ran 'printf abc |> f()' 2; _d_never
+  t_run 'print -r -- plain'; t_visible $'\nplain\n'
+  t_file seen; t_eq "$REPLY" $'printf abc |> f()\nprintf abc |> f()\nprint -r -- plain\n' "what it sees"
+}
+test_D13_wrapper_below_appends() {
+  t_session -r '_t_a() { [[ $BUFFER != *abc* ]] || BUFFER+=" ; print done"; zle .accept-line }; zle -N accept-line _t_a'
+  t_run 'printf abc |> f()'
+  t_spy_calls; t_eq "$REPLY" 1 "calls"; t_spy_arg 1 2; t_eq "$REPLY" 'f()' "the expression"
+  t_visible $'\ndone\n'
+}
+test_D13_wrapper_below_fails() {
+  local D_CALLS='[01]' w
+  for w in 'expipe-zsh unload; zle .accept-line' 'zle .accept-line; expipe-zsh unload' 'zle .accept-line; return 1' \
+           'zle .accept-line; ${:?no}' 'zle .accept-line; zle -D zle-line-finish' 'zle .accept-line; BUFFER=' \
+           'zle .accept-line; kill -USR1 $$' 'zle .accept-line; kill -INT $$' 'zle -N zle-line-finish _t_x; zle -N zle-line-pre-redraw _t_x; zle .accept-line'; do
+    _d_guarded -r "_t_x() { : }; _t_a() { if [[ \$BUFFER == *abc* ]]; then $w; else zle .accept-line; fi }; zle -N accept-line _t_a" -a 'TRAPUSR1() { return 1 }'
   done
 }

@@ -585,10 +585,42 @@ _expipe_accept() {
   _expipe_lower "$BUFFER" $cli
   BUFFER=$REPLY
   _expipe_checked=$BUFFER
-  zle ._expipe_orig_accept-line -- "$@"
+  if [[ $_expipe_display == typed ]] && (( ${+_expipe_hooks[line-finish]} && ! ZLE_RECURSIVE )); then
+    _expipe_below "$typed" $cur "$@"
+  else
+    zle ._expipe_orig_accept-line -- "$@"
+  fi
   rc=$?
   _expipe_hold "$typed" $cur "${(@)colors}"
   return rc
+}
+
+# Accept the line, with the typed line $1 (cursor $2) in the buffer for the widgets that
+# were on accept-line before: zsh-autosuggestions draws in its own. The command, which is
+# there now, comes back when the inner function ends, however it ends.
+_expipe_below() {
+  local _expipe_text= _expipe_was=$1
+  local -i rc
+  () {
+    local BUFFER=$_expipe_was
+    CURSOR=$2 region_highlight=("${(@)colors}")
+    shift 2
+    zle ._expipe_orig_accept-line -- "$@"
+    rc=$?
+    _expipe_text=1$BUFFER
+  } "$@"
+  [[ -z $_expipe_text || $_expipe_text == "1$_expipe_was" ]] || _expipe_merge "${_expipe_text#1}" "$_expipe_was" "$BUFFER"
+  return rc
+}
+
+# Other code has changed the typed line $2 to $1; its command is $3. Shell code before or
+# after it stays shell code; for the rest, look at the line like at any other.
+_expipe_merge() {
+  local _expipe_text=$1
+  BUFFER=
+  [[ $1 != *"$2"* ]] || _expipe_text=${1%%"$2"*}$3${1#*"$2"}
+  () { local BUFFER=$_expipe_text; _expipe_text=; _expipe_finish; _expipe_text=$BUFFER }
+  BUFFER=$_expipe_text
 }
 
 # --- The typed line on the screen after Enter ---
@@ -718,12 +750,7 @@ _expipe_show_end() {
     }
     return 0
   fi
-  # A hook has changed the line. Shell code before or after it stays shell code; for the
-  # rest, look at the line like at any other.
-  BUFFER=
-  [[ $text != *"$typed"* ]] || text=${text%%"$typed"*}$_expipe_run${text#*"$typed"}
-  () { local BUFFER=$text; text=; _expipe_finish; text=$BUFFER }
-  BUFFER=$text
+  _expipe_merge "$text" "$typed" "$_expipe_run"
 }
 
 # The key of _expipe_hold has reached the editor.
@@ -1570,7 +1597,7 @@ _expipe_unload() {
   unfunction expipe-zsh _expipe_insert _expipe_term _expipe_literal _expipe_bind _expipe_unbind \
     _expipe_unload _expipe_cli _expipe_which _expipe_lower \
     _expipe_mark _expipe_isearch _expipe_recall _expipe_finish \
-    _expipe_view _expipe_pattern _expipe_shows _expipe_find _expipe_search _expipe_hold _expipe_holding _expipe_release \
+    _expipe_view _expipe_pattern _expipe_shows _expipe_find _expipe_search _expipe_hold _expipe_below _expipe_merge _expipe_holding _expipe_release \
     _expipe_unsignal _expipe_unread _expipe_show_line _expipe_show_hooks _expipe_show_end _expipe_let_go _expipe_accepting \
     _expipe_status _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \

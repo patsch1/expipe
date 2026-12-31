@@ -147,7 +147,8 @@ typed them on a keyboard in a terminal program.
   also in the expression: `!!` followed by a space becomes the previous command.
   The result is visible before Enter. `!q` and `!=` stay as typed unless history has a
   matching entry. To switch it off: `bindkey ' ' self-insert`.
-- **Screen after Enter.** The typed line stays, also with a transient prompt. For one
+- **Screen after Enter.** The typed line stays, also with a transient prompt, and also if expipe
+  is loaded at a prompt, after zsh-autosuggestions has started. For one
   ` |> ` line expipe puts a widget of its own in the place of `zle-line-finish` and gives it
   back before the other hooks run ([how](DESIGN.md#why-the-screen-shows-the-typed-line)). To
   switch this off: `EXPIPE_DISPLAY=command`. If fast-syntax-highlighting is loaded after
@@ -156,7 +157,8 @@ typed them on a keyboard in a terminal program.
 - **Hooks that read or change the accepted line.** A `zle-line-finish` hook finds the typed
   line in `BUFFER`, with ` |> `. If it saves that, for example with `print -s`, it saves a line
   that writes to a file when it is run without the plugin. What it adds before or after the
-  line is run as shell code, as always. Code that wraps `accept-line` finds an empty `BUFFER`
+  line is run as shell code, as always. The same goes for a widget that was on `accept-line`
+  before expipe was loaded. Code that wraps expipe's `accept-line` finds an empty `BUFFER`
   after the call; if it changes that, the line is not run and comes back. `preexec` and
   `zshaddhistory` hooks get the generated command. None of the frameworks, prompts and plugins
   tested here stores or changes the line in these places: they set the prompt, the cursor, the

@@ -163,11 +163,10 @@ to run as shown.
 **The screen shows `... | expipe '|>' '...'` after Enter.** `expipe-zsh status` says
 `display: command`: see [What the screen shows](USAGE.md#what-the-screen-shows). With
 `display: typed` it happens if a widget of another plugin accepts the line without calling
-`accept-line` or draws it itself meanwhile, if a `zle-line-finish` hook changes the line, if
-the line was a history event such as `!!`, after `accept-and-hold` in an incremental search, if
-`SH_GLOB` was set when the plugin was loaded, or if another plugin has wrapped
-`zle-line-finish` at an unlucky moment; then open a new shell. The right command has run in any
-case. [The complete list](SPEC.md#5-editor-quality)
+`accept-line`, if a `zle-line-finish` hook changes the line, if the line was a history event
+such as `!!`, after `accept-and-hold` in an incremental search, if `SH_GLOB` was set when the
+plugin was loaded, or if another plugin has wrapped `zle-line-finish` at an unlucky moment; then
+open a new shell. The right command has run in any case. [The complete list](SPEC.md#5-editor-quality)
 
 **`expipe: this line was not run, because something replaced zle-line-finish`.** Another
 plugin or a trap took away the hooks of expipe while the line was being accepted. The line is

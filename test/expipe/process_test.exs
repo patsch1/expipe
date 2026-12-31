@@ -790,7 +790,12 @@ defmodule Expipe.ProcessTest do
       ["# nothing"]
     ]
     # Blank for the CLI, not for the launcher, which knows only ASCII blanks.
-    @unicode_blank [["\u00A0"], ["--", " \u2003"]]
+    @unicode_blank [
+      ["\u00A0"],
+      ["--", " \u2003"],
+      ["--check", "\u00A0"],
+      ["--check", "--", " \u2003"]
+    ]
 
     test "W17 the launcher withholds the input exactly from calls without an expression",
          %{tmp_dir: d} do

@@ -50,6 +50,36 @@ defmodule Expipe.OneShotInputTest do
       end
     end
 
+    # --check is known to the launcher and to the CLI. Both have to leave the input alone,
+    # whichever of the two answers, also if it is one that nobody could read.
+    test "U14 --check that evaluates nothing: a file, a pipe and a directory", %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), "line1\nline2\n")
+      empty = "expipe: empty EXPRESSION\n"
+
+      for exe <- [~S("$L" --one-shot), Path.join(root(), "libexec/expipe-oneshot")],
+          {args, err} <- [
+            {["Enum.map("], @syntax_error},
+            {["--", "Enum.map("], @syntax_error},
+            {["\u00A0"], empty},
+            {["--", " \u2003 "], empty},
+            {[" "], empty},
+            {[], "expipe: missing EXPRESSION\n"},
+            {["a", "b"], "expipe: expected exactly one EXPRESSION argument\n"}
+          ] do
+        call = ~s(#{exe} --check "$@" >&2; echo "status=$?")
+
+        for {script, out} <- [
+              {"{ skip 6; #{call}; cat; } <in", "status=2\nline2\n"},
+              {"cat in | { skip 6; #{call}; cat; }", "status=2\nline2\n"},
+              {"{ #{call}; } </", "status=2\n"}
+            ] do
+          r = run(script, args, dir: d)
+          assert {exe, args, script, r.out} == {exe, args, script, out}
+          assert String.starts_with?(r.err, err)
+        end
+      end
+    end
+
     # Independent of the OTP release: the VM's standard input is never the input.
     test "the VM gets the input on another descriptor, standard input is empty", %{tmp_dir: d} do
       File.mkdir!(Path.join(d, "bin"))
@@ -82,6 +112,23 @@ defmodule Expipe.OneShotInputTest do
           ] do
         assert run(script, ["String.upcase()"], dir: d) ==
                  %{status: 0, out: "LINE2\n", err: ""}
+      end
+    end
+
+    test "U14 --check: status 3 depends on the rest of a file and of a pipe", %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), "line1\nline2\n")
+
+      for exe <- [~S("$L"), Path.join(root(), "libexec/expipe-oneshot")],
+          {expression, out, status} <- [
+            {~S|then(&(&1 == "line2\n"))|, "true\n", 0},
+            {~S|then(&(&1 != "line2\n"))|, "false\n", 3},
+            {"then(fn _ -> nil end)", "nil\n", 3}
+          ],
+          script <- ["{ skip 6; CALL; } <in", "cat in | { skip 6; CALL; }"] do
+        script = String.replace(script, "CALL", ~s(#{exe} --one-shot --check "$1"))
+
+        assert {script, run(script, [expression], dir: d)} ==
+                 {script, %{status: status, out: out, err: ""}}
       end
     end
 

@@ -97,6 +97,15 @@ defmodule Expipe.ParityCases do
     {["json()"], ~s({"a":1} {"a":2})},
     {["json()"], ~s({"a":"x\ny"})},
     {["lines() |> Enum.map(&json/1)"], "{}\n\n"},
+    # An error of json() that the expression hands on itself (U13)
+    {["then(fn x -> try do json(x) rescue e -> exit(e) end end)"], ~S("\uSECR_MORE")},
+    {["then(fn x -> try do json(x) rescue e -> exit({:error, e}) end end)"], ~S("\uSECR_MORE")},
+    {[
+       "then(fn x -> try do json(x) rescue e -> exit({:shutdown, {e, __STACKTRACE__}}) end end)"
+     ], ~S("\uSECR_MORE")},
+    {["then(fn x -> try do json(x) rescue e -> raise ErlangError, original: e end end)"],
+     ~S("\uSECR_MORE")},
+    {["then(fn x -> try do json(x) rescue e -> throw(e) end end)"], ~S("\uSECR_MORE")},
     # The settings of the VM (U16)
     {["then(fn _ -> Application.get_env(:elixir, :dbg_callback) end)"], ""},
     # Warnings

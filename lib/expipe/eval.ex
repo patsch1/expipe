@@ -40,6 +40,9 @@ defmodule Expipe.Eval do
   @max_json_bytes 262_144
   @min_text_bytes 64
 
+  # Bound of without_input/1.
+  @max_elements 100_000
+
   # `join` and `json` have 0.83, `line` and `lines` 0.93.
   @similar 0.9
 
@@ -729,31 +732,105 @@ defmodule Expipe.Eval do
   def banner(kind, reason, stacktrace),
     do: Exception.format_banner(kind, without_input(reason), stacktrace)
 
-  # The decoder quotes a wrong escape sequence and a number that is too large, whatever
-  # their length. Its other messages have a byte as a number, or only a position.
-  defp without_input(%JSON.DecodeError{message: "unexpected sequence " <> _} = exception) do
-    message = "unexpected sequence at position (byte offset) #{inspect(exception.offset)}"
-    %{exception | message: message}
+  @doc false
+  # The value with every JSON.DecodeError in it, at any depth, as it may be shown. The
+  # decoder quotes a wrong escape sequence and a number that is too large, whatever their
+  # length, and `data` is all that was decoded. The other messages have a byte as a number,
+  # or only a position. The frames of a stack trace can hold arguments, so none stays.
+  #
+  # A part of the value that is not reached within @max_elements is not shown either. That
+  # is far behind the 300 characters of a message, unless a map has so many entries.
+  @spec without_input(term()) :: term()
+  def without_input(%JSON.DecodeError{} = exception), do: cleaned(exception)
+
+  # Each field for itself, so that the exception is still one, whatever its fields have.
+  def without_input(%_{} = exception) when is_exception(exception),
+    do: :maps.map(fn _, value -> cleaned(value) end, exception)
+
+  def without_input(value), do: cleaned(value)
+
+  defp cleaned(value), do: value |> clean(@max_elements) |> elem(0)
+
+  # Returns the value and how many elements may still be looked at.
+  defp clean(value, left)
+       when not is_tuple(value) and not is_map(value) and not is_list(value),
+       do: {value, left - 1}
+
+  defp clean([], left), do: {[], left}
+  defp clean(_, left) when left <= 0, do: {:not_shown, 0}
+
+  defp clean(%JSON.DecodeError{} = exception, left) do
+    message =
+      case exception.message do
+        "unexpected sequence " <> _ ->
+          "unexpected sequence at position (byte offset) #{inspect(exception.offset)}"
+
+        message ->
+          message
+      end
+
+    {%{exception | message: message, data: :not_shown}, left - 1}
   end
 
-  defp without_input(reason), do: reason
+  defp clean(map, left) when is_map(map) and map_size(map) > left, do: {:not_shown, 0}
 
-  defp exit_message({reason, {mod, fun, args}})
-       when is_atom(mod) and is_atom(fun) and is_list(args),
-       do:
-         "exited in: " <>
-           Exception.format_mfa(mod, fun, args) <> "\n    ** (EXIT) " <> exit_message(reason)
-
-  defp exit_message({reason, stacktrace} = exit) when is_list(stacktrace) do
-    if (is_exception(reason) or stacktrace != []) and Enum.all?(stacktrace, &stack_entry?/1) do
-      exception = :error |> Exception.normalize(reason, stacktrace) |> without_input()
-      "an exception was raised:\n    " <> Exception.format_banner(:error, exception, stacktrace)
-    else
-      Exception.format_exit(exit)
+  defp clean(map, left) when is_map(map) do
+    case clean_items(Map.to_list(map), left - 1, []) do
+      {pairs, left} when left > 0 -> {Map.new(pairs), left}
+      _ -> {:not_shown, 0}
     end
   end
 
-  defp exit_message(reason), do: Exception.format_exit(reason)
+  defp clean(tuple, left) when is_tuple(tuple) and tuple_size(tuple) > left, do: {:not_shown, 0}
+
+  defp clean(tuple, left) when is_tuple(tuple) do
+    {items, left} = clean_items(Tuple.to_list(tuple), left - 1, [])
+    {List.to_tuple(items), left}
+  end
+
+  defp clean([first | _] = list, left) do
+    if stack_entry?(first) and stacktrace?(list),
+      do: {:not_shown, left - 1},
+      else: clean_items(list, left, [])
+  end
+
+  defp clean_items([], left, done), do: {Enum.reverse(done), left}
+
+  defp clean_items([item | rest], left, done) when left > 0 do
+    {item, left} = clean(item, left)
+    clean_items(rest, left, [item | done])
+  end
+
+  defp clean_items([_ | _], _, done), do: {Enum.reverse([:not_shown | done]), 0}
+
+  # The end of an improper list.
+  defp clean_items(tail, left, done) do
+    {tail, left} = clean(tail, left)
+    {List.foldl(done, tail, &[&1 | &2]), left}
+  end
+
+  defp exit_message({reason, {mod, fun, args}})
+       when is_atom(mod) and is_atom(fun) and is_list(args) do
+    args = if List.improper?(args), do: [:not_shown], else: Enum.map(args, &without_input/1)
+
+    "exited in: " <>
+      Exception.format_mfa(mod, fun, args) <> "\n    ** (EXIT) " <> exit_message(reason)
+  end
+
+  defp exit_message({reason, stacktrace} = exit) when is_list(stacktrace) do
+    if stacktrace?(stacktrace) and (is_exception(reason) or stacktrace != []) do
+      exception = :error |> Exception.normalize(reason, stacktrace) |> without_input()
+      "an exception was raised:\n    " <> Exception.format_banner(:error, exception, stacktrace)
+    else
+      exit |> without_input() |> Exception.format_exit()
+    end
+  end
+
+  defp exit_message(reason), do: reason |> without_input() |> Exception.format_exit()
+
+  defp stacktrace?([]), do: true
+  defp stacktrace?([entry | rest]), do: stack_entry?(entry) and stacktrace?(rest)
+  defp stacktrace?(_), do: false
 
   defp stack_entry?({mod, fun, arity_or_args, location})
        when is_atom(mod) and is_atom(fun) and

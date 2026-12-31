@@ -74,13 +74,22 @@ defmodule Expipe.RuntimeParityTest do
     start_runtime(s)
 
     for input <- [~S("\uSECR"), "1e999912345678901234567890", "secret", ~S({"a": "\uSECR"})],
-        # The second one adds the crash report of a process.
-        expression <- ["json()", "then(fn x -> Task.await(Task.async(fn -> json(x) end)) end)"] do
+        # The second one adds the crash report of a process, the others hand the exception on.
+        expression <- [
+          "json()",
+          "then(fn x -> Task.await(Task.async(fn -> json(x) end)) end)",
+          "then(fn x -> try do json(x) rescue e -> exit(e) end end)",
+          "then(fn x -> try do json(x) rescue e -> exit({:error, e}) end end)",
+          "then(fn x -> try do json(x) rescue e -> exit({:shutdown, {e, __STACKTRACE__}}) end end)",
+          "then(fn x -> try do json(x) rescue e -> raise ErlangError, original: e end end)",
+          "then(fn x -> try do json(x) rescue e -> throw(e) end end)"
+        ] do
       one_shot = ProcessCase.pipe(d, input, [expression])
 
       for %{status: status, out: out, err: err} <- [one_shot, eval(s, expression, input)] do
         assert {input, status, out} == {input, 1, ""}
-        assert err =~ "(JSON.DecodeError) "
+        assert err =~ "JSON.DecodeError"
+        refute err =~ "lib/json.ex"
         refute err =~ ~r/secr|99991234/i
       end
     end

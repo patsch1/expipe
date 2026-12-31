@@ -112,6 +112,70 @@ defmodule Expipe.EvalTest do
     refute Eval.banner(:exit, exit, []) =~ "SECR"
   end
 
+  describe "U13 an exception of the decoder inside another value" do
+    @frame {JSON, :decode!, ["SECRET"], [file: ~c"lib/json.ex", line: 1]}
+
+    defp decode_error,
+      do: assert_raise(JSON.DecodeError, fn -> JSON.decode!(~S("\uSECR_MORE")) end)
+
+    test "U13 shows neither its text nor its data, and no stack frame" do
+      e = decode_error()
+
+      for {kind, reason} <- [
+            {:exit, e},
+            {:exit, {:error, e}},
+            {:exit, {:shutdown, {e, [@frame]}}},
+            {:exit, {{:nested, e}, [@frame]}},
+            {:exit, {{:noproc, e}, {GenServer, :call, [self(), e, 5000]}}},
+            {:exit, {e, {GenServer, :call, [self(), [@frame], 5000]}}},
+            {:throw, e},
+            {:throw, [1, {2, %{key: [e | e]}}]},
+            {:throw, %{e => 1}},
+            {:throw, {e, [@frame]}},
+            {:error, %ErlangError{original: e}},
+            {:error, %MatchError{term: {:error, e}}},
+            {:error, %KeyError{key: :a, term: %{e: {:ok, [e]}}}}
+          ] do
+        text = Eval.banner(kind, reason, [])
+        assert {reason, true} == {reason, text =~ "JSON.DecodeError"}
+        assert text =~ "unexpected sequence at position (byte offset) 1"
+        assert {text, false} == {text, text =~ "SEC"}
+        refute text =~ "json.ex"
+      end
+    end
+
+    test "U13 other values are shown as before" do
+      for value <- [
+            {:shutdown, {:a, [1, 2 | 3]}},
+            %{1 => "a", :b => [c: ~D[2026-01-01]], "k" => MapSet.new([1])},
+            {{:error, {:unexpected_sequence, 1, "x"}}, []},
+            [{:a, :b, 1, :no_location}],
+            Enum.to_list(1..1_000)
+          ] do
+        assert Eval.banner(:exit, value, []) == "** (exit) " <> Exception.format_exit(value)
+        assert Eval.banner(:throw, value, []) == Exception.format_banner(:throw, value)
+      end
+    end
+
+    # What is not looked at is not shown.
+    test "U13 the look into a value is bounded" do
+      e = decode_error()
+      # Few words of memory, but 2^60 elements for a walk.
+      shared = Enum.reduce(1..60, e, fn _, x -> {x, x} end)
+      large = Map.new(1..300_000, &{&1, e})
+
+      for value <- [shared, large, {Enum.to_list(1..300_000), e}, List.duplicate(e, 300_000)] do
+        {time, text} = :timer.tc(fn -> Eval.banner(:exit, value, []) end)
+        refute text =~ "SEC"
+        assert time < 2_000_000
+      end
+
+      # The exception keeps its name and its other fields.
+      error = %KeyError{key: :missing, term: large}
+      assert Eval.banner(:error, error, []) =~ ~r/^\*\* \(KeyError\) key :missing not found in:/
+    end
+  end
+
   # A hint is an extra; the error in front of it must be shown in any case.
   test "U03 a hint that cannot be made is left out" do
     assert Eval.shell_hints("nope() && echo ok", :compile, [%{}]) == []

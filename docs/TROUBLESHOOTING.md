@@ -68,8 +68,9 @@ is not a list; divide it first, for example with lines() or json()`.
 of JSON binary at ...".** The input of `json()` is not one JSON document. N is the code of the
 first byte that does not fit, and M its place, counted from 0. The third message, `unexpected
 sequence at position (byte offset) M`, stands for a wrong escape such as `\uZZZZ` or a number
-that is too large; expipe leaves out the text that Elixir would quote there. Where the cause
-is clear, the next line names it:
+that is too large; expipe leaves out the text that Elixir would quote there. If the
+expression hands the exception on, for example with `exit`, its field `data` is shown as
+`:not_shown`. Where the cause is clear, the next line names it:
 
 ```text
 expipe: ** (JSON.DecodeError) invalid byte 10 at position (byte offset) 7

@@ -253,6 +253,19 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### True messages and the last word (2026-12-31)
+
+The tree of the next section after corrections to the [typed display](#d--what-the-screen-shows); D15 and
+D16 are new. All keys went through a pseudo-terminal; no real terminal program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 372 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 372 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat-quick` | 61 passed, 0 failed, 0 skipped |
+
+Not run on this tree: the complete compatibility suite, Linux, OTP 26 to 28. The time that Enter takes was not measured again.
+
 ### Display off by default, and wrappers that change the line (2026-12-31)
 
 The tree of the next section after more corrections to the [display](#d--what-the-screen-shows), the

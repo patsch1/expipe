@@ -1,6 +1,6 @@
 defmodule Expipe.MakeTapTest do
-  # packaging/homebrew/make-tap.sh writes README.md, LICENSE and Formula/expipe.rb into a
-  # directory that the caller names. A wrong name must not cost anybody a file: every
+  # packaging/homebrew/make-tap.sh writes the files of the Homebrew tap into a directory
+  # that the caller names. A wrong name must not cost anybody a file: every
   # refusal here compares the whole tree before and after, with contents and modes.
   # Needs git, and neither brew nor a network.
   use ExUnit.Case, async: true
@@ -14,7 +14,19 @@ defmodule Expipe.MakeTapTest do
   @url "https://example.invalid/archive/refs/tags/v1.2.3.tar.gz"
   @release [@url, @sha, "1.2.3"]
   @newer ["https://example.invalid/archive/refs/tags/v1.3.0.tar.gz", @sha, "1.3.0"]
+  # The three files that every tap has, and the ones that taps of 0.1.0-rc.1 can lack.
   @files ["Formula/expipe.rb", "LICENSE", "README.md"]
+  @workflow [
+    ".github/scripts/install-test.sh",
+    ".github/scripts/pty-session.py",
+    ".github/workflows/install.yml"
+  ]
+  # In the order in which the script names them.
+  @listed [List.last(@workflow) | Enum.drop(@workflow, -1)]
+  @all @workflow ++ @files
+  @texts @all -- ["Formula/expipe.rb"]
+  # The tap as it was published for 0.1.0-rc.1, with a README that was changed by hand.
+  @published Path.join(@root, "test/homebrew/tap-0.1.0-rc.1")
 
   # Nobody is refused by a mode who may do everything.
   @root_user match?({"0\n", 0}, System.cmd("id", ["-u"]))
@@ -133,16 +145,35 @@ defmodule Expipe.MakeTapTest do
       [n] -> assert formula =~ "\n  revision #{n}\n"
     end
 
-    for {file, source} <- [
-          {"LICENSE", "LICENSE"},
-          {"README.md", "packaging/homebrew/tap/README.md"}
-        ] do
-      assert File.read!(Path.join(dir, file)) == File.read!(Path.join(@root, source))
-    end
+    for file <- @texts, do: assert({file, read(dir, file)} == {file, template(file)})
 
     names = for {path, mode, _} <- tree(dir), is_integer(mode), do: Path.relative_to(path, dir)
-    assert Enum.reject(names, &String.starts_with?(&1, ".git/")) |> Enum.sort() == @files
+    assert Enum.reject(names, &String.starts_with?(&1, ".git/")) |> Enum.sort() == @all
     assert File.ls!(scratch(tmp)) == []
+  end
+
+  defp read(dir, file), do: File.read!(Path.join(dir, file))
+
+  defp template("LICENSE"), do: read(@root, "LICENSE")
+  defp template(file), do: read(Path.join(@root, "packaging/homebrew/tap"), file)
+
+  # A clone of the published tap, as the maintainer has it.
+  defp published(tmp, name \\ "published") do
+    dir = Path.join(tmp, name)
+    File.cp_r!(@published, dir)
+    repository(dir, tmp)
+    commit(dir, tmp)
+    dir
+  end
+
+  # The same as the script of 0.1.0-rc.1 wrote it, which knew no workflow.
+  defp without_workflow(tmp) do
+    dir = Path.join(tmp, "tap")
+    File.cp_r!(@published, dir)
+    File.rm_rf!(Path.join(dir, ".github"))
+    repository(dir, tmp)
+    commit(dir, tmp)
+    dir
   end
 
   # A checkout with one commit, as in a repository whose history starts with a release.
@@ -585,11 +616,34 @@ defmodule Expipe.MakeTapTest do
 
       for umask <- ["077", "000"], args <- [@release, @newer] do
         assert {_, 0} = release(dir, tmp, args, umask: umask)
-        for file <- @files, do: assert({file, mode(Path.join(dir, file))} == {file, 0o644})
-        assert mode(Path.join(dir, "Formula")) == 0o755
+        for file <- @all, do: assert({file, mode(Path.join(dir, file))} == {file, 0o644})
+
+        for name <- ["Formula", ".github", ".github/scripts", ".github/workflows"],
+            do: assert({name, mode(Path.join(dir, name))} == {name, 0o755})
+
         # The next run repairs an old one.
         File.chmod!(Path.join(dir, "Formula"), 0o700)
-        for file <- @files, do: File.chmod!(Path.join(dir, file), 0o600)
+        for file <- @all, do: File.chmod!(Path.join(dir, file), 0o600)
+      end
+    end
+
+    test "the formula names the version if Homebrew would read another one", %{tmp_dir: tmp} do
+      for {version, named?} <- [
+            {"0.1.0", false},
+            {"0.1.0-rc.2", false},
+            {"0.1.0-rc.2.dev", true},
+            {"0.1.1-dev", true}
+          ],
+          name <- ["v#{version}", "expipe-#{version}"] do
+        dir = Path.join(tmp, name)
+        args = ["https://example.invalid/#{name}.tar.gz", @sha, version]
+        assert {_, 0} = release(dir, tmp, args)
+
+        assert {name, read(dir, "Formula/expipe.rb") =~ ~s(\n  version "#{version}"\n)} ==
+                 {name, named?}
+
+        # And the script recognizes its own formula afterwards.
+        assert {_, 0} = release(dir, tmp, args)
       end
     end
 
@@ -638,23 +692,55 @@ defmodule Expipe.MakeTapTest do
 
         File.write!(
           path,
-          String.replace(File.read!(path), ~r/^.*(pipes|sublicense|desc) .*$/m, "other")
+          String.replace(File.read!(path), ~r/^.*(pipes|sublicense,|desc) .*$/m, "other")
         )
       end
 
       write(dir, %{"NOTES.txt" => "kept"})
       assert_refused(["release", dir | @newer], tmp, "not committed")
       commit(dir, tmp)
-      assert {_, 0} = release(dir, tmp, @newer)
+      other = Map.new(["README.md", "LICENSE"], &{&1, read(dir, &1)})
+
+      # The formula is new, the texts stay as somebody has made them.
+      assert {out, 0} = release(dir, tmp, @newer)
+      assert out =~ "kept README.md and LICENSE"
+      assert git(dir, ["status", "--porcelain"], tmp) == " M Formula/expipe.rb\n"
+      for {file, text} <- other, do: assert(read(dir, file) == text)
+
+      # They are replaced on request only.
+      assert {out, 0} = make_tap(["release", "--update-texts", dir | @newer], tmp)
+      refute out =~ "kept"
       assert File.read!(Path.join(dir, "NOTES.txt")) == "kept"
       File.rm!(Path.join(dir, "NOTES.txt"))
       assert_tap(dir, tmp, @newer)
     end
 
+    # What the message says has to work.
+    test "says how to go on with a changed file that git does not have", %{tmp_dir: tmp} do
+      for {file, n} <- Enum.with_index(["README.md", hd(@workflow)]) do
+        dir = Path.join(tmp, "tap#{n}")
+        assert {_, 0} = release(dir, tmp)
+        git(dir, ["init", "-q"], tmp)
+        # Everything but this file is in the last commit.
+        text = read(dir, file)
+        File.rm!(Path.join(dir, file))
+        commit(dir, tmp)
+        write(dir, %{file => text <> "\n# mine\n"})
+
+        out = assert_refused(["release", dir | @newer], tmp, "#{file} has changes")
+        refute out =~ "checkout HEAD"
+        assert [_, command] = Regex.run(~r/`(git add [^`]*)`/, out)
+        assert {_, 0} = System.cmd("/bin/sh", ["-c", command], cd: dir, env: env(tmp))
+        commit(dir, tmp)
+        assert {out, 0} = release(dir, tmp, @newer)
+        assert out =~ "kept #{file}"
+      end
+    end
+
     test "with changes that would be lost is refused", %{tmp_dir: tmp} do
       dir = Path.join(tmp, "tap")
 
-      for file <- @files do
+      for file <- @all do
         File.rm_rf!(dir)
         assert {_, 0} = release(dir, tmp)
         path = Path.join(dir, file)
@@ -663,6 +749,7 @@ defmodule Expipe.MakeTapTest do
         # Without a repository there is no other copy at all.
         File.write!(path, original <> "\n# mine\n")
         assert_refused(["release", dir | @newer], tmp, file)
+        assert_refused(["release", "--update-texts", dir | @newer], tmp, file)
         File.write!(path, original)
 
         git(dir, ["init", "-q"], tmp)
@@ -681,8 +768,162 @@ defmodule Expipe.MakeTapTest do
 
         commit(dir, tmp)
         assert {_, 0} = release(dir, tmp, @newer)
+
+        # A formula is what this script is for; a change of another file stays.
+        if file != "Formula/expipe.rb" do
+          assert read(dir, file) == original <> "\n# mine\n"
+          assert {_, 0} = make_tap(["release", "--update-texts", dir | @newer], tmp)
+        end
+
         assert_tap(dir, tmp, @newer)
       end
+    end
+  end
+
+  # test/homebrew/tap-0.1.0-rc.1 has the files of the public repository, unchanged.
+  describe "the published tap of 0.1.0-rc.1" do
+    @rc1 [
+      "https://github.com/patsch1/expipe/archive/refs/tags/v0.1.0-rc.1.tar.gz",
+      "fea1362e288a7e19f88d88578680e447426bb97a45e064e07f22e2621e9ad52b",
+      "0.1.0-rc.1"
+    ]
+    @rc2 [
+      "https://github.com/patsch1/expipe/archive/refs/tags/v0.1.0-rc.2.tar.gz",
+      @sha,
+      "0.1.0-rc.2"
+    ]
+
+    test "gets a new formula and nothing else", %{tmp_dir: tmp} do
+      dir = published(tmp)
+      assert {out, 0} = release(dir, tmp, @rc2)
+      assert out =~ "kept README.md"
+      assert git(dir, ["status", "--porcelain"], tmp) == " M Formula/expipe.rb\n"
+
+      # Of the formula only what belongs to the release.
+      diff = git(dir, ["diff", "--unified=0", "--", "Formula"], tmp)
+      changed = for "+  " <> line <- String.split(diff, "\n"), do: line
+      assert changed == [~s(url "#{hd(@rc2)}"), ~s(sha256 "#{@sha}")]
+    end
+
+    test "is the same after a run for the same version", %{tmp_dir: tmp} do
+      dir = published(tmp)
+      assert {_, 0} = release(dir, tmp, @rc1)
+      assert git(dir, ["status", "--porcelain"], tmp) == ""
+
+      assert {_, 0} = release(dir, tmp, @rc1 ++ ["1"])
+      assert git(dir, ["diff", "--stat"], tmp) =~ "1 file changed, 1 insertion(+)"
+    end
+
+    test "gets the texts of this version on request", %{tmp_dir: tmp} do
+      dir = published(tmp)
+      assert {_, 0} = make_tap(["release", "--update-texts", dir | @rc2], tmp)
+      assert_tap(dir, tmp, @rc2)
+    end
+
+    # What the script of 0.1.0-rc.1 wrote had no workflow.
+    test "is accepted without the workflow, which it gets", %{tmp_dir: tmp} do
+      dir = without_workflow(tmp)
+      assert {out, 0} = release(dir, tmp, @rc2)
+      assert out =~ "added #{hd(@listed)}, "
+      refute out =~ "deleted"
+      for file <- @workflow, do: assert(read(dir, file) == template(file))
+      assert git(dir, ["diff", "--name-only"], tmp) == "Formula/expipe.rb\n"
+    end
+
+    test "the workflow of this version is the one that was tested there" do
+      for file <- @workflow, do: assert({file, read(@published, file)} == {file, template(file)})
+    end
+  end
+
+  describe "the workflow files" do
+    test "that were changed in the tap stay, and those of others too", %{tmp_dir: tmp} do
+      dir = published(tmp)
+      mine = %{hd(@workflow) => "# mine\n", ".github/workflows/other.yml" => "name: Other\n"}
+      write(dir, mine)
+      commit(dir, tmp)
+      assert {out, 0} = release(dir, tmp, @newer)
+      assert out =~ "kept README.md and #{hd(@workflow)}"
+      for {file, text} <- mine, do: assert(read(dir, file) == text)
+
+      assert {_, 0} = make_tap(["release", "--update-texts", dir | @newer], tmp)
+      assert read(dir, hd(@workflow)) == template(hd(@workflow))
+      assert read(dir, ".github/workflows/other.yml") == "name: Other\n"
+    end
+
+    test "deleted with a commit stay deleted, and are named", %{tmp_dir: tmp} do
+      for {gone, n} <- Enum.with_index([@listed, [hd(@listed)], tl(@listed)]) do
+        dir = published(tmp, "tap#{n}")
+        git(dir, ["rm", "-q", "--" | gone], tmp)
+        commit(dir, tmp)
+        # Later commits, also on a branch that was merged, hide nothing.
+        git(dir, ["switch", "-q", "-c", "side", "HEAD^"], tmp)
+        write(dir, %{"NOTES.txt" => "x"})
+        commit(dir, tmp)
+        git(dir, ["merge", "-q", "--no-edit", "-"], tmp)
+
+        assert {out, 0} = release(dir, tmp, @newer)
+        assert out =~ ~r/left out #{Regex.escape(hd(gone))}.*deleted.*--update-texts/s
+        refute out =~ "added"
+        for file <- gone, do: refute(File.exists?(Path.join(dir, file)))
+        # No empty directories either, which git would not show.
+        assert File.exists?(Path.join(dir, ".github")) == (gone != @listed)
+        assert git(dir, ["status", "--porcelain"], tmp) == " M Formula/expipe.rb\n"
+
+        assert {out, 0} = make_tap(["release", "--update-texts", dir | @newer], tmp)
+        assert out =~ "added"
+        for file <- @workflow, do: assert(read(dir, file) == template(file))
+      end
+    end
+
+    # A shallow clone does not know that they were deleted.
+    test "that come back without a word of the history are named", %{tmp_dir: tmp} do
+      dir = published(tmp)
+      git(dir, ["rm", "-q", "--" | @workflow], tmp)
+      commit(dir, tmp)
+      clone = Path.join(tmp, "clone")
+      git(tmp, ["clone", "-q", "--depth", "1", "file://" <> dir, clone], tmp)
+      assert {out, 0} = release(clone, tmp, @newer)
+      assert out =~ ~r/added #{Regex.escape(hd(@listed))}, .*last commit/s
+    end
+
+    test "deleted without a commit are a change that would be lost", %{tmp_dir: tmp} do
+      dir = published(tmp)
+      File.rm!(Path.join(dir, hd(@workflow)))
+      assert_refused(["release", dir | @newer], tmp, "#{hd(@workflow)} was deleted")
+    end
+
+    test "and their directories are no links and nothing else", %{tmp_dir: tmp} do
+      for {name, n} <-
+            Enum.with_index([".github", ".github/scripts", ".github/workflows"] ++ @workflow) do
+        dir = published(tmp, "tap#{n}")
+        path = Path.join(dir, name)
+        aside = Path.join(tmp, "aside#{n}")
+        File.rename!(path, aside)
+        File.ln_s!(aside, path)
+        assert_refused(["release", dir | @newer], tmp, "#{name} is a symbolic link")
+        File.rm!(path)
+        # A file in the place of a directory, and the other way round.
+        if name in @workflow, do: File.mkdir!(path), else: File.write!(path, "x")
+        assert_refused(["release", dir | @newer], tmp, "#{name} is not a")
+      end
+    end
+
+    test "are taken back after a failure, with their directories", %{tmp_dir: tmp} do
+      path =
+        fake(tmp, "mv", """
+        for last; do :; done
+        case $last in
+          */Formula/expipe.rb) [ -e "#{tmp}/failed" ] || { : > "#{tmp}/failed"; exit 1; } ;;
+        esac
+        exec "$real" "$@"
+        """)
+
+      dir = without_workflow(tmp)
+      before = tree(dir)
+      assert {out, 2} = release(dir, tmp, @newer, env: [path])
+      assert File.exists?(Path.join(tmp, "failed"))
+      assert out =~ "is as it was before"
+      assert tree(dir) == before
     end
   end
 
@@ -907,7 +1148,10 @@ defmodule Expipe.MakeTapTest do
 
       for revision <- [[], ["--revision", "1"], ["--revision", "2", "HEAD"]] do
         assert {out, 0} = make_tap(["local", dir | revision], tmp, root: root)
-        assert out =~ "make-tap: wrote README.md, LICENSE and Formula/expipe.rb (local)"
+
+        assert out =~
+                 ~r/^make-tap: wrote README.md, LICENSE, .* and Formula\/expipe.rb \(local\)$/m
+
         formula = File.read!(Path.join(dir, "Formula/expipe.rb"))
         assert formula =~ "\n# LOCAL TEST FORMULA, not for publication"
         assert File.read!(Path.join(dir, "README.md")) =~ "Local test tap, not for publication"
@@ -967,7 +1211,7 @@ defmodule Expipe.MakeTapTest do
 
   test "the usage text says which targets are accepted", %{tmp_dir: tmp} do
     {out, 2} = make_tap([], tmp)
-    assert out =~ "release DIR URL SHA256 VERSION [REVISION]"
+    assert out =~ "release [--update-texts] DIR URL SHA256 VERSION [REVISION]"
     assert out =~ "local DIR [--revision N] [COMMIT]"
     assert out =~ "never written into a git repository"
     assert out =~ "never into a local test tap"

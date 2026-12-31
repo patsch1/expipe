@@ -23,6 +23,8 @@ have no dates: the date of a release is the date of its tag, listed on the
 - `expipe-zsh status` shows the version of the CLI and of the resident runtime, and a warning
   with the command to run if they are of different builds
   ([#9](https://github.com/patsch1/expipe/issues/9)).
+- [How to look at the plan](docs/INSTALL.md#look-at-the-plan-first) of an installation with
+  Homebrew before it installs anything, and what its question about trust means.
 
 ### Changed
 
@@ -43,6 +45,9 @@ have no dates: the date of a release is the date of its tag, listed on the
   caller has all of the descriptors 3 to 9 open. Some inputs in non-blocking mode (a socket on
   Linux, a named pipe on macOS) are read slowly, or cannot be read if the mode changes during
   the call ([details](docs/TROUBLESHOOTING.md#one-shot-calls-and-large-input)).
+- The generator of the Homebrew tap also writes the workflow that installs and tests expipe
+  from the tap. A file that was changed in the tap stays, and a workflow file that was deleted
+  there stays away, unless `--update-texts` asks for the ones of this repository.
 
 ### Fixed
 

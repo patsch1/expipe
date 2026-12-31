@@ -148,6 +148,7 @@ variables:
 | `EXPIPE_TEST_REQUIRE_REAL=1` | fail if the end-to-end tests do not run or any test is skipped |
 | `EXPIPE_TEST_PROBE_TIMEOUT` | seconds for the check of the real CLI (default 60) |
 | `EXPIPE_TEST_TIMEOUT` | seconds per wait (default 10) |
+| `EXPIPE_TEST_START_TIMEOUT` | compatibility suite: seconds for the first start of Oh My Zsh or Powerlevel10k in a test (default 30) |
 | `EXPIPE_TEST_LIMIT` | seconds per Zsh test (default 180) |
 | `EXPIPE_TEST_KEEP=1` | keep the temporary directories |
 
@@ -205,6 +206,13 @@ skips the end-to-end tests even when a CLI exists.
 | `make test-compat-quick` | A part of the suite, for a change of the plugin |
 | `zsh scripts/bench-compat.zsh` | Enter to next prompt, with and without expipe |
 | `zsh scripts/bench-compat.zsh 50 omz` | 50 samples, one setup: `plain`, `omz` or `p10k_full` |
+
+The first start of a framework in a test has a limit of its own, because it writes caches
+and can be slow on a machine that has just started. All other waits have the usual one. If a
+shell does not get to its first prompt, the message lists the phases of its start with their
+times, and the processes that were alive then. The later tests with the same configuration
+and load order then fail at once, with `not started` and the name of that test: look there.
+The line `# slowest start of a shell` at the end of a run shows how near the limit it came.
 
 `make test` needs neither the network nor this cache. A defect found here also
 gets a regression test in `test/zsh/` that reproduces it without the plugin.

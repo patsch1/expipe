@@ -518,6 +518,6 @@ one-shot calls with 10 MB took 0.4 to 1.7 seconds and with 30 MB 0.8 to 5.2 seco
 - Tested on macOS (Apple silicon) and Linux arm64 in containers; Linux on x86_64
   is tested by the GitHub Actions workflow only. Not tested: Linux on other
   hardware, musl, Intel Macs, Zsh versions other than 5.9.x. OTP 25 is not supported.
-- The Homebrew formula was installed with a real Homebrew on Linux arm64 only. On
-  macOS its build and test steps were run by hand, without `brew`
-  ([details](../packaging/homebrew/README.md#what-was-verified)).
+- The installation with Homebrew was tested on macOS with Apple silicon and on Linux (x86_64
+  and arm64). Not tested: Homebrew on an Intel Mac, and next to an Elixir from a version
+  manager ([details](../packaging/homebrew/README.md#what-was-verified)).

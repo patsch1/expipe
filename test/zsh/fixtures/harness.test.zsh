@@ -34,6 +34,23 @@ _f_interrupt_unseen() {  # t_session-argument...
 test_unseen_interrupt() { _f_interrupt_unseen }
 test_unseen_interrupt_without_the_plugin() { _f_interrupt_unseen -n }
 
+# Shells that never get to their first prompt. The first hangs in the startup file, the
+# second in a hook before the prompt, as a slow prompt framework would.
+test_bad_start_hangs_in_zshrc() {
+  t_session -r "sh -c 'echo \$\$ >> $F_PIDS; exec sleep 615'"
+}
+test_bad_start_hangs_in_a_hook() {
+  local T_START_LIMIT=6
+  t_session -r "_f_h() { sh -c 'echo \$\$ >> $F_PIDS; exec sleep 616' }; precmd_functions+=(_f_h)"
+}
+test_bad_start_ends() { t_session -r 'exit 3' }
+# Slower than the limit of a step, which is 4 seconds in these tests.
+_f_slow_start() { t_session -a 'sleep 5'; t_visible PROMPT }
+test_slow_start_with_a_limit_of_its_own() { local T_START_LIMIT=20; _f_slow_start }
+test_bad_slow_start_without_one() { _f_slow_start }
+# The limit of the start is not the one of the steps after it.
+test_bad_slow_step() { local T_START_LIMIT=20; t_session; t_run 'sleep 6' }
+
 test_bad_multiline_left_in_the_editor() {
   t_session
   t_type $'\e[200~echo first\necho second\e[201~'

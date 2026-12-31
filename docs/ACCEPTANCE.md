@@ -197,6 +197,7 @@ configurations, versions, results and limits are in
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
 | K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, two shells, suggestions, reading the startup file again, instant and transient prompt, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K03 | The first start of Powerlevel10k, without any file that it writes for later starts; then a Powerlevel10k that hangs in its first prompt, with further tests after it; then one that hangs in its second start, and a plain shell that hangs | The § key and Enter work at the first prompt, and the files for the next start are there. The shell that hangs fails its test within the limit for a first start; the next tests with the same configuration and load order fail at once and name that test, and others run. The second start and the plain shell have the usual limit. |
 
 ## U · First use
 
@@ -225,10 +226,11 @@ after the shell command. U13 was added after 0.1.0-rc.1
 
 - **R01** · Added 2026-12-28, because a run without a single end-to-end test had passed although its CLI was broken. A missing prerequisite (no `elixir`, no build) skips the end-to-end tests with a reason. A CLI that is present but fails, hangs or prints a wrong result, or a configured CLI that does not exist, fails the run. `EXPIPE_TEST_REQUIRE_REAL=1` turns every skip into a failure.
 - **R02** · Added 2026-12-28, because a shell that did not end in time had been ignored without a message. A Zsh test fails if its shell does not end within the deadline, if its shell crashes or is killed and the test has not said so with `t_dies`, if it closes the terminal of a shell without a look at how that shell ended, if it made no assertion, if an assertion failed in a subshell (also when the test then skips itself), if it calls an unknown command, or if it left before its end. A skip counts only with `t_skip`. Every pattern given to the runner must select a test. An interrupted run ends its shells, removes its directories and has a non-zero status. The message for a shell that does not end shows the editor buffer, the processes and the transcript. No shell and no child process of a failed test stays. Tests, part of `make test` on every platform: runner: runner_shell_that_does_not_exit_fails, runner_session_left_open_must_be_able_to_end, runner_accidental_success_fails, runner_failed_test_leaves_no_process, runner_passes_tests_whose_shells_end, runner_foreground_program_left_running_fails, runner_interrupt_that_zsh_has_not_noticed, runner_shell_that_crashes_fails, runner_shell_that_crashes_before_c_exit_fails, runner_closed_terminal_hides_no_crash, runner_shell_that_is_killed_on_purpose_passes, runner_failure_is_no_skip, runner_unknown_command_fails, runner_every_pattern_must_select, runner_interrupted_run_leaves_nothing.
+- **R03** · Added 2026-12-30, because the first start of Powerlevel10k can take longer on a CI runner than a wait may ([details](#the-first-start-of-powerlevel10k)). A test can give the start of a shell a limit of its own; the limit of all steps after it stays the same. A shell that never gets to its first prompt fails its test at that limit, and one that ends before it fails at once. The message says when `.zshrc` began and ended, when the first prompt hook ran, and which processes were alive. The runner prints the slowest start of the run, so that one that comes near its limit is seen before it fails. In the compatibility suite each configuration and load order can use up the limit only once in a run. Tests: runner: runner_start_that_hangs_fails, runner_limit_of_the_start_is_separate.
 
 ## Platform runs
 
-**About these records.** The runs in this section, and the checks and measurements under
+**About these records.** The runs in this section except the first ones, and the checks and measurements under
 [Release evidence](#release-evidence), were made during the private development of expipe,
 on the states of the tree at the dates given. The commits and CI runs behind them are not
 public, so readers cannot inspect them; a state is identified by its date and by what it
@@ -271,6 +273,39 @@ record and the measurement [below](#cost-of-the-build-id-w24-2026-12-31) were wr
 Not run on this tree: the complete Linux suite, x86_64, the complete compatibility suite and
 GitHub Actions. An upgrade by Homebrew and the hard links of Nix were imitated with
 directories and links.
+
+### Public runs of 0.1.0-rc.1 (2026-12-30)
+
+These are the first results that readers can inspect. All of them are of the tagged commit.
+
+**The [complete matrix](https://github.com/patsch1/expipe/actions/runs/52807904708)**, started
+by hand before the tag. All seven jobs passed at the first attempt:
+
+| Job | Elixir / OTP | Zsh | ExUnit | Zsh suite | Smoke | Client under ASan and UBSan |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ubuntu 24.04 x86_64 | 1.20.5 / 29 | 5.9 | 589 passed | 263 passed, 0 failed, 0 skipped | passed | 48 passed |
+| Ubuntu 24.04 x86_64 | 1.19.7 / 28 | 5.9 | 589 passed | 263 passed, 0 failed, 0 skipped | passed | – |
+| Ubuntu 24.04 x86_64 | 1.18.6 / 27 | 5.9 | 589 passed | 263 passed, 0 failed, 0 skipped | passed | – |
+| Ubuntu 24.04 x86_64 | 1.18.6 / 26 | 5.9 | 589 passed | 263 passed, 0 failed, 0 skipped | passed | – |
+| macOS 26 arm64, Homebrew Elixir | 1.20.5 / 29 | 5.9 (`/bin/zsh`) | 588 passed | 263 passed, 0 failed, 0 skipped | passed | 48 passed |
+
+The compatibility suite: on Ubuntu (complete) 220 passed, 0 failed, 0 skipped; on macOS (core
+cases) 29 passed, 0 failed, 0 skipped.
+
+**The [check](https://github.com/patsch1/expipe/actions/runs/52807858396) that the first push
+to `main` started** failed at its first attempt, in the test `K01 real core p10k after`:
+`timeout waiting for editor ready`. The same job passed when it was run again. What is known
+about the cause is [below](#the-first-start-of-powerlevel10k).
+
+**Homebrew.** After the first push of the tap, its workflow
+[installed and tested expipe](https://github.com/patsch1/homebrew-expipe/actions/runs/52822376436)
+with `brew install patsch1/expipe/expipe` from the public tap: on macOS 26.7 arm64 (Homebrew
+7.0.21) and on Ubuntu 24.04 x86_64 (Homebrew 7.0.17), 22 checks passed and 0 failed on each.
+What the checks are, and an installation by hand on macOS, is recorded in
+[packaging/homebrew](../packaging/homebrew/README.md#what-was-verified).
+
+**The release archive** of the tag had the content of the tag; see
+[RELEASING.md](RELEASING.md#verify-a-release-archive).
 
 ### Release preparation (2026-12-30)
 
@@ -691,6 +726,7 @@ each of these runs.
 | W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (4 tests) | pass | pass |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
+| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K03_start_that_hangs_fails, K03_other_starts_keep_the_usual_limit | pass | pass |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
 | U02 | cli: U02 (4 tests) · runtime_parity: U02 suggestions show no argument and no stack trace, one-shot and warm; the one-shot launcher and the runtime agree | pass | pass |
 | U03 | cli: U03 (6 tests) · eval: U03 a hint that cannot be made is left out · process: U03 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
@@ -744,7 +780,7 @@ ran on macOS only.
 | Modules after a call | runtime_unload: a module that is just being loaded from disk stays; the next call finds no module from a file that is gone (except of the installation), that was compiled into a directory which is removed again, that took the place of another one, or that it would report as redefined; modules are compared by name, whatever their number (7 exchanges in one test) |
 | Test helpers | process_case: the paths of the helpers do not depend on the working directory, `sh/3` gives a start of the runtime more time, and a test can change it; runtime_client: wait/2 counts the time that the function takes, returns the first truthy value, and asks at least once |
 | Install | install: install, run from elsewhere and through a symlink, uninstall; DESTDIR stages exactly the expected files; uninstall leaves unrelated files alone; upgrade over v0.1; without and with a C compiler; Homebrew layout: runs through the links, also after an upgrade; ELIXIR_PATH, also: one-shot and warm calls see the caller's PATH; with and without ELIXIR_PATH, one-shot and warm calls see the caller's environment; a prefix that is not absolute; a prefix without write permission, also with DESTDIR and ELIXIR_PATH; directories that are there keep their mode; the closing message; quiet recipes and a quote in the prefix; nothing to remove; uninstall without an installation, twice, of a partial installation, and one that fails (4 tests), each with PREFIX and DESTDIR; without Elixir; an old checkout with a tracked bin/expipe; damaged and moved installations, for every module; an Elixir without JSON, one-shot and warm; the Homebrew template and `local-formula.sh` (2 tests) |
-| Homebrew tap generator | make_tap: targets with files of others, symbolic links, bad arguments, the source checkout, a new and an existing release tap, a failure half-way, a local test tap, the usage text, a repository that is not new, two runs at the same time, the locale, the modes of the files, signals and read-only directories · install: make-tap.sh release: the complete tap, only for an https address |
+| Homebrew tap generator | make_tap: targets with files of others, symbolic links, bad arguments, the source checkout, a new and an existing release tap, a failure half-way, a local test tap, the published tap of 0.1.0-rc.1, the workflow files, the usage text, a repository that is not new, two runs at the same time, the locale, the modes of the files, signals and read-only directories · install: make-tap.sh release: the complete tap, only for an https address |
 | Native client | client: arguments, environment, streams and statuses of a warm call; several MiB in both directions; slow and unread producers; closed descriptors, too large requests; a runtime that closes, answers nonsense or not at all; descriptors of the started VM; lock and start timeout; `--runtime` status, start and stop |
 | Runtime, protocol and lifecycle | runtime: malformed, partial and oversized first frames; the slot is free as soon as X was read; SIGTERM; files of a newer VM are left alone; a VM whose socket file disappeared ends; private directory and socket; no distribution; recycling after requests, memory, atoms and leaked processes or ports; leaks with unchanged counts (8 tests): processes and ports left in place of ended ones, a restarted process, connections that open and close, ended processes of the VM, ordinary requests, after a cancelled request |
 | Runtime, context and privacy | client_runtime: one-shot and warm calls see the caller's environment, call by call; variables with the names that the launchers use reach the expression; OLDPWD; a working directory whose name ends in a line feed; an exported SHELLOPTS, also with allexport; runtime_context: directory, environment, protected names, invalid UTF-8, modules, no code from the request's directory; runtime: nothing of a request is written, a crash leaves no dump, no log without EXPIPE_KEEP_LOG |
@@ -924,6 +960,67 @@ zsh scripts/hangup-loop.zsh
 zsh scripts/hangup-loop.zsh --load 4
 zsh scripts/hangup-loop.zsh --signal KILL
 ```
+
+### The first start of Powerlevel10k
+
+The test `K01 real core p10k` failed twice on GitHub's Ubuntu runners because the first prompt
+did not come within 10 seconds: on 2026-12-29 in [both load
+orders](#release-candidate-tree-2026-12-29), and on 2026-12-30 in the first
+[public check](https://github.com/patsch1/expipe/actions/runs/52807858396). What the logs and
+later measurements show:
+
+- **It happens once per machine.** The first test with Powerlevel10k took 14.5 seconds in the
+  [complete matrix](https://github.com/patsch1/expipe/actions/runs/52807904708) on Ubuntu, and
+  the next one, which differs only in the load order, 8.1. On macOS they took 8.3 and 8.2.
+  Every test has a new home directory and a new copy of Powerlevel10k, so its own caches
+  cannot make the difference.
+- **It is in the first prompt hook.** In the failed test the screen had only the mark `%` that
+  Zsh prints before it runs these hooks: `.zshrc` was done. There Powerlevel10k initializes
+  itself. A Powerlevel10k that is made to hang at this place leaves the same screen.
+- **Load alone does not explain it.** Seconds from the start of the shell to the first prompt,
+  on macOS 27.2 arm64 (Apple M1 Pro, Zsh 5.9.3) on 2026-12-30, 10 starts each, alone and with
+  16 busy loops on 10 cores. The second start uses the files that the first one wrote:
+
+  | | first start, median | maximum | second start, median | maximum |
+  | --- | ---: | ---: | ---: | ---: |
+  | p10k | 0.35 | 0.74 | 0.17 | 0.22 |
+  | p10k, busy | 0.45 | 0.48 | 0.21 | 0.25 |
+  | p10k_full | 0.72 | 0.81 | 0.24 | 0.30 |
+  | p10k_full, busy | 0.96 | 1.05 | 0.34 | 0.39 |
+
+- **Neither do files that are read for the first time.** In a Linux container (Debian 13
+  aarch64, Zsh 5.9, 3 cores), on 2026-12-31, the file cache was emptied and then several
+  frameworks were started, twice. The first start of Powerlevel10k read 2 MB from the disk in
+  48 reads and took 0.5 seconds, with a trace switched on; later ones took 0.4. Oh My Zsh,
+  whose first start is not slow on the runners, read 10 MB in 1,100 reads.
+
+What exactly takes the time on such a runner is not known: the long start has not been
+reproduced elsewhere. In the trace, that hook also started `uname`, `nproc` and `git`, and a
+background process of Powerlevel10k; whether one of them waits for something on the runner was
+not tested. So the suite gives the first start of Oh My Zsh and Powerlevel10k in a
+test 30 seconds. This is a decision and not a measurement: the longest start that is known to
+have ended took less than 10 seconds, and how long the failed ones would have taken is not
+known. All other waits still have 10 seconds, also for the second start and for every key
+after the first prompt. Nothing is repeated, and there is no warm-up before the tests, which
+would hide the first start. If it happens again, the message names the phase and the
+processes ([R03](#r--test-runner)), and every run prints its slowest start.
+
+**If every start hangs**, the CI job still ends before its own time limit. When a first start
+has reached its limit, the later tests with the same configuration and load order are not
+started. They fail, and name the test that waited. Other configurations run, so a hang in one
+framework hides nothing about the others. A start that hangs costs about 32 seconds in the
+twelve combinations with Oh My Zsh or Powerlevel10k, and 12 in the other seventeen:
+
+| Run | Every start hangs | Without this rule | Before it in the job | Limit of the job |
+| --- | ---: | ---: | ---: | ---: |
+| quick, 49 tests | 8.3 min, measured | about 21 min, calculated | about 10.5 min | 30 min |
+| complete, 224 tests | about 12 min, calculated | about 80 min, calculated | about 1 min | 45 min |
+
+The quick run was measured on 2026-12-31 on macOS 27.2 arm64, with a plugin that never returns
+in the place of expipe: 49 tests failed, none passed. The time before it is that of the public
+check on 2026-12-30. If only the frameworks hang and all other tests take their usual time, the
+complete run needs at most the 18 minutes of the public run and 6.5 more. Neither case has been
+run on a GitHub runner.
 
 ### Supported keymaps
 

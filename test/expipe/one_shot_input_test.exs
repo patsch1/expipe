@@ -462,6 +462,39 @@ defmodule Expipe.OneShotInputTest do
       end
     end
 
+    # Each module costs time in every call. The other launcher is the measure: what it
+    # does not load, an ordinary call can do without.
+    test "reading from the descriptor loads no further modules of Elixir", %{tmp_dir: d} do
+      ebin = to_string(:code.lib_dir(:expipe)) <> "/ebin"
+      options = "+Bd +fnu -kernel standard_io_encoding latin1"
+
+      loaded = """
+      then(fn "abc" -> :erlang.iolist_to_binary(
+        :lists.map(fn {m, _} -> [:erlang.atom_to_binary(m), " "] end, :code.all_loaded())) end)
+      """
+
+      # As the launcher does; to change the directory loads the module File.
+      directory = for name <- ["__EXPIPE_CWD", "__EXPIPE_PWD"], do: {name, physical_path(d)}
+
+      modules = fn r ->
+        assert %{status: 0, err: ""} = r
+        for "Elixir." <> _ = module <- String.split(r.out), do: module
+      end
+
+      before =
+        ~S[elixir --erl "$2" -pa "$1" -e "Expipe.CLI.main(System.argv())" -- "$3"]
+        |> then(&run("printf abc | " <> &1, [ebin, options, loaded], dir: d, env: directory))
+        |> modules.()
+
+      assert "Elixir.Expipe.Input" in before
+      File.write!(Path.join(d, "in"), "abc")
+
+      for input <- [~S(printf abc | "$L"), ~S("$L" <in)] do
+        now = modules.(run(input <> ~S( --one-shot "$1"), [loaded], dir: d))
+        assert {input, now -- before} == {input, []}
+      end
+    end
+
     # The function that makes a file from a descriptor is not documented. This is
     # the real code, with another name of the same length in the tables of names.
     test "an Erlang without the function that reads a descriptor", %{tmp_dir: d} do

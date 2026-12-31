@@ -41,9 +41,10 @@ defmodule Expipe.Input do
 
   # A "+" after the number: the native client saw that it is in non-blocking mode.
   def read({:fd, number}) do
-    {fd, plus} = Integer.parse(number)
+    [fd | plus] = :binary.split(number, "+")
+    fd = :erlang.binary_to_integer(fd)
 
-    with {:error, reason} <- read_fd(fd, plus == "+"), do: {:error, {:read, reason}}
+    with {:error, reason} <- read_fd(fd, plus != []), do: {:error, {:read, reason}}
   end
 
   def read(device) do
@@ -141,8 +142,9 @@ defmodule Expipe.Input do
 
   defp open_flags(fd) do
     with {:ok, text} <- :prim_file.read_file(~c"/proc/self/fdinfo/#{fd}"),
-         [_, flags] <- Regex.run(~r/^flags:\s*([0-7]+)$/m, text) do
-      {:ok, String.to_integer(flags, 8)}
+         [_, rest] <- :binary.split(text, "flags:\t"),
+         [flags, _] <- :binary.split(rest, "\n") do
+      {:ok, :erlang.binary_to_integer(flags, 8)}
     end
   end
 

@@ -141,7 +141,8 @@ defmodule Expipe.Input do
   end
 
   defp open_flags(fd) do
-    with {:ok, text} <- :prim_file.read_file(~c"/proc/self/fdinfo/" ++ :erlang.integer_to_list(fd)),
+    with {:ok, text} <-
+           :prim_file.read_file(~c"/proc/self/fdinfo/" ++ :erlang.integer_to_list(fd)),
          [_, rest] <- :binary.split(text, "flags:\t"),
          [flags, _] <- :binary.split(rest, "\n") do
       {:ok, :erlang.binary_to_integer(flags, 8)}

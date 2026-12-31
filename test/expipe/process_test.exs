@@ -863,7 +863,9 @@ defmodule Expipe.ProcessTest do
             {["--one-shot", "--one-shot", "--", "lines()"], "--one-shot"},
             {["--one-shot", "--one-shot", "--help"], "--one-shot"},
             {["--one-shot", "--one-shot"], "--one-shot"},
-            {["--one-shot", "--runtime", "status"], "--runtime"}
+            {["--one-shot", "--runtime", "status"], "--runtime"},
+            {["--one-shot", "--one-shot", "--check", "lines()"], "--one-shot"},
+            {["--one-shot", "--check", "--one-shot", "lines()"], "--one-shot"}
           ],
           exe <- [~S("$L"), Path.join(root(), "libexec/expipe-oneshot")] do
         r = sh("{ #{exe} \"$@\"; echo $?; cat; } <in", args, dir: d)

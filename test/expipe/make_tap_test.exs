@@ -615,6 +615,26 @@ defmodule Expipe.MakeTapTest do
       end
     end
 
+    test "the formula names the version if Homebrew would read another one", %{tmp_dir: tmp} do
+      for {version, named?} <- [
+            {"0.1.0", false},
+            {"0.1.0-rc.2", false},
+            {"0.1.0-rc.2.dev", true},
+            {"0.1.1-dev", true}
+          ],
+          name <- ["v#{version}", "expipe-#{version}"] do
+        dir = Path.join(tmp, name)
+        args = ["https://example.invalid/#{name}.tar.gz", @sha, version]
+        assert {_, 0} = release(dir, tmp, args)
+
+        assert {name, read(dir, "Formula/expipe.rb") =~ ~s(\n  version "#{version}"\n)} ==
+                 {name, named?}
+
+        # And the script recognizes its own formula afterwards.
+        assert {_, 0} = release(dir, tmp, args)
+      end
+    end
+
     test "the formula is Ruby", %{tmp_dir: tmp} do
       dir = Path.join(tmp, "tap")
       assert {_, 0} = release(dir, tmp, ["https://example.invalid/latest.tgz", @sha, "1.2.3"])

@@ -58,8 +58,10 @@ case $named in
 esac
 
 # Homebrew reads the version from these file names, and `brew audit` rejects a
-# version line that says the same.
+# version line that says the same. But from 0.1.0-rc.2.dev, a version between two
+# releases, it reads 0.1.0-rc.2.
 case ${1##*/} in
+  *dev.tar.gz) version="s|@VERSION@|$3|" ;;
   "v$3.tar.gz" | "expipe-$3.tar.gz") version='/@VERSION@/d' ;;
   *) version="s|@VERSION@|$3|" ;;
 esac

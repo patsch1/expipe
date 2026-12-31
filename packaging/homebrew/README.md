@@ -100,8 +100,7 @@ a README that was changed by hand: without the option only its formula changes.
 
 **No change is lost.** Each of the files must be exactly what the script writes for the
 values in it, or the same as in the last commit of the tap; a deletion must be committed, too.
-This also holds with `--update-texts`. If the script refuses a tap for
-this reason, commit the changes or drop them, and run it again. Without a git repository, use
+This also holds with `--update-texts`. If the script refuses a tap for this reason, commit the changes or drop them, and run it again. Without a git repository, use
 a new directory. This also happens to a local test tap after a change of the template; delete
 that tap then. The script cannot tell a formula in which only the address, the checksum, the
 version or the revision was edited by hand from one of its own, and replaces it.
@@ -110,8 +109,8 @@ version or the revision was edited by hand from one of its own, and replaces it.
 release tap, and a release never into a local test tap.
 
 **Links and the checkout.** The target, `Formula`, `.github`, its two directories and the
-files that the script writes must not be symbolic links. The target must not be in the checkout of expipe that the script belongs to, except
-below its `tmp/`, which git ignores. A `..` after a symbolic link means what it means to `ls`
+files that the script writes must not be symbolic links. The target must not be in the
+checkout of expipe that the script belongs to, except below its `tmp/`, which git ignores. A `..` after a symbolic link means what it means to `ls`
 and `cp`: the directory above the one that the link leads to.
 
 **One run at a time.** While the script runs, a lock is next to the target: the empty directory
@@ -384,8 +383,9 @@ Each step needs approval. Steps 1 and 2 belong to the release itself. The steps 
    `brew untap patsch1/expipe` at the end removes the copy.
 
    `fill-formula.sh` writes a `version` line only if the file name in the address is
-   neither `vVERSION.tar.gz` nor `expipe-VERSION.tar.gz`. From these names Homebrew
-   reads the version itself, and `brew audit --strict` rejects the line as redundant.
+   neither `vVERSION.tar.gz` nor `expipe-VERSION.tar.gz`, or if the version ends in `dev`.
+   From the names of a release Homebrew reads the version itself, and `brew audit --strict`
+   rejects the line as redundant. From `expipe-0.1.0-rc.2.dev.tar.gz` it reads `0.1.0-rc.2`.
 6. Commit the files on the branch `main` and push them to the public repository
    `patsch1/homebrew-expipe`. Each commit publishes a name and an e-mail address. Use an
    address that may be public, such as the noreply address of your GitHub account. The two

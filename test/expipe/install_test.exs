@@ -1026,7 +1026,13 @@ defmodule Expipe.InstallTest do
                Regex.run(~r|url "file://(.*/expipe-(.*)\.tar\.gz)"|, formula)
 
       assert version == @version
-      refute formula =~ ~r/^  version/m
+
+      # Homebrew reads 0.1.0-rc.2 from expipe-0.1.0-rc.2.dev.tar.gz, so only a development
+      # version is written down; `brew audit` rejects the line for the others.
+      if @version =~ ~r/dev$/,
+        do: assert(formula =~ ~s(\n  version "#{@version}"\n)),
+        else: refute(formula =~ ~r/^  version/m)
+
       sha = :crypto.hash(:sha256, File.read!(archive)) |> Base.encode16(case: :lower)
       assert formula =~ ~s(sha256 "#{sha}"\n)
       assert formula =~ "revision 1\n"

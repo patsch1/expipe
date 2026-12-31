@@ -376,7 +376,9 @@ the same version number. What is left:
 **How to see it:** `expipe-zsh status` shows the version of the selected CLI and that of the
 running runtime, and a warning if they are of different builds. To switch at once, run the
 command that it prints, `CLI --runtime stop`; then already the next call starts the new
-runtime. `EXPIPE_DEBUG=1` shows the refusal
+runtime. `CLI --runtime start` replaces an idle runtime of another build at once, and exits 1
+if that is still evaluating; the key § does not, it only starts a runtime where there is
+none. `EXPIPE_DEBUG=1` shows the refusal
 ([why a call runs one-shot](#why-a-call-runs-one-shot)).
 
 A new build in the same place, by `make build` or `make install`, is

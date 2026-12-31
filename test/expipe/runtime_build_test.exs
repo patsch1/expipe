@@ -340,6 +340,42 @@ defmodule Expipe.RuntimeBuildTest do
     assert {_, 0} = Task.await(vm, 10_000)
   end
 
+  test "W24 --runtime start prepares the runtime of the caller, or says that it did not",
+       %{tmp_dir: d} = c do
+    [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
+    start = fn prefix -> sh(c, ~S("$A" --runtime start), A: prefix) end
+    done = %{status: 0, out: "", err: ""}
+    assert start.(a) == done
+    assert start.(a) == done
+    assert %{"os_pid" => first, "ebin" => ebin} = status(c.socket)
+    assert ebin == Path.dirname(beam(a))
+
+    # An idle runtime of another build is replaced, and the first call is warm.
+    assert start.(b) == done
+    assert gone?(first)
+    assert %{"os_pid" => second} = status(c.socket)
+    assert through(c, b) == answer(b)
+    assert %{"os_pid" => ^second, "requests" => "1"} = status(c.socket)
+
+    # One that evaluates is not.
+    {:ok, conn} = connect(c.socket)
+    %{"build" => id} = status(c.socket)
+    :ok = :gen_tcp.send(conn, request(["--", "String.upcase()"], build: id))
+    assert {:ok, "A"} = :gen_tcp.recv(conn, 0, 30_000)
+
+    assert start.(a) == %{
+             status: 1,
+             out: "",
+             err:
+               "expipe: cannot start the resident runtime: " <>
+                 "one of another build is evaluating a call\n"
+           }
+
+    assert start.(b) == done
+    assert %{status: 0, out: "ABC\n"} = result(conn, "abc")
+    assert %{"os_pid" => ^second} = status(c.socket)
+  end
+
   test "W24 two builds in one pipeline", %{tmp_dir: d} = c do
     [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
     script = ~S(printf in | "$A" "$W" | "$B" "$W")

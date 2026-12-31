@@ -83,6 +83,7 @@ enum {
     COOLDOWN_S = 60,      /* after a failed start, calls do not try again */
     START_ID = 64,        /* room for the id of a start */
     BUILD_ID = 80,        /* room for the id of a build */
+    START_TRIES = 3,      /* of `--runtime start`, if others start theirs */
     RETRY_MS = 2,         /* between two connection attempts */
     STALE_TRIES = 5,      /* refused connections before a socket is stale */
     STALE_RETRY_MS = 10
@@ -1135,17 +1136,19 @@ static int relay(const unsigned char *data, size_t left)
     }
 }
 
-/* Whether the info block of SIZE bytes has this line. */
-static bool info_has(size_t size, const char *line)
+/* Whether the info block of SIZE bytes has a line that begins with TEXT and,
+ * if WHOLE, ends there. */
+static bool info_line(size_t size, const char *text, bool whole)
 {
     const char *at = (const char *)conn.in + conn.pos, *end = at + size, *stop;
-    size_t length = strlen(line);
+    size_t length = strlen(text);
 
     for (; at < end; at = stop + 1) {
         stop = memchr(at, '\n', (size_t)(end - at));
         if (stop == NULL)
             stop = end;
-        if ((size_t)(stop - at) == length && memcmp(at, line, length) == 0)
+        if ((size_t)(stop - at) >= length && memcmp(at, text, length) == 0 &&
+            (!whole || (size_t)(stop - at) == length))
             return true;
         if (stop == end)
             break;
@@ -1153,20 +1156,39 @@ static bool info_has(size_t size, const char *line)
     return false;
 }
 
+static bool info_has(size_t size, const char *line)
+{
+    return info_line(size, line, true);
+}
+
+/* Whether the runtime with this info block refuses calls of this client:
+ * because of its protocol or, unless BUILD is NULL, its build. One that names
+ * no build takes calls of any. */
+static bool foreign(size_t size, const char *build)
+{
+    char ours[sizeof "build=" + BUILD_ID];
+
+    (void)snprintf(ours, sizeof ours, "protocol=%d", (int)PROTOCOL);
+    if (!info_has(size, ours))
+        return true;
+    if (build == NULL)
+        return false;
+    (void)snprintf(ours, sizeof ours, "build=%s", build);
+    return !info_has(size, ours) && info_line(size, "build=", false);
+}
+
 /* Stops a runtime of another protocol version, so that the next call starts
  * ours. Not while it evaluates: a stop can end a request that waits for a
  * file. Not if another call has replaced it since. */
 static void retire(const char *path)
 {
-    char ours[24];
     size_t size;
     bool stop;
 
     if (path == NULL || try_connect(path) != CONNECTED ||
         !control('S', REPLACE_MS, &size))
         return;
-    (void)snprintf(ours, sizeof ours, "protocol=%d", (int)PROTOCOL);
-    stop = !info_has(size, "busy=1") && !info_has(size, ours);
+    stop = !info_has(size, "busy=1") && foreign(size, NULL);
     disconnect();
     if (stop && try_connect(path) == CONNECTED)
         (void)control('T', REPLACE_MS, &size);
@@ -1295,16 +1317,36 @@ static int runtime_status(const char *path)
     return 0;
 }
 
+/* Success means that the next call is warm. So a runtime that would refuse it
+ * is replaced, unless it evaluates; see retire(). */
 static int runtime_start(const char *argv0, const char *path)
 {
-    enum attempt result = try_connect(path);
+    const char *build = build_id(argv0);
+    size_t size;
+    int tries;
 
-    if (result == CONNECTED) {
-        clear_failure(path);
-        return 0;
+    for (tries = 0; tries < START_TRIES; tries++) {
+        enum attempt result = try_connect(path);
+
+        if (result == UNUSABLE ||
+            (result != CONNECTED && !start_runtime(argv0, path, true)) ||
+            !control('S', start_timeout_ms(), &size))
+            break;
+        if (!foreign(size, build)) {
+            clear_failure(path);
+            return 0;
+        }
+        if (info_has(size, "busy=1")) {
+            because("one of another build is evaluating a call");
+            break;
+        }
+        disconnect();
+        if (try_connect(path) == CONNECTED &&
+            !control('T', REPLY_MS, &size))
+            break;
+        disconnect();
+        because("another build of expipe starts its own again and again");
     }
-    if (result != UNUSABLE && start_runtime(argv0, path, true))
-        return 0;
     (void)fprintf(stderr, "expipe: cannot start the resident runtime: %s\n",
                   why);
     return 1;

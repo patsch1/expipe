@@ -497,7 +497,13 @@ defmodule Expipe.Runtime.Server do
       max_atoms: settings.max_atoms
     ] ++
       if(settings.session_pid, do: [session_pid: settings.session_pid], else: []) ++
-      if(state.ebin =~ "\n", do: [], else: [ebin: state.ebin]) ++
+      for(
+        {key, value} <- [build: settings.build, ebin: state.ebin],
+        line?(value),
+        do: {key, value}
+      ) ++
       if(state.stopping, do: [stopping: 1], else: [])
   end
+
+  defp line?(value), do: value != nil and not String.contains?(value, "\n")
 end

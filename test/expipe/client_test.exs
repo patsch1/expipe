@@ -936,11 +936,15 @@ defmodule Expipe.ClientTest do
       launcher(ctx, "expipe-runtime", ~S(echo x >>"$COUNT/start"))
 
       runtime_after_start(ctx, fn s ->
-        # `--runtime start` connects without sending anything.
-        with {:ok, "Q" <> _} <- :gen_tcp.recv(s, 0, 5_000) do
-          reply(s, "A")
-          reply(s, ["O", read_input(s)])
-          reply(s, <<"X", 0>>)
+        # `--runtime start` asks whether the runtime would take a call.
+        case receive_frame(s) do
+          "S" <> _ ->
+            reply(s, "Iprotocol=3\n")
+
+          "Q" <> _ ->
+            reply(s, "A")
+            reply(s, ["O", read_input(s)])
+            reply(s, <<"X", 0>>)
         end
       end)
 
@@ -1026,13 +1030,36 @@ defmodule Expipe.ClientTest do
 
       File.rm!(Path.join(ctx.dir, "count/start"))
       launcher(ctx, "expipe-runtime", ~S(echo x >>"$COUNT/start"))
-      runtime_after_start(ctx, fn s -> :gen_tcp.recv(s, 0, 5_000) end)
+
+      runtime_after_start(ctx, fn s ->
+        "S" <> _ = receive_frame(s)
+        reply(s, "Iprotocol=3\n")
+      end)
 
       for redirect <- ["", "<&- >&- 2>&-"] do
         assert run(ctx, ~s("$C" --runtime start #{redirect})) == %{status: 0, out: "", err: ""}
       end
 
       assert count(ctx, "start") == 1
+    end
+
+    test "W24 start fails if the runtime that is there does not answer", ctx do
+      test = self()
+
+      runtime(ctx, fn s ->
+        send(test, {:frame, binary_part(receive_frame(s), 0, 1)})
+        Process.sleep(1_500)
+      end)
+
+      start = ~S("$C" --runtime start)
+      failed = "expipe: cannot start the resident runtime: "
+      env = [{"EXPIPE_START_TIMEOUT", "1"}]
+
+      assert run(ctx, start, [], env: env) ==
+               %{status: 1, out: "", err: failed <> "the runtime did not answer in time\n"}
+
+      assert_received {:frame, "S"}
+      refute_received {:frame, _}
     end
 
     test "stop waits until the socket is gone and removes the lock file", ctx do
@@ -1159,7 +1186,7 @@ defmodule Expipe.ClientTest do
   defp receive_frame(socket) do
     case :gen_tcp.recv(socket, 0, 10_000) do
       {:ok, frame} -> frame
-      # `--runtime start` and similar connections send nothing.
+      # A start that finds the socket there only connects.
       {:error, reason} -> flunk("no frame: #{inspect(reason)}")
     end
   end

@@ -193,7 +193,8 @@ The runtime closes the connection after `N` and `I`.
 `I` contains `protocol`, `version`, `os_pid`, `started_at` (Unix seconds),
 `uptime_ms`, `requests` (completed), `busy` (0 or 1), `idle_timeout_s`,
 `memory_bytes`, `atom_count`, `atom_limit`, `max_requests`, `max_memory_mb`,
-`max_atoms`, `session_pid` if a shell is watched, `ebin` (the directory of the compiled
+`max_atoms`, `session_pid` if a shell is watched, `build` (the id that the VM was started
+with, missing if it takes requests of any [build](#builds)), `ebin` (the directory of the compiled
 code, missing if its name has a line feed), and `stopping=1` once the VM is
 ending. Readers must ignore unknown keys and split a line at its first `=`. `S` and `T` are answered while an expression runs.
 
@@ -235,6 +236,11 @@ request. Nothing was read or evaluated, so the client runs one-shot, with its ow
   client sends no `T`, which could reach that new runtime.
 - Otherwise the runtime stays as it is, and the request finishes, however long it takes. The
   next call of another build that finds it idle ends it.
+
+`expipe --runtime start` asks for the status first. It leaves a runtime with its own
+`protocol` and `build`, or without a `build`, as it is. Another one gets `T` if it is not
+busy, and the client starts its own. If the other one is busy, or does not answer within
+`EXPIPE_START_TIMEOUT`, the command exits 1 with the reason.
 
 `make build` and `make install` write a new client, so they change the id as well. New
 compiled code next to the same client does not; the runtime notices that by itself, see

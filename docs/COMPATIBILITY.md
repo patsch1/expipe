@@ -21,8 +21,8 @@ job was repeated. An earlier complete run on Ubuntu, the first one, found the la
 [found and fixed](#found-and-fixed). The latency figures are from macOS only.
 
 On 2026-12-31, with the typed line on the screen, the search widgets and the choice of a key, the
-suite had 330 tests, and all passed on the same Mac with Zsh 5.9.3
-([details](ACCEPTANCE.md#display-search-and-choosing-a-key-together-2026-12-31)). With `/bin/zsh` only
+suite had 335 tests, and all passed on the same Mac with Zsh 5.9.3
+([details](ACCEPTANCE.md#other-code-that-runs-after-enter-2026-12-31)). With `/bin/zsh` only
 parts ran, before these changes were put together. On Ubuntu it has not run since.
 
 The runs up to 2026-12-30 were made while expipe was developed in a private repository. The results are

@@ -244,6 +244,27 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### Other code that runs after Enter (2026-12-31)
+
+The tree after the corrections to the [display](#d--what-the-screen-shows) and the
+[search](#s--search-by-the-typed-line): D11 to D13, S05 and the display with expipe loaded at a
+prompt are new. All keys went through a pseudo-terminal; no real terminal program and no
+keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 340 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 340 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat-quick` | 58 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat`, complete | 335 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29) | `make build`, the Zsh suite | 340 passed, 0 failed, 0 skipped |
+
+Not run: OTP 26 to 28, Linux x86_64, the compatibility suite on Linux and with `/bin/zsh`.
+
+An earlier run of the same day had three failures with Zsh 5.9, on macOS and on Linux: a copy of
+the last line stayed in a parameter of the shell (H4), and `${#widgets}` made Zsh crash after a
+widget that has a key was deleted. Both were corrected before the runs above.
+
 ### Display, search and choosing a key together (2026-12-31)
 
 The tree with the [display](#d--what-the-screen-shows), the
@@ -681,8 +702,8 @@ each of these runs.
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
 | H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
-| D01 to D13 | display: D01_... to D13_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#display-search-and-choosing-a-key-together-2026-12-31) | [pass](#display-search-and-choosing-a-key-together-2026-12-31) |
-| S01 to S05 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_... | [pass](#display-search-and-choosing-a-key-together-2026-12-31) | [pass](#display-search-and-choosing-a-key-together-2026-12-31) |
+| D01 to D13 | display: D01_... to D13_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
+| S01 to S05 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_... | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |
@@ -1302,16 +1323,18 @@ earlier version below.
 
 | Setup, line | 0.1.0-rc.1 | `typed` | `command` |
 | --- | ---: | ---: | ---: |
-| plain, `:` | 4.73 / 8.26 | 5.27 / 8.00 | 5.32 / 8.73 |
-| plain, a pipeline | 14.70 / 21.00 | 14.77 / 23.21 | 15.24 / 20.62 |
-| plain, a ` \|> ` line, warm | 18.43 / 23.14 | 19.99 / 26.79 | 18.59 / 23.77 |
-| Oh My Zsh, Powerlevel10k, both plugins, `:` | 45.31 / 58.84 | 45.24 / 64.15 | 45.52 / 62.12 |
-| the same, a pipeline | 42.27 / 52.17 | 43.03 / 49.97 | 42.44 / 49.03 |
-| the same, a ` \|> ` line, warm | 46.15 / 56.15 | 44.69 / 52.86 | 46.15 / 57.32 |
+| plain, `:` | 5.04 / 8.76 | 5.47 / 8.87 | 5.40 / 9.64 |
+| plain, a pipeline | 14.85 / 21.80 | 15.62 / 23.89 | 14.31 / 21.59 |
+| plain, a ` \|> ` line, warm | 19.22 / 25.15 | 20.96 / 28.59 | 20.09 / 26.76 |
+| Oh My Zsh, Powerlevel10k, both plugins, `:` | 46.10 / 61.12 | 45.59 / 62.83 | 45.66 / 59.03 |
+| the same, a pipeline | 42.69 / 49.58 | 43.04 / 50.62 | 42.77 / 51.25 |
+| the same, a ` \|> ` line, warm | 45.65 / 52.17 | 45.12 / 54.93 | 46.64 / 54.58 |
 
-In plain Zsh the median of a ` |> ` line is 1.6 ms higher with `typed`. The plugin's own functions
-need about 1.5 to 2 ms more for such a line, so this is probably real. All other differences are at
-most 0.8 ms, or in favor of the new version; they are inside the spread.
+In plain Zsh the median of a ` |> ` line is 1.7 ms higher with `typed`. The plugin's own functions
+need about 1.5 to 2 ms more for such a line, so this is probably real. An ordinary command `:` is
+0.4 ms slower there. That is small against the spread, but an earlier run showed it, too, so a
+part of it is probably real: the search for the widgets that paste, before each prompt, now takes 0.1 to
+0.2 ms longer. With the frameworks no difference can be seen.
 
 The earlier version, before it was made safe against other code that runs after Enter:
 

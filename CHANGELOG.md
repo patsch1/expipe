@@ -12,12 +12,16 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 - `EXPIPE_DISPLAY=command` and `expipe-zsh display command` show the generated command on the
   screen after Enter, as 0.1.0-rc.1 did. `expipe-zsh status` has a line for it.
-
 - Two widgets, `expipe-history-search-backward` and `expipe-history-search-forward`, search the
   history for a part of the line as it was typed, such as `|> lines`. They are not bound to a
   key; `Ctrl+R` is left alone ([how to use them](docs/USAGE.md#search-for-a-typed-line)).
 - A strategy for zsh-autosuggestions, `ZSH_AUTOSUGGEST_STRATEGY=(expipe history)`, suggests
   ` |> ` lines as they were typed.
+- `expipe-zsh key` without an argument lets you choose the key by pressing it. It works at
+  once, and the command prints the line for `~/.zshrc`. Ctrl+C changes nothing, and no pasted
+  line runs
+  ([details](docs/USAGE.md#another-key), [#7](https://github.com/patsch1/expipe/issues/7)).
+- `expipe-zsh status` says so when `EXPIPE_KEY` was set too late to have an effect.
 
 ### Changed
 
@@ -25,6 +29,14 @@ have no dates: the date of a release is the date of its tag, listed on the
   generated command; also with transient prompts
   ([details](docs/USAGE.md#what-the-screen-shows)). The history and the command that runs are
   the same as before. Other plugins' `zle-line-finish` hooks now see the typed line.
+- `expipe-zsh key KEY` names the widget or macro that the key was bound to. Loading the plugin
+  still prints nothing.
+
+### Fixed
+
+- A key that was bound to a widget whose name needs quotes, such as `custom widget`, gets that
+  widget back when the key of expipe is changed, switched off or unloaded. Before, it was bound to
+  a name with the quotes in it, which does not exist.
 
 ## [0.1.0-rc.1]
 

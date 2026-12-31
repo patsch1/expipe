@@ -1520,7 +1520,7 @@ _t_layout_cli() {  # plugin [t_session options] -> REPLY: "cli:" line of status
   local T_PLUGIN=$1; shift
   t_session -b - "$@"
   t_run 'expipe-zsh status > st'
-  t_file st; REPLY=${${(f)REPLY}[2]}
+  t_file st; REPLY=${(M)${(f)REPLY}:#cli: *}
 }
 _t_plugin_at() { mkdir -p $T/$1; cp $T_PLUGIN $T/$1/ }
 _t_cli_at()    { mkdir -p $T/$1; cp $T/bin/spy $T/$1/expipe }

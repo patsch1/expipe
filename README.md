@@ -254,14 +254,15 @@ On the British and some other Mac layouts § is a key of its own, on German layo
 Shift+3, and with the US layout of a Mac it is Option+6. Typing ` |> ` by hand always works;
 put a space on both sides.
 
-You can also choose another key. This takes Ctrl+X and then p, for this shell only:
+To choose another key, run this and press the key:
 
 ```sh
-expipe-zsh key '^Xp'
+expipe-zsh key
 ```
 
-To keep it, put `EXPIPE_KEY='^Xp'` into `~/.zshrc`, before the `source` line.
-[Alt and function keys](docs/USAGE.md#another-key) work as well.
+It works at once, for this shell, and the command prints the line that keeps it, to be put into
+`~/.zshrc` above the `source` line ([more about keys](docs/USAGE.md#another-key)). In
+0.1.0-rc.1, name the key: `expipe-zsh key '^Xp'` is Ctrl+X, then p.
 
 ## When to use another tool
 

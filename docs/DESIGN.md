@@ -255,6 +255,64 @@ expipe, a search took 28 to 134 ms (macOS arm64, Zsh 5.9.3, six single measureme
 `_zsh_autosuggest_strategy_expipe` uses the same function for zsh-autosuggestions. That plugin
 calls it only if the user names it in `ZSH_AUTOSUGGEST_STRATEGY`.
 
+## Choosing a key
+
+`expipe-zsh key` runs as a command at the prompt, not in a widget. The terminal treats some
+keys itself then: Ctrl+C and Ctrl+Z send signals, and on macOS Ctrl+O and Ctrl+V are
+swallowed. So `stty` switches that off while the key is read, and the old settings come back in
+an `always` block. Under `ttyctl -f` Zsh undoes what a command does to the terminal, so the
+freeze is lifted for that time. The bytes are read with `sysread`,
+which returns what has arrived, takes a time limit and does not touch the terminal. Rejected: `vared` with a widget that
+reads the key. The line editor sets up the terminal as needed, but also runs the hooks of every
+prompt theme and plugin.
+
+**What must not reach the line editor.** Whatever the command leaves unread, Zsh takes for typing
+at the next prompt, and runs its lines. A time limit cannot prevent that, because a paste can pause
+for any time. So the command switches bracketed paste on, and reads a paste to its closing marker.
+SIGINT ends a function of Zsh, but its `always` block still runs, and that reads on. Without
+markers, text that pauses looks like typing. If more than one key came, or an unfinished
+sequence, which can be half of the opening marker, the command therefore stays and drops
+everything until Ctrl+C. One pressed key that is refused gives the prompt back at once: the rest of a
+paste could follow there, too, but it cannot be told from what the user types next. Rejected:
+a longer time limit, and Ctrl+C after every refusal, which would be a second key press after each
+common mistake.
+
+A hangup does not run `always` blocks, but Zsh runs its exit hooks. The one of expipe gives the terminal its
+settings back first. No trap is set for that, so those of the user stay.
+
+Half a second is the limit for the next byte of a sequence, a little more than Zsh's own
+`KEYTIMEOUT` of 0.4 seconds. The final byte of a sequence is recognized, so a normal key does
+not wait for it; only Esc alone and incomplete sequences do. Then 0.05 seconds without a further
+byte show that it was a single key.
+
+The arrow keys, Home and End are refused for a second reason: many configurations switch
+the terminal to application mode while a line is edited, and these keys send something else then
+(`^[OA`) than while a command runs (`^[[A`). The chosen key would not work.
+
+### Why there is no second default key
+
+Many keyboards have no §, so Ctrl+X followed by p (`^Xp`) was tried as a second default during the
+development after 0.1.0-rc.1. It was bound only in those of `emacs` and `viins` where neither
+`^Xp` nor `^X` was in use when the plugin was loaded. In Zsh 5.9 and 5.9.3, after `compinit`,
+and in the plugins of the compatibility suite nothing uses `^Xp`; the bindings of Prezto, fzf and
+Atuin were only read. All the same it changed what other keys do:
+
+| Case | Without the second key | With it |
+| --- | --- | --- |
+| `^X` is bound in `isearch`, a keymap that Zsh asks first during an incremental search; Ctrl+X, then p in a search | the action of `^X`, then p | inserts the operator |
+| `^X` is bound to a macro after the plugin was loaded; Ctrl+X, then p | the macro, then p | inserts the operator; `^X` alone waits for `KEYTIMEOUT` |
+| A longer shortcut such as `^Xpa` exists; `bindkey` calls `^Xp` undefined | Zsh waits for the a | `^Xp` is a shortcut itself, so a slow a can come too late |
+| `viins`, where no sequence begins with `^X`; Ctrl+X, then y | y is inserted | y is swallowed |
+
+It also made loading slower: the check needs one more fork. The median time to source the plugin
+in a fresh shell was 1.0 ms longer with it than without it in Zsh 5.9, and 1.2 ms in 5.9.3 (100 shells
+each, alternating, one Apple silicon Mac, 2026-12-31).
+
+The first three could be checked at load time only in part, because bindings can come later, and
+the last one follows from every new prefix. A default must not take or delay a key that somebody
+uses, so there is none. Whoever wants Ctrl+X, then p, chooses it: `expipe-zsh key`, then the two keys, or
+`EXPIPE_KEY='^Xp'` above the `source` line. The effects in the table are then a choice.
+
 ## Loading
 
 Sourcing parses one command at a time, so the plugin first saves the user's

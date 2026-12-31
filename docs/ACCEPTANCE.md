@@ -192,7 +192,7 @@ configurations, versions, results and limits are in
 | ID | Exercise | Acceptance |
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
-| K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, search by the typed line, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K02 | Line editor hooks, key, choosing a key, vi command mode, paste, continuation lines, history, search by the typed line, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
 
 ## U · First use
 
@@ -210,6 +210,19 @@ after the shell command.
 | U06 | `expipe-zsh key F5`, `EXPIPE_KEY=F5`, `EXPIPE_KEY=off` | Status 2 and a message with the `bindkey` notation, the previous key stays. At load time the message is printed once and no key is bound; `off` binds none without a message. Single characters, control and escape sequences and non-ASCII keys are accepted. |
 | U07 | `printf 'a b\n' \|> grep app` | The warning about the ambiguous pipe ends with a complete sentence. |
 | U08 | Press § after complete stages (`printf abc§String.trim()§String.upcase()`), also after a boundary typed by hand, with a custom key and with text to the right; in strings, charlists, sigils, comments, characters and interpolations; after an incomplete term; twice in a later stage; in a paste and after Ctrl+V | Each press after a complete term inserts one ` \|> ` without doubled spaces. Everywhere else, and in doubt, the key is literal. The CLI gets the whole chain as one argument, the producer runs once per Enter, Up shows the typed line and Enter runs it again. |
+
+U09 to U12 were added 2026-12-30 and extended 2026-12-31 for keyboards without § ([#7](https://github.com/patsch1/expipe/issues/7)).
+All keys in these cases are synthetic: the bytes that a terminal sends for a key are written to
+a pseudo-terminal, for a German and a British layout (§), for a US layout (no §, so control,
+function and Alt keys), and in the different forms that terminals use for one key. Typing on a
+real keyboard in a real terminal program was not tested.
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| U09 | `expipe-zsh key`, then press §, other characters of two to four bytes, control characters, function keys, Alt combinations, Ctrl+X and a second key; the bytes of a key one after the other; Ctrl+C in every encoding, alone and right after a key; SIGINT; SIGHUP while the terminal lives on; unsuitable keys, also in their other encodings; unfinished sequences; several keys; a paste, longer than the buffer of the terminal, with pauses, also in its markers, with Ctrl+C and SIGINT in it, and without markers; no terminal; `ttyctl -f`; a paste that contains the chosen key | The key inserts ` \|> ` at once. The last line of the output, sourced before the plugin, gives the same bindings. After Ctrl+C (130), a signal and a refused key (1) the bindings are unchanged, nothing pasted runs and the editor is empty. The settings of the terminal are always restored, and bracketed paste is off again. Without a terminal: a message and status 2, no waiting. The key in a paste stays text. |
+| U10 | Choose a key that is bound to a widget or a macro, in `emacs`, `viins` or both, with and without an argument; choose it again; a widget whose name needs quotes; `expipe-zsh key off`; load, unload, load again; choose one in a startup file; choose one while a keymap of the user is in use | One line names the widget or macro and the keymap; none for a free key. Unload restores all bindings of `emacs`, `viins` and `vicmd` exactly. Loading and startup files print nothing. The message does not claim that the key works in a keymap that was not changed. |
+| U11 | Load without `EXPIPE_KEY`; compare all keymaps; then choose `^Xp` by name | Only § is bound, in `emacs` and `viins`. `^X` and `^Xp` stay unbound until they are chosen. |
+| U12 | Set `EXPIPE_KEY` after the plugin was loaded; to the key in use, also in another notation; to `off`; read the startup file again | One line of `expipe-zsh status` says that it has no effect and what to do; none if it names the key in use, or if it was set in time. |
 
 ## R · Test runner
 
@@ -580,7 +593,7 @@ Test files: `ci`, `cli`, `doc_commands`, `doc_links`, `eval`, `helpers`, `input`
 `client_runtime`, `makefile`, `runtime`, `runtime_blocked`, `runtime_cleanup`, `runtime_client`,
 `runtime_context`, `runtime_endpoint`, `runtime_parity`, `runtime_session`,
 `runtime_slow_reader`, `runtime_stop`, `runtime_toolchain`, `runtime_unload`,
-`runtime_warm_up`, `upgrade` and `version`; `editor`, `history`, `e2e`, `scan`, `runner`,
+`runtime_warm_up`, `upgrade` and `version`; `editor`, `history`, `e2e`, `key`, `scan`, `runner`,
 `cookbook`, `display`, `search`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
 (`runtime.zsh` is `test/zsh/runtime.test.zsh`, `install.zsh` is
 `test/zsh/install.test.zsh`). The compatibility suite, `test/compat/core.test.zsh`
@@ -670,6 +683,18 @@ each of these runs.
 | U06 | editor: U06_key_name_refused, U06_invalid_expipe_key_binds_nothing, U06_expipe_key_off | pass | pass |
 | U07 | cli: U07 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
+
+U09 to U12 came later than the runs of the matrix. "Pass" means that the complete Zsh
+suite, 289 tests with these among them, passed on 2026-12-31: on macOS 27.2 (arm64) with Zsh 5.9.3
+and with 5.9, and in a Linux arm64 container (Debian 13, OTP 29) with Zsh 5.9. The cases of the
+compatibility suite ran on macOS only, with both versions.
+
+| Case | Tests | macOS | Linux |
+| --- | --- | --- | --- |
+| U09 | key: U09_key_press_is_bound, U09_printed_line_reproduces_the_key, U09_sequence_of_two_keys, U09_cancel_changes_nothing, U09_interrupt_signal_restores_the_terminal, U09_unsuitable_keys_are_refused, U09_key_in_several_parts, U09_no_terminal_no_hang, U09_frozen_terminal, U09_unusual_session, U09_paste_is_consumed_to_its_end, U09_paste_with_a_split_marker, U09_unframed_burst_is_dropped, U09_ctrl_c_in_every_form, U09_interrupt_signal_in_a_paste, U09_hangup_restores_the_terminal, U09_traps_of_the_user_stay, U09_paste_with_a_chosen_key · compatibility suite: K02_choose_* | pass | pass |
+| U10 | key: U10_replaced_binding_is_named, U10_startup_is_silent, U10_emacs_and_vi, U10_quoted_widget_name_comes_back, U10_keymap_of_the_user_in_use · compatibility suite: K02_choose_* | pass | pass |
+| U11 | key: U11_loading_binds_only_the_key | pass | pass |
+| U12 | key: U12_expipe_key_set_too_late, U12_status_shows_a_raw_key | pass | pass |
 
 ### Further tests beyond the listed cases
 

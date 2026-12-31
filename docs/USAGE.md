@@ -412,6 +412,7 @@ For anything longer, an `.exs` script or `mix run` in your project is the better
 | `EXPIPE_KEY` | when the plugin is sourced | Key that inserts ` \|> ` in bindkey notation. Default `§`. Empty or `off`: no key; typed ` \|> ` still works. |
 | `EXPIPE_DISPLAY` | when the plugin is sourced | What the screen shows after Enter: `typed` (default), the line as you typed it, or `command`, the rewritten line. |
 | `EXPIPE_BIN` | on every Enter | CLI to run, a path or a command name. |
+| `expipe-zsh key` | now | Press a key to choose it, and get the line for `~/.zshrc`. Ctrl+C changes nothing. |
 | `expipe-zsh key <KEY>` | now | Bind a different key, e.g. `'^Xp'`. `expipe-zsh key off` removes the binding. |
 | `expipe-zsh display typed` | now | Change what the screen shows after Enter; the other value is `command`. |
 | `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, the display, and the state of the resident runtime. |
@@ -465,11 +466,43 @@ The key is bound in the `emacs` and `viins` keymaps; Enter works in `vicmd` too.
 On the British and some other Mac layouts § is a key of its own. On German layouts it is
 Shift+3. With the US layout of a Mac it is Option+6, unless the terminal uses Option as Meta.
 
-`EXPIPE_KEY` and `expipe-zsh key` use the notation of Zsh's
+**Press the key that you want.** You need not know what it sends:
+
+```sh
+expipe-zsh key
+```
+
+After you press Alt+p, for example, it prints this:
+
+```text
+expipe: this key was bound to history-search-backward (emacs) before; 'expipe-zsh key off' restores that
+expipe: '^[p' now inserts |> in this shell
+To keep it, put this line into ~/.zshrc, above the line with source ... expipe.plugin.zsh:
+EXPIPE_KEY='^[p'
+```
+
+- The first line appears only if the key was in use. It names the widget, or the text of a
+  `bindkey -s` macro, and the keymap.
+- Function keys, Alt and Ctrl combinations and characters such as `€` or `π` can be chosen.
+  Ctrl+X begins a sequence, so expipe asks for the next key as well.
+- Ctrl+C changes nothing and gives status 130. Some keys are refused, with status 1 and a
+  reason, and also change nothing: ordinary ASCII characters, Enter, Tab, Backspace, Esc alone,
+  the arrow keys, Home and End, Ctrl+D, Ctrl+Z, Ctrl+\\, Ctrl+S, Ctrl+Q, and more than one key at
+  once, such as a paste. After more than one key, and after Esc, press Ctrl+C to go back to the
+  prompt: until then everything that arrives is dropped, so that no pasted line runs. To use an ASCII character all the same, name it: `expipe-zsh key '~'`.
+- A key that the terminal program or the system keeps for itself never reaches the shell.
+  Nothing happens then; press another one.
+- If you have made a keymap of your own the one in use (`bindkey -A mine main`), expipe does not
+  change it. The message says so, and gives the `bindkey` command for it.
+- It needs a terminal. In a pipe, a subshell or a script it stops with a message and status 2.
+
+**Name the key.** `EXPIPE_KEY` and `expipe-zsh key` use the notation of Zsh's
 `bindkey`: `^X` is Ctrl+X. The name of a key, such as `F5`, is refused with a message:
 `expipe-zsh key` then keeps the previous key, and with `EXPIPE_KEY` no key is bound.
 To see what a key sends, press `Ctrl+V` and then the key at an empty prompt, or run `cat -v`,
-press the key and Enter, and end it with Ctrl+C. These were tested:
+press the key and Enter, and end it with Ctrl+C. If your keyboard has no §, Ctrl+X and then p is a
+good choice, unless you use Ctrl+X for something else. expipe does not bind it by itself, because
+it [changes what Ctrl+X does](DESIGN.md#why-there-is-no-second-default-key). These were tested:
 
 | Key | Setting |
 | --- | --- |
@@ -479,11 +512,12 @@ press the key and Enter, and end it with Ctrl+C. These were tested:
 
 - **Alt on a Mac.** The terminal must send Option as Meta (Esc), which is a setting of the
   terminal program. Otherwise Option+p types a character, `π` with the US layout.
-- **The key may be in use.** The new binding replaces the old one without a message: `^[p` is
-  `history-search-backward` in Zsh. `bindkey '^[p'` shows what a key does; `undefined-key`
-  means that it is free. The old binding comes back when you choose another key.
-- **For good.** Put `EXPIPE_KEY='^Xp'` into `~/.zshrc`, before the `source` line. After it, the
-  setting has no effect.
+- **The key may be in use.** `expipe-zsh key '^[p'` says in one line that the key was bound to
+  `history-search-backward`. With `EXPIPE_KEY`, and in a startup file, the binding is replaced
+  without a message, because loading prints nothing. `bindkey '^[p'` shows what a key does;
+  `undefined-key` means that it is free. The old binding comes back when you choose another key.
+- **For good.** Put `EXPIPE_KEY='^[p'` into `~/.zshrc`, before the `source` line. After it, the
+  setting has no effect, and `expipe-zsh status` says so in a line `EXPIPE_KEY:`.
 
 Where § would stay literal, a key that is not a printable character inserts nothing.
 `expipe-zsh key off`, or `EXPIPE_KEY=off` before the plugin is loaded, binds no key.

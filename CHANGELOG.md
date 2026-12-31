@@ -16,8 +16,8 @@ have no dates: the date of a release is the date of its tag, listed on the
 ### Changed
 
 - The generator of the Homebrew tap also writes the workflow that installs and tests expipe
-  from the tap. A file that was changed in the tap stays, unless `--update-texts` asks for the
-  text of this repository.
+  from the tap. A file that was changed in the tap stays, and a workflow file that was deleted
+  there stays away, unless `--update-texts` asks for the ones of this repository.
 
 ## [0.1.0-rc.1]
 

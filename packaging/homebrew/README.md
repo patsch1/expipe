@@ -81,8 +81,8 @@ recognized by its content:
 
 Later versions of the script must still find these lines in the taps that are published by
 then, so do not change them. The files below `.github/` are not needed for that: the script of
-0.1.0-rc.1 did not write them, and a tap without them gets them. Other files in a tap, such as
-a second workflow, are not touched.
+0.1.0-rc.1 did not write them, and a tap that never had them gets them. Other files in a tap,
+such as a second workflow, are not touched.
 
 **An adjustment stays.** The formula is always written. `README.md`, `LICENSE` and the files
 below `.github/` are left alone if the last commit of the tap has them with another text than
@@ -94,7 +94,12 @@ the two, and to take the texts of this checkout run it with `--update-texts`:
 packaging/homebrew/make-tap.sh release --update-texts DIR "$url" SHA256 "$version"
 ```
 
-This replaces all of these files, and the previous ones are still in the last commit. So an
+A file below `.github/` that was deleted with a commit is an adjustment, too: it stays away,
+and the script names it in a line that begins with `left out`. `--update-texts` brings it back.
+The script finds the deletion in the history, so it cannot see it in a shallow clone. Whatever
+the reason is, files that the last commit does not have are named as `added`.
+
+`--update-texts` writes all of these files, and the previous ones are still in the history. So an
 adjustment that should last belongs into `tap/` here. The tap as published for 0.1.0-rc.1 has
 a README that was changed by hand: without the option only its formula changes.
 

@@ -20,8 +20,8 @@
 # writes for its values, or it is the same as in the last commit of the tap.
 #
 # What was changed in the tap and committed is an adjustment, and stays. Only the formula
-# is always written. Another file that differs from the one here is kept and named, unless
-# --update-texts asks for the one here.
+# is always written. Another file that differs from the one here is kept and named, and one
+# below .github/ that was deleted stays away, unless --update-texts asks for the ones here.
 
 set -eu
 
@@ -46,7 +46,8 @@ make-tap: usage:
       the tap with the formula of a release. URL is the https:// address of its
       archive, SHA256 the checksum of the file that was downloaded from there.
       In an existing tap, README.md, LICENSE and the workflow files stay as they
-      are if they were changed there and committed. --update-texts replaces them
+      are if they were changed there and committed, and workflow files stay away
+      if they were deleted with a commit. --update-texts writes all of them
   make-tap.sh local DIR [--revision N] [COMMIT]
       a tap to test before a release. The formula builds an archive of a commit of
       this checkout (default HEAD), which is put below DIR as well
@@ -152,8 +153,9 @@ done
 
 # --- What is in the target? These functions answer it; they write nothing.
 
-# Files of the target that somebody has changed there and committed.
-kept=''
+# Files of the target that somebody has changed there and committed, or deleted; and those
+# that its last commit does not have.
+kept='' deleted='' added=''
 
 refuse() {
   die "neither empty nor a tap: $target ($1)"
@@ -210,6 +212,12 @@ in_last_commit() {
   [ -e "$target/.git" ] && git --git-dir="$target/.git" cat-file -e "HEAD:$1" 2>/dev/null
 }
 
+# Did a commit before the last one have it? A shallow clone may not know that.
+in_history() {
+  found_commit=$(git --git-dir="$target/.git" rev-list --max-count=1 --full-history HEAD \
+    -- ":/$1" 2>/dev/null) && [ -n "$found_commit" ]
+}
+
 is_fresh_repository() {
   [ -d "$target/.git" ] && [ ! -h "$target/.git" ] &&
     refs=$(git --git-dir="$target/.git" rev-list --max-count=1 --all 2>/dev/null) &&
@@ -260,11 +268,22 @@ check_tap() {
     if [ ! -e "$target/$file" ]; then
       ! in_last_commit "$file" || die "$file was deleted, which is not committed: $target
 Commit that, or bring it back with \`git checkout HEAD -- $file\` there, and try again."
+      if [ -e "$target/.git" ]; then
+        if [ -z "$update_texts" ] && in_history "$file"; then
+          deleted="$deleted $file"
+        else
+          added="$added $file"
+        fi
+      fi
       continue
     fi
     ! as_generated "$file" || continue
     committed "$file" || {
-      if [ -e "$target/.git" ]; then
+      if [ -e "$target/.git" ] && ! in_last_commit "$file"; then
+        die "$file has changes that are not committed: $target
+No commit has a copy of it. Add it with \`git add $file\` there and commit it, or delete
+it if nothing in it is needed, and try again."
+      elif [ -e "$target/.git" ]; then
         die "$file has changes that are not committed: $target
 Commit them, or drop them with \`git checkout HEAD -- $file\` there, and try again."
       fi
@@ -407,14 +426,21 @@ for file in $workflow; do cat "$here/tap/$file" > "$dir/$file"; done
 # renames are left, which do not write through a link.
 
 [ -e "$target" ] || new_target=1
+# From here on only the files that are written, and the directories that they need.
+for file in $kept $deleted; do
+  files=$(printf '%s\n' $files | grep -vxF -e "$file")
+done
+needed_directories=''
 for name in $directories; do
+  case " $(printf '%s ' $files)" in
+    *" $name/"*) ;;
+    *) continue ;;
+  esac
+  needed_directories="$needed_directories $name"
   # The innermost first, for rmdir.
   [ -e "$target/$name" ] || new_directories="$name $new_directories"
 done
-# From here on only the files that are written.
-for file in $kept; do
-  files=$(printf '%s\n' $files | grep -vxF -e "$file")
-done
+directories=$needed_directories
 changing=1
 for name in $directories; do mkdir -p "$target/$name"; done
 work=$(mktemp -d "$target/.make-tap.XXXXXX")
@@ -460,6 +486,15 @@ if [ -n "$kept" ]; then
   # shellcheck disable=SC2086
   say "kept $(listed $kept), which the last commit of the tap has with another text than
 this checkout (LICENSE, and $here/tap). --update-texts replaces such files."
+fi
+if [ -n "$deleted" ]; then
+  # shellcheck disable=SC2086
+  say "left out $(listed $deleted): deleted in the tap with a commit.
+--update-texts brings such files back."
+fi
+if [ -n "$added" ]; then
+  # shellcheck disable=SC2086
+  say "added $(listed $added), which the last commit of the tap does not have"
 fi
 # shellcheck disable=SC2086
 say "wrote $(listed $files) ($kind)"

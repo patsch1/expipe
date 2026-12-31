@@ -21,6 +21,8 @@ defmodule Expipe.MakeTapTest do
     ".github/scripts/pty-session.py",
     ".github/workflows/install.yml"
   ]
+  # In the order in which the script names them.
+  @listed [List.last(@workflow) | Enum.drop(@workflow, -1)]
   @all @workflow ++ @files
   @texts @all -- ["Formula/expipe.rb"]
   # The tap as it was published for 0.1.0-rc.1, with a README that was changed by hand.
@@ -159,6 +161,16 @@ defmodule Expipe.MakeTapTest do
   defp published(tmp, name \\ "published") do
     dir = Path.join(tmp, name)
     File.cp_r!(@published, dir)
+    repository(dir, tmp)
+    commit(dir, tmp)
+    dir
+  end
+
+  # The same as the script of 0.1.0-rc.1 wrote it, which knew no workflow.
+  defp without_workflow(tmp) do
+    dir = Path.join(tmp, "tap")
+    File.cp_r!(@published, dir)
+    File.rm_rf!(Path.join(dir, ".github"))
     repository(dir, tmp)
     commit(dir, tmp)
     dir
@@ -703,6 +715,28 @@ defmodule Expipe.MakeTapTest do
       assert_tap(dir, tmp, @newer)
     end
 
+    # What the message says has to work.
+    test "says how to go on with a changed file that git does not have", %{tmp_dir: tmp} do
+      for {file, n} <- Enum.with_index(["README.md", hd(@workflow)]) do
+        dir = Path.join(tmp, "tap#{n}")
+        assert {_, 0} = release(dir, tmp)
+        git(dir, ["init", "-q"], tmp)
+        # Everything but this file is in the last commit.
+        text = read(dir, file)
+        File.rm!(Path.join(dir, file))
+        commit(dir, tmp)
+        write(dir, %{file => text <> "\n# mine\n"})
+
+        out = assert_refused(["release", dir | @newer], tmp, "#{file} has changes")
+        refute out =~ "checkout HEAD"
+        assert [_, command] = Regex.run(~r/`(git add [^`]*)`/, out)
+        assert {_, 0} = System.cmd("/bin/sh", ["-c", command], cd: dir, env: env(tmp))
+        commit(dir, tmp)
+        assert {out, 0} = release(dir, tmp, @newer)
+        assert out =~ "kept #{file}"
+      end
+    end
+
     test "with changes that would be lost is refused", %{tmp_dir: tmp} do
       dir = Path.join(tmp, "tap")
 
@@ -788,12 +822,10 @@ defmodule Expipe.MakeTapTest do
 
     # What the script of 0.1.0-rc.1 wrote had no workflow.
     test "is accepted without the workflow, which it gets", %{tmp_dir: tmp} do
-      dir = Path.join(tmp, "tap")
-      File.cp_r!(@published, dir)
-      File.rm_rf!(Path.join(dir, ".github"))
-      repository(dir, tmp)
-      commit(dir, tmp)
-      assert {_, 0} = release(dir, tmp, @rc2)
+      dir = without_workflow(tmp)
+      assert {out, 0} = release(dir, tmp, @rc2)
+      assert out =~ "added #{hd(@listed)}, "
+      refute out =~ "deleted"
       for file <- @workflow, do: assert(read(dir, file) == template(file))
       assert git(dir, ["diff", "--name-only"], tmp) == "Formula/expipe.rb\n"
     end
@@ -816,6 +848,42 @@ defmodule Expipe.MakeTapTest do
       assert {_, 0} = make_tap(["release", "--update-texts", dir | @newer], tmp)
       assert read(dir, hd(@workflow)) == template(hd(@workflow))
       assert read(dir, ".github/workflows/other.yml") == "name: Other\n"
+    end
+
+    test "deleted with a commit stay deleted, and are named", %{tmp_dir: tmp} do
+      for {gone, n} <- Enum.with_index([@listed, [hd(@listed)], tl(@listed)]) do
+        dir = published(tmp, "tap#{n}")
+        git(dir, ["rm", "-q", "--" | gone], tmp)
+        commit(dir, tmp)
+        # Later commits, also on a branch that was merged, hide nothing.
+        git(dir, ["switch", "-q", "-c", "side", "HEAD^"], tmp)
+        write(dir, %{"NOTES.txt" => "x"})
+        commit(dir, tmp)
+        git(dir, ["merge", "-q", "--no-edit", "-"], tmp)
+
+        assert {out, 0} = release(dir, tmp, @newer)
+        assert out =~ ~r/left out #{Regex.escape(hd(gone))}.*deleted.*--update-texts/s
+        refute out =~ "added"
+        for file <- gone, do: refute(File.exists?(Path.join(dir, file)))
+        # No empty directories either, which git would not show.
+        assert File.exists?(Path.join(dir, ".github")) == (gone != @listed)
+        assert git(dir, ["status", "--porcelain"], tmp) == " M Formula/expipe.rb\n"
+
+        assert {out, 0} = make_tap(["release", "--update-texts", dir | @newer], tmp)
+        assert out =~ "added"
+        for file <- @workflow, do: assert(read(dir, file) == template(file))
+      end
+    end
+
+    # A shallow clone does not know that they were deleted.
+    test "that come back without a word of the history are named", %{tmp_dir: tmp} do
+      dir = published(tmp)
+      git(dir, ["rm", "-q", "--" | @workflow], tmp)
+      commit(dir, tmp)
+      clone = Path.join(tmp, "clone")
+      git(tmp, ["clone", "-q", "--depth", "1", "file://" <> dir, clone], tmp)
+      assert {out, 0} = release(clone, tmp, @newer)
+      assert out =~ ~r/added #{Regex.escape(hd(@listed))}, .*last commit/s
     end
 
     test "deleted without a commit are a change that would be lost", %{tmp_dir: tmp} do
@@ -850,9 +918,7 @@ defmodule Expipe.MakeTapTest do
         exec "$real" "$@"
         """)
 
-      dir = published(tmp)
-      File.rm_rf!(Path.join(dir, ".github"))
-      commit(dir, tmp)
+      dir = without_workflow(tmp)
       before = tree(dir)
       assert {out, 2} = release(dir, tmp, @newer, env: [path])
       assert File.exists?(Path.join(tmp, "failed"))

@@ -36,9 +36,6 @@ defmodule Expipe.Eval do
   @max_operators 12
   @max_hint_bytes 4096
 
-  # The rest of that hint has less than 100 characters, and a message can have 300.
-  @max_command_chars 200
-
   # Bounds of json_hint/2.
   @max_json_bytes 262_144
   @min_text_bytes 64
@@ -569,11 +566,7 @@ defmodule Expipe.Eval do
        |> Enum.sort()
        |> Enum.take(-@max_operators)
        |> Enum.any?(&complete?(binary_part(source, 0, &1))) do
-      message =
-        "everything after |> is Elixir; to continue in the shell use: " <>
-          "COMMAND | #{shown_command()} 'ELIXIR' > FILE"
-
-      [hint(message)]
+      [hint(shell_hint())]
     else
       []
     end
@@ -677,14 +670,15 @@ defmodule Expipe.Eval do
   end
 
   # A path can have characters that a diagnostic changes, and it can be too long for one.
-  # A changed path would be the wrong one.
-  defp shown_command do
-    command = command()
+  # A changed path would be the wrong one, so the line must pass the formatter as it is.
+  defp shell_hint do
+    line = shell_hint(command())
+    if Expipe.CLI.format_message(line) == line, do: line, else: shell_hint("PATH_OF_EXPIPE")
+  end
 
-    if String.length(command) <= @max_command_chars and
-         Expipe.CLI.format_message(command) == command,
-       do: command,
-       else: "PATH_OF_EXPIPE"
+  defp shell_hint(command) do
+    "everything after |> is Elixir; to continue in the shell use: " <>
+      "COMMAND | #{command} 'ELIXIR' > FILE"
   end
 
   defp path_dirs, do: "PATH" |> System.get_env("") |> String.split(":", trim: true)

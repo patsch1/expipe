@@ -607,6 +607,9 @@ defmodule Expipe.ProcessTest do
 
     # A diagnostic is one line of bounded length with single spaces.
     test "U03 the hint shows a path only if it can show it unchanged", %{tmp_dir: d} do
+      # The path of a test directory is long already.
+      short = Expipe.RuntimeClient.runtime_dir()
+      on_exit(fn -> File.rm_rf!(short) end)
       plain = Expipe.ParityCases.plain_path(Path.join(d, "plain"))
       oneshot = Path.join(root(), "libexec/expipe-oneshot")
 
@@ -617,9 +620,13 @@ defmodule Expipe.ProcessTest do
             {"two  spaces", false},
             {"tab\there", false},
             {"line\nfeed", false},
-            {String.duplicate("x", 220), false}
+            {String.duplicate("x", 220), false},
+            # Two codepoints for each character that one sees.
+            {String.duplicate("x", 60) <> "/" <> String.duplicate("q\u0307", 80), false},
+            # The line has just enough room.
+            {String.duplicate("x", 150), true}
           ] do
-        own = Path.join(d, name)
+        own = Path.join(short, name)
         ebin = Path.join(own, "lib/expipe/ebin")
         File.mkdir_p!(Path.join(own, "bin"))
         File.mkdir_p!(Path.dirname(ebin))

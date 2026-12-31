@@ -1452,8 +1452,8 @@ _expipe_paste_widgets() {  # [off]
   local -a reply near
   # All widgets take about a millisecond, so do that only if there are new names. Every
   # known copy of the widget for pasting has `paste` in its name.
-  local names="${(pj:\0:k)widgets}"
-  [[ -n $1 || $names != "$_expipe_names" ]] || near=(bracketed-paste ${(Mk)widgets:#*paste*})
+  local names="${(kj: :)widgets}"
+  [[ -n $1 || $names != "$_expipe_names" ]] || near=(bracketed-paste ${(k)widgets[(I)*paste*]})
   _expipe_names=$names
   _expipe_running $from $near
   for w in $reply; do zle -N -- $w $to; done

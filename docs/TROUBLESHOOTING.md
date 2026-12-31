@@ -38,6 +38,10 @@ itself: press another one, or Ctrl+C.
 `expipe-zsh key` more than one key arrived, or only the beginning of one, such as Esc. It could be
 a paste, whose lines would run at the prompt. Press Ctrl+C, then try again. Nothing was changed.
 
+**"expipe: ... now inserts |> in the keymaps emacs and viins, but not in the one in use"** You use a
+keymap of your own. expipe leaves it alone; the next line of the message is the command that binds
+the key there, too.
+
 **"expipe: reading a key press needs a terminal and no subshell; ..."** Run `expipe-zsh key`
 directly at the prompt, not in a pipe, in `$(...)` or in a widget.
 

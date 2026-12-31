@@ -160,7 +160,7 @@ typed them on a keyboard in a terminal program.
   binding, also during a paste: with `bracketed-paste-magic`, a pasted `§` is lost
   there, and a character with the same first byte can block the editor until Ctrl+C.
   `expipe-zsh key` does not change such a keymap, because a binding there can be your
-  own. Copy the keymap before you load expipe, or remove the binding with
+  own; if one is in use, it says so. Copy the keymap before you load expipe, or remove the binding with
   `bindkey -M mine -r $'\u00a7'`; `§` is then an ordinary character there.
 - **Unload and other keymaps.** In `emacs` and `viins` the key gets its previous binding
   back. Every other binding to a widget that unload deletes is removed, in all

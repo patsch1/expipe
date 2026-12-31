@@ -490,6 +490,8 @@ EXPIPE_KEY='^[p'
   prompt: until then everything that arrives is dropped, so that no pasted line runs. To use an ASCII character all the same, name it: `expipe-zsh key '~'`.
 - A key that the terminal program or the system keeps for itself never reaches the shell.
   Nothing happens then; press another one.
+- If you have made a keymap of your own the one in use (`bindkey -A mine main`), expipe does not
+  change it. The message says so, and gives the `bindkey` command for it.
 - It needs a terminal. In a pipe, a subshell or a script it stops with a message and status 2.
 
 **Name the key.** `EXPIPE_KEY` and `expipe-zsh key` use the notation of Zsh's

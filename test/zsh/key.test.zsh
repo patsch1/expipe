@@ -517,6 +517,22 @@ test_U10_quoted_widget_name_comes_back() {
   _t_bindings b2; _t_same b1 b2 "after unload"
 }
 
+# The key goes into emacs and viins. If another keymap is in use, do not claim more.
+test_U10_keymap_of_the_user_in_use() {
+  _t_key_session -r 'bindkey -N "my map" emacs; bindkey -A "my map" main'
+  t_run 'bindkey -L -M main > m1'
+  _t_ask $'\C-T'; _t_rc 0
+  t_file out
+  [[ $REPLY != *'in this shell'* ]] || t_fail "a false claim: $REPLY"
+  [[ $REPLY == *"'^T' now inserts |> in the keymaps emacs and viins, but not in the one in use, 'my map'"* ]] || t_fail "output: $REPLY"
+  [[ ${${(f)REPLY}[-1]} == "EXPIPE_KEY='^T'" ]] || t_fail "last line: $REPLY"
+  t_run 'bindkey -L -M main > m2'; _t_same m1 m2 "the keymap of the user"
+  # The command in the message works there.
+  t_file out; t_run "${${REPLY#*To use it there, too: }%%$'\n'*}"
+  _t_inserts $'\C-T'
+  _t_ask $'\C-T'; t_file out; [[ $REPLY == *"'^T' now inserts |> in this shell"* ]] || t_fail "output: $REPLY"
+}
+
 # Loading binds the one key in emacs and viins, nothing else in any keymap.
 test_U11_loading_binds_only_the_key() {
   t_session -n

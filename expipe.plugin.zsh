@@ -1073,7 +1073,15 @@ _expipe_ask() {
   _expipe_notation
   local key=$REPLY
   _expipe_bind $key || return
-  print -r -- "expipe: ${(qq)key} now inserts |> in this shell"
+  if _expipe_bound main $key; then
+    print -r -- "expipe: ${(qq)key} now inserts |> in this shell"
+  else
+    # The user's own keymap is in use. A binding there can be theirs: leave it to them.
+    local -a w=(${(z)"$(bindkey -lL main)"})     # bindkey -A NAME main
+    [[ $w[2] == -A ]] || w[3]=main
+    print -r -- "expipe: ${(qq)key} now inserts |> in the keymaps emacs and viins, but not in the one in use, $w[3]"
+    print -r -- "To use it there, too: bindkey -M $w[3] -- ${(qq)key} expipe-insert-boundary"
+  fi
   print -r -- "To keep it, put this line into ~/.zshrc, above the line with source ... expipe.plugin.zsh:"
   print -r -- "EXPIPE_KEY=${(qq)key}"
 }

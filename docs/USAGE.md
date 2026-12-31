@@ -55,8 +55,8 @@ What happens on Enter: the line is rewritten to an ordinary pipeline,
 printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
 ```
 
-and Zsh runs it. The history has this command, which is safe to replay in any shell that
-has the same CLI. The screen and Up show the line as you typed it.
+and Zsh runs it. The screen and the history show this command, which is safe to replay in
+any shell that has the same CLI. Up shows the line as you typed it.
 See [What the screen shows](#what-the-screen-shows) and [History](#history).
 
 ## CLI
@@ -684,10 +684,10 @@ The rewritten line is an ordinary pipeline, so Zsh's rules apply unchanged:
 `$?` is the status of `expipe`, `$pipestatus` holds every stage, and with
 `setopt pipefail` a failing producer makes the whole line fail. A producer's
 stderr goes to the terminal as usual. From the smoke-test session, where
-`false |> String.length()` was typed:
+`false |> String.length()` was typed (the screen shows the rewritten line):
 
 ```text
-demo% false |> String.length()
+demo% false | expipe '|>' 'String.length()'
 0
 demo% print -r -- $pipestatus
 1 0

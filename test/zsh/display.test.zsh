@@ -775,6 +775,21 @@ test_D14_handover_typed_3() { _d_rows typed 23 40 }
 test_D14_handover_command_1() { _d_rows command 1 20 }
 test_D14_handover_command_2() { _d_rows command 21 40 }
 
+# What the user has pushed before comes back after the refused line, byte for byte; the blank
+# that a widget has pushed does not.
+test_D11_refusal_keeps_pushed_lines() {
+  local x
+  for x in 'BUFFER=' 'zle push-line'; do
+    T=; _d_session -a 'zle -A accept-line _t_o; _t_a() { local save=$BUFFER; zle _t_o; [[ $save != *abc* || -n $_t_done ]] || { _t_done=1; '"$x"' } }; zle -N accept-line _t_a'
+    t_run "print -rz -- '  print \\two'\$'\\n''  lines  '; _t_two=1"
+    t_type $'\eq'; t_expect_buffer ''
+    t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2; t_expect_buffer 'printf abc |> f'
+    t_run ''; t_spy_calls; t_eq $REPLY 1 "$x: run by the next Enter"
+    t_expect_buffer $'  print \\two\n  lines  '
+    t_exit
+  done
+}
+
 # What a line-finish hook adds around the line is shell code, as it always was.
 test_D11_hook_that_appends() {
   _d_session -a '_t_f() { [[ $BUFFER != *abc* ]] || BUFFER="print before; $BUFFER ; print after" }; zle -N zle-line-finish _t_f'

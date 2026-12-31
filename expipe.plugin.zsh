@@ -700,7 +700,7 @@ _expipe_drop_line() {
 _expipe_settle() {
   emulate -L zsh
   _expipe_unsignal
-  local typed=$_expipe_typed top
+  local typed=$_expipe_typed
   if _expipe_ours; then
     BUFFER=$_expipe_line _expipe_checked=$_expipe_line
     _expipe_drop_line
@@ -710,8 +710,9 @@ _expipe_settle() {
   _expipe_drop_line
   zle -I || :
   print -ru2 -- "expipe: this line was not run: another widget changed it after Enter"
-  # push-line has saved the blank for the next prompt.
-  ! read -zr top || [[ $top == ' ' ]] || print -zr -- "$top"
+  # push-line has saved the blank for the next prompt: look at what is on top there.
+  ! zle .get-line || [[ $BUFFER == ' ' ]] || print -zr -- "$BUFFER"
+  BUFFER=
   print -zr -- "$typed"
   return 1
 }

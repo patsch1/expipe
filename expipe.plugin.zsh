@@ -75,6 +75,7 @@ typeset -g _expipe_ins= _expipe_ins_at=     # last ` |> ` inserted by the key
 typeset -g _expipe_last=                    # widget of the last key since then
 typeset -g _expipe_checked=    # line that Enter has just checked
 typeset -g _expipe_display=typed    # what stays on the screen: typed or command
+typeset -g _expipe_display_env=     # EXPIPE_DISPLAY at load time: 1VALUE, or 0 if unset
 typeset -g _expipe_typed= _expipe_line=     # accepted line: as shown, as run
 typeset -g _expipe_before=     # PREDISPLAY without the typed line
 typeset -g _expipe_cursor=0    # where the cursor was in the typed line
@@ -1553,7 +1554,8 @@ _expipe_unload() {
     _expipe_stop _expipe_exit _expipe_hook \
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete \
     _expipe_bind_in _expipe_bound _expipe_replaced _expipe_more _expipe_byte _expipe_press \
-    _expipe_read_key _expipe_drop _expipe_interrupted _expipe_plain_form _expipe_brackets _expipe_tty_back _expipe_notation _expipe_unsuitable _expipe_ask _expipe_key_status 2>/dev/null
+    _expipe_read_key _expipe_drop _expipe_interrupted _expipe_plain_form _expipe_brackets _expipe_tty_back _expipe_notation _expipe_unsuitable _expipe_ask _expipe_key_status \
+    _expipe_display_status 2>/dev/null
   # The only function that stays. A user's widget can have taken its name from
   # $widgets[bracketed-paste]; if the call failed, Zsh would read the paste as
   # typed keys and run its lines. Loading the plugin replaces it.
@@ -1563,7 +1565,7 @@ _expipe_unload() {
     _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting \
     _expipe_display _expipe_typed _expipe_line _expipe_before _expipe_cursor _expipe_colors _expipe_signal \
     _expipe_found _expipe_needle \
-    _expipe_key_env _expipe_tty
+    _expipe_key_env _expipe_display_env _expipe_tty
   if [[ -n $neutral ]]; then
     # Another plugin wrapped our widget after us; removing it would break
     # Enter. It stays in the chain as a pure pass-through.
@@ -1584,6 +1586,15 @@ _expipe_key_status() {
   now=${EXPIPE_KEY:#off}
   [[ ${(g:ceo:)now} != "${(g:ceo:)_expipe_key}" ]] || return 0
   print -r -- "EXPIPE_KEY: ${(q+)EXPIPE_KEY} has no effect: it was set after the plugin was loaded. For this shell: expipe-zsh key ${(q+)${now:-off}}. For new ones: put it above the source line in ~/.zshrc"
+}
+
+# The display lines of `expipe-zsh status`.
+_expipe_display_status() {
+  print -r -- "display: $_expipe_display"
+  # Set after the plugin was loaded, and to something else than what is in use?
+  [[ ${+EXPIPE_DISPLAY} == 1 && 1$EXPIPE_DISPLAY != "$_expipe_display_env" &&
+     ${EXPIPE_DISPLAY:-typed} != "$_expipe_display" ]] || return 0
+  print -r -- "EXPIPE_DISPLAY: ${(q+)EXPIPE_DISPLAY} has no effect: it was set after the plugin was loaded. For this shell: expipe-zsh display typed|command. For new ones: put it above the source line in ~/.zshrc"
 }
 
 # The session lines of `expipe-zsh status`; the only place that asks the VM.
@@ -1625,7 +1636,7 @@ expipe-zsh() {
       if _expipe_which elixir; then print -r -- "elixir: $REPLY"
       else print -r -- "elixir: not found"; fi
       print -r -- "accept-line: ${widgets[accept-line]}"
-      print -r -- "display: $_expipe_display"
+      _expipe_display_status
       _expipe_status ;;
     (unload) _expipe_unload ;;
     (*) print -u2 "usage: expipe-zsh key [<KEY>|off] | display typed|command | status | unload"; return 2 ;;
@@ -1663,6 +1674,7 @@ expipe-zsh() {
   _expipe_key_env=${+EXPIPE_KEY}$EXPIPE_KEY
   [[ $EXPIPE_KEY == off ]] ||
     _expipe_bind "${EXPIPE_KEY-§}" "; EXPIPE_KEY is ignored and no key is bound"
+  _expipe_display_env=${+EXPIPE_DISPLAY}$EXPIPE_DISPLAY
   case ${EXPIPE_DISPLAY-} in
     (''|typed) ;;
     (command) _expipe_display=command ;;

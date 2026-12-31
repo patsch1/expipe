@@ -569,6 +569,17 @@ test_D11_hook_that_appends() {
   t_spy_calls; t_eq $REPLY 1 "calls"
 }
 
+# Set below the line that loads the plugin, the variable changes nothing, and status says so.
+test_D09_setting_too_late() {
+  t_session -a 'EXPIPE_DISPLAY=command'
+  t_run 'expipe-zsh status > st; expipe-zsh display command; expipe-zsh status > st2; EXPIPE_DISPLAY=x; expipe-zsh status > st3; unset EXPIPE_DISPLAY; expipe-zsh status > st4'
+  local tail=' has no effect: it was set after the plugin was loaded. For this shell: expipe-zsh display typed|command. For new ones: put it above the source line in ~/.zshrc'
+  t_file st; [[ $REPLY == *$'\ndisplay: typed\nEXPIPE_DISPLAY: command'"$tail"$'\nsession:'* ]] || t_fail "status: $REPLY"
+  t_file st2; [[ $REPLY == *$'\ndisplay: command\nsession:'* ]] || t_fail "in use: $REPLY"
+  t_file st3; [[ $REPLY == *$'\nEXPIPE_DISPLAY: x has'* ]] || t_fail "another value: $REPLY"
+  t_file st4; [[ $REPLY == *$'\ndisplay: command\nsession:'* ]] || t_fail "unset: $REPLY"
+  (( T_CHECKS += 4 ))
+}
 # Ctrl+C after Enter, before the hook has its turn: the line is dropped, and the next prompt
 # knows nothing of it.
 test_D11_interrupted_before_the_hook() {

@@ -1437,6 +1437,26 @@ took turns with every sample. Apple M1 Pro, macOS, Zsh 5.9.3; the method is that
 The medians differ by at most 2.2 ms, in both directions, which is inside the spread. No cost
 of the display can be seen.
 
+#### Cost of groups and several lines (2026-12-31)
+
+The time in the plugin's functions, without the editor and without a call, for the plugin before
+this change and with it. Each sample is the mean of 200 (ordinary line) or 50 calls in a fresh shell;
+40 samples each, the two plugins alternating; Apple M1 Pro, macOS 27.2. Median / p95 in microseconds:
+
+| Line | Zsh 5.9.3, before | after | Zsh 5.9, before | after |
+| --- | ---: | ---: | ---: | ---: |
+| ordinary line (`git status --short \| head`), all that Enter does for it | 9 / 10 | 9 / 11 | 10 / 11 | 10 / 11 |
+| ordinary line with `\|>` in quotes | 130 / 137 | 130 / 139 | 137 / 145 | 137 / 143 |
+| `cat app.log \|> ...` | 78 / 86 | 91 / 98 | 84 / 89 | 96 / 100 |
+| a pipeline of five commands before `\|>` | 165 / 180 | 221 / 239 | 174 / 179 | 236 / 244 |
+| `(printf a; printf b) \|> ...` | refused | 132 / 138 | refused | 139 / 144 |
+| three lines, 45 characters | refused | 252 / 268 | refused | 274 / 289 |
+| 61 lines, about 2,200 characters | refused | 12,220 / 12,524 | refused | 13,394 / 14,035 |
+
+An ordinary line costs the same, because the code for it did not change. A ` |> ` line costs 0.01 to 0.06 ms
+more. The check of a long expression grows faster than its length: single measurements gave about
+80 ms for 9,500 characters of ordinary code, and 0.36 s for as many characters of nested brackets.
+
 ### Cold start of the first implementation (2026-12-27)
 
 These are the figures of the first CLI, before the native client and the

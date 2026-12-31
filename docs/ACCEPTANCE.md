@@ -240,9 +240,40 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### Display, search and choosing a key together (2026-12-31)
+
+The tree with the [display](#d--what-the-screen-shows), the
+[search](#s--search-by-the-typed-line) and the [choice of a key](#u--first-use), after 0.1.0-rc.1;
+the cases D10, S04 and the comparison before loading and after unloading (B08) are new in it. All keys went
+through a pseudo-terminal; no real terminal program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 320 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 320 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat`, complete | 330 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29) | `make build`, the Zsh suite | 320 passed, 0 failed, 0 skipped |
+
+Not run: OTP 26 to 28, Linux x86_64, the compatibility suite on Linux and with `/bin/zsh`.
+
+In the same tree, compared with the plugin of 0.1.0-rc.1, the samples alternating: the median time to source the
+plugin in a fresh shell was 11.2 instead of 10.5 ms with Zsh 5.9, and 12.1 instead of 11.4 ms with 5.9.3
+(100 shells each). From Enter to the next prompt (60 samples each, Zsh 5.9.3), median / p95 in milliseconds:
+
+| Setup, line | 0.1.0-rc.1 | this tree |
+| --- | ---: | ---: |
+| plain, `:` | 4.35 / 7.11 | 3.77 / 6.49 |
+| plain, a pipeline | 11.69 / 18.67 | 11.10 / 16.74 |
+| plain, a ` \|> ` line, warm | 18.99 / 23.67 | 19.04 / 21.87 |
+| Oh My Zsh, Powerlevel10k, both plugins, `:` | 44.63 / 52.53 | 43.56 / 52.22 |
+| the same, a pipeline | 41.39 / 47.32 | 41.65 / 45.83 |
+| the same, a ` \|> ` line, warm | 44.90 / 52.23 | 42.71 / 51.56 |
+
+The differences on Enter are inside the spread.
+
 ### Display and search (2026-12-31)
 
-The tree with the [display](#d--what-the-screen-shows) and the
+The first part of the work above, before the choice of a key was added. The tree with the [display](#d--what-the-screen-shows) and the
 [search](#s--search-by-the-typed-line), after 0.1.0-rc.1. All keys went through a
 pseudo-terminal; no real terminal program and no keyboard was used.
 
@@ -646,8 +677,8 @@ each of these runs.
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
 | H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
-| D01 to D10 | display: D01_... to D10_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#display-and-search-2026-12-31) | [pass](#display-and-search-2026-12-31) |
-| S01 to S04 | search: S01_..., S02_..., S03_suggestion_strategy, S04_... | [pass](#display-and-search-2026-12-31) | [pass](#display-and-search-2026-12-31) |
+| D01 to D10 | display: D01_... to D10_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#display-search-and-choosing-a-key-together-2026-12-31) | [pass](#display-search-and-choosing-a-key-together-2026-12-31) |
+| S01 to S04 | search: S01_..., S02_..., S03_suggestion_strategy, S04_... | [pass](#display-search-and-choosing-a-key-together-2026-12-31) | [pass](#display-search-and-choosing-a-key-together-2026-12-31) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |
@@ -687,9 +718,9 @@ each of these runs.
 | U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
 
 U09 to U12 came later than the runs of the matrix. "Pass" means that the complete Zsh
-suite, 289 tests with these among them, passed on 2026-12-31: on macOS 27.2 (arm64) with Zsh 5.9.3
+suite, 320 tests with these among them, passed on 2026-12-31: on macOS 27.2 (arm64) with Zsh 5.9.3
 and with 5.9, and in a Linux arm64 container (Debian 13, OTP 29) with Zsh 5.9. The cases of the
-compatibility suite ran on macOS only, with both versions.
+compatibility suite ran on macOS only.
 
 | Case | Tests | macOS | Linux |
 | --- | --- | --- | --- |

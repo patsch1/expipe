@@ -20,9 +20,10 @@ candidate; two tests with Powerlevel10k had failed in the first attempt and pass
 job was repeated. An earlier complete run on Ubuntu, the first one, found the last entry under
 [found and fixed](#found-and-fixed). The latency figures are from macOS only.
 
-On 2026-12-31, with the typed line on the screen and the search widgets, the suite had 290
-tests, and all passed on the same Mac with Zsh 5.9.3; with `/bin/zsh` a part ran
-([details](ACCEPTANCE.md#display-and-search-2026-12-31)). On Ubuntu it has not run since.
+On 2026-12-31, with the typed line on the screen, the search widgets and the choice of a key, the
+suite had 330 tests, and all passed on the same Mac with Zsh 5.9.3
+([details](ACCEPTANCE.md#display-search-and-choosing-a-key-together-2026-12-31)). With `/bin/zsh` only
+parts ran, before these changes were put together. On Ubuntu it has not run since.
 
 The runs up to 2026-12-30 were made while expipe was developed in a private repository. The results are
 taken from its records, which readers cannot inspect. You can [repeat the tests](#run-it).
@@ -123,9 +124,7 @@ Starship: an empty configuration file.
 **Choosing a key.** Added on 2026-12-30, in every configuration
 and both load orders: `expipe-zsh key` reads F5 and Alt+l, names the macro that Oh My Zsh has on Alt+l, and with the
 key off all bindings are as before. All 29 cases
-passed on 2026-12-31 on macOS with Zsh 5.9 and with 5.9.3. With 5.9.3 also the cases for the key, for
-reading the startup file again and for pasting, and the core cases with expipe loaded last; the rest
-of the complete suite was not repeated, and Ubuntu has not run these cases.
+passed on 2026-12-31 on macOS with Zsh 5.9 and with 5.9.3. Ubuntu has not run these cases.
 The keys are the bytes that a terminal would send, written to a pseudo-terminal. Nobody has
 typed them on a keyboard in a terminal program.
 

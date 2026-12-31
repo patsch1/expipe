@@ -394,10 +394,14 @@ OTP 29, in steps of 10 ms with three calls each, for a call that takes about 220
 | `erl_signal_server` runs, with the standard handler | about 160 ms | `init:stop/0`: a notice on the terminal, status 0, although nothing was evaluated |
 | `os:set_signal(sigterm, default)` | 210 ms before, now 160 to 170 ms | Default action: status 143 |
 
+These are observations and no bounds: each phase lasts as long as the VM needs for what it
+does in it, for example to read a file that a switch names.
+
 The third phase was the worse one, because it reported success for a call that did nothing.
 The launcher now shortens it to a few milliseconds: it puts `-eval
 os:set_signal(sigterm,default).` in front of the caller's `ELIXIR_ERL_OPTIONS`, the only
-place in front of the switches that start Elixir. `main/1` puts the variable back. This
+place in front of the switches that start Elixir. Only `ERL_AFLAGS` comes before it: what
+that evaluates runs in the third phase. `one_shot/1` puts the variable back. This
 loads two modules earlier that every evaluation loads anyway: the median of 80 calls went
 from 217.9 to 219.1 ms, which is within the spread.
 
@@ -405,10 +409,37 @@ On Linux, in a container with OTP 26 and 29, the same phases follow each other f
 of 20 ms with two calls each, the second began within the first 40 ms, and the fourth now
 begins at about 120 to 140 ms instead of 180 to 200 ms.
 
-The second phase remains, about 80 ms, as a [known
+The second phase remains, and the short rest of the third, as a [known
 limitation](TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts). A dropped signal
-leaves no trace that `main/1` could look for, and no switch of `erl` keeps the VM from
-installing its handler. The other ways were not taken:
+leaves no trace that `one_shot/1` could look for, and no switch of `erl` keeps the VM from
+installing its handler.
+
+Both phases can be held without guessing a delay. In the second one the VM waits here for the
+end of its configuration, which comes after the signal. `exec` returns when the VM has opened
+the FIFO. This prints `ran` and 0:
+
+```sh
+mkfifo boot.config
+ERL_AFLAGS="-config $PWD/boot.config" expipe --one-shot 'then(fn _ -> "ran" end)' </dev/null &
+exec 6>boot.config
+kill -TERM $!
+printf '[].\n' >&6; exec 6>&-
+wait $!; echo $?
+```
+
+In the third one it evaluates a switch that comes before that of the launcher. This prints 0,
+`held` and `SIGTERM received - shutting down`:
+
+```sh
+ERL_AFLAGS='-eval io:write(held),timer:sleep(10000).' \
+  expipe --one-shot 'then(fn _ -> "ran" end)' </dev/null >out &
+until [ -s out ]; do sleep 0.02; done
+kill -TERM $!
+wait $!; echo $?; cat out
+```
+
+With `ELIXIR_ERL_OPTIONS` instead of `ERL_AFLAGS` the second example ends with 143, because
+the switch of the launcher comes first. The other ways were not taken:
 
 | Alternative | Effect | Why not |
 | --- | --- | --- |

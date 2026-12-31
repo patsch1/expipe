@@ -33,8 +33,9 @@ have no dates: the date of a release is the date of its tag, listed on the
 - A one-shot call with an expression of Unicode whitespace only, or with a syntax error, ends
   with status 2 also if stdin is a directory.
 - SIGTERM shortly before a one-shot call evaluates its expression ends the call with status
-  143 and without output, and no longer with status 0 and a message of the Erlang VM. For
-  about a tenth of a second earlier in the start the VM still ignores the signal
+  143 and without output, and no longer with status 0 and a message of the Erlang VM. This
+  is a part of the start only: earlier, while the VM boots, it still ignores the signal, or,
+  for a few milliseconds, ends with status 0
   ([#2](https://github.com/patsch1/expipe/issues/2),
   [details](docs/TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts)).
 

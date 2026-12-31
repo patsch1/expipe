@@ -896,7 +896,7 @@ later measurements show:
 - **It is in the first prompt hook.** In the failed test the screen had only the mark `%` that
   Zsh prints before it runs these hooks: `.zshrc` was done. There Powerlevel10k initializes
   itself. A Powerlevel10k that is made to hang at this place leaves the same screen.
-- **It is not load.** Seconds from the start of the shell to the first prompt, on macOS 27.2
+- **Load alone does not explain it.** Seconds from the start of the shell to the first prompt, on macOS 27.2
   arm64 (Apple M1 Pro, Zsh 5.9.3) on 2026-12-30, 10 starts each, alone and with 16 busy loops
   on 10 cores. The second start uses the files that the first one wrote:
 
@@ -907,8 +907,15 @@ later measurements show:
   | p10k_full | 0.72 | 0.81 | 0.24 | 0.30 |
   | p10k_full, busy | 0.96 | 1.05 | 0.34 | 0.39 |
 
+- **Neither do files that are read for the first time.** In a Linux container (Debian 13
+  aarch64, Zsh 5.9, 3 cores), on 2026-12-31, the file cache was emptied and then several
+  frameworks were started, twice. The first start of Powerlevel10k read 2 MB from the disk in
+  48 reads and took 0.5 seconds, with a trace switched on; later ones took 0.4. Oh My Zsh,
+  whose first start is not slow on the runners, read 10 MB in 1,100 reads.
+
 What exactly takes the time on such a runner is not known: the long start has not been
-reproduced elsewhere. So the suite gives the first start of Oh My Zsh and Powerlevel10k in a
+reproduced elsewhere. In that hook Powerlevel10k also starts other programs, among them
+`uname`, `who` and `git`; one of them may wait for something there. So the suite gives the first start of Oh My Zsh and Powerlevel10k in a
 test 30 seconds. This is a decision and not a measurement: the longest start that is known to
 have ended took less than 10 seconds, and how long the failed ones would have taken is not
 known. All other waits still have 10 seconds, also for the second start and for every key

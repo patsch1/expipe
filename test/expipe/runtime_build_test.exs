@@ -290,6 +290,56 @@ defmodule Expipe.RuntimeBuildTest do
     assert runs(c) == 1 + 3 * 5
   end
 
+  # The VM holds its own warm-up until the file `go` is there.
+  test "W24 a call that waits for the warm-up goes before one of another build",
+       %{tmp_dir: d} = c do
+    script = ~S"""
+    [socket, uid, dir] = System.argv()
+    Process.flag(:priority, :high)
+    until = fn until, look -> look.() || (Process.sleep(1) && until.(until, look)) end
+    server = Expipe.Runtime.Server
+    spawn(fn -> Expipe.Runtime.main([socket, uid]) end)
+    until.(until, fn -> Process.whereis(server) end)
+    %{warm_up: monitor} = :sys.get_state(server)
+    true = is_reference(monitor)
+    {:monitors, monitors} = Process.info(Process.whereis(server), :monitors)
+    [warm_up] = for {:process, pid} <- monitors, do: pid
+    true = :erlang.suspend_process(warm_up)
+    file = &to_charlist(Path.join(dir, &1))
+    :ok = :file.write_file(file.("held"), "", [:raw])
+    until.(until, fn -> :sys.get_state(server).waiting != [] end)
+    :ok = :file.write_file(file.("waiting"), "", [:raw])
+    until.(until, fn -> match?({:ok, _}, :file.read_file_info(file.("go"), [:raw])) end)
+    :erlang.resume_process(warm_up)
+    Process.sleep(:infinity)
+    """
+
+    {uid, 0} = System.cmd("id", ["-u"])
+    args = ["-pa", ProcessCase.ebin(), "-e", script, "--", c.socket, String.trim(uid), d]
+    env = [{"EXPIPE_START_BUILD", "own"}, {"EXPIPE_SESSION_PID", System.pid()}]
+    vm = Task.async(fn -> System.cmd("elixir", args, env: env, stderr_to_stdout: true) end)
+    there? = fn name -> wait(fn -> File.exists?(Path.join(d, name)) end) end
+
+    ask = fn build ->
+      {:ok, conn} = connect(c.socket)
+      :ok = :gen_tcp.send(conn, request(["--", "String.upcase()"], build: build))
+      conn
+    end
+
+    assert there?.("held")
+    own = ask.("own")
+    assert there?.("waiting")
+    assert {:ok, <<?N, 7, _::binary>>} = :gen_tcp.recv(ask.("other"), 0, 10_000)
+    File.write!(Path.join(d, "go"), "")
+    assert {:ok, "A"} = :gen_tcp.recv(own, 0, 30_000)
+    assert %{status: 0, out: "ABC\n"} = result(own, "abc")
+    assert %{"requests" => "1"} = status(c.socket)
+
+    # Now nobody waits.
+    assert {:ok, <<?N, 7, _::binary>>} = :gen_tcp.recv(ask.("other"), 0, 10_000)
+    assert {_, 0} = Task.await(vm, 10_000)
+  end
+
   test "W24 two builds in one pipeline", %{tmp_dir: d} = c do
     [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
     script = ~S(printf in | "$A" "$W" | "$B" "$W")

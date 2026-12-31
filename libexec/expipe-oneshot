@@ -15,8 +15,8 @@ die() {
   exit 127
 }
 
-# Options of the native client that also reach this script when it is
-# installed as `expipe` itself.
+# Options of the native client. It leaves a --one-shot for this script to take
+# away; both also reach it when it is installed as `expipe` itself.
 case ${1-} in
   --one-shot) shift ;;
   --runtime)

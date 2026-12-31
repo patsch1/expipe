@@ -826,6 +826,52 @@ defmodule Expipe.ProcessTest do
       assert wrong == []
     end
 
+    # The client and the launcher both know --one-shot. Only the first one of a call is
+    # the option; a second one must not get lost between the two.
+    test "W17 --one-shot counts once, through the client and the launcher alone", %{tmp_dir: d} do
+      File.mkdir!(Path.join(d, "bin"))
+      File.write!(Path.join(d, "in"), "data")
+      stub = Path.join(d, "bin/elixir")
+      # The arguments of the CLI, which are the last ones, and then the input.
+      arguments = ~S(for a do [ "$a" = -- ] && break; shift; done; printf '<%s>' "$@")
+      File.write!(stub, @greedy_stub <> arguments <> "\n")
+      File.chmod!(stub, 0o755)
+      launcher = Path.join(root(), "libexec/expipe-oneshot")
+      env = [{"PATH", Path.join(d, "bin") <> ":/usr/bin:/bin"}, {"LAUNCHER", launcher}]
+      call = &sh("{ #{&1} \"$@\"; cat; } <in", &2, dir: d, env: env)
+      lists = @no_expression ++ @expression ++ @unicode_blank ++ [["--runtime", "status"]]
+
+      wrong =
+        for args <- lists,
+            first <- [["--one-shot"], ["--one-shot", "--one-shot"]],
+            alone = call.(~S("$LAUNCHER"), first ++ args),
+            client = call.(~S("$L"), first ++ args),
+            given = Enum.map_join(["--"] ++ tl(first) ++ args, &"<#{&1}>"),
+            client != alone or alone.status != 0 or not String.contains?(alone.out, given) or
+              (tl(first) != [] and alone.out != "[]#{given}data"),
+            do: {first ++ args, alone, client}
+
+      assert wrong == []
+    end
+
+    test "W17 a second --one-shot is an unknown option and leaves the input alone",
+         %{tmp_dir: d} do
+      File.write!(Path.join(d, "in"), "data")
+
+      for {args, option} <- [
+            {["--one-shot", "--one-shot", "lines()"], "--one-shot"},
+            {["--one-shot", "--one-shot", "--", "lines()"], "--one-shot"},
+            {["--one-shot", "--one-shot", "--help"], "--one-shot"},
+            {["--one-shot", "--one-shot"], "--one-shot"},
+            {["--one-shot", "--runtime", "status"], "--runtime"}
+          ],
+          exe <- [~S("$L"), Path.join(root(), "libexec/expipe-oneshot")] do
+        r = sh("{ #{exe} \"$@\"; echo $?; cat; } <in", args, dir: d)
+        assert {exe, args, r.out} == {exe, args, "2\ndata"}
+        assert r.err =~ ~r/\Aexpipe: unknown option #{option}\nUsage: /
+      end
+    end
+
     # What the real CLI does with ARGS, without evaluating anything.
     defp classify(args) do
       {:ok, device} = StringIO.open("")

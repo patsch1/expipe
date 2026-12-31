@@ -46,7 +46,15 @@ defmodule Expipe.DbgTest do
     "then(&dbg(&1, limit: 3))",
     "then(fn x -> (&dbg/2).(x, []) end)",
     "then(fn x -> (&dbg(&1, &2)).(x, []) end)",
-    "String.trim() |> dbg() |> String.trim() |> dbg()"
+    "String.trim() |> dbg() |> String.trim() |> dbg()",
+    # Behind a pipe Elixir needs no parentheses.
+    "dbg",
+    "String.trim() |> dbg",
+    "dbg |> String.trim()",
+    "String.trim() |> dbg |> String.trim() |> dbg",
+    "then(fn x -> x |> dbg end)",
+    "then(fn x -> x |> dbg; x end)",
+    "then(&(&1 |> dbg))"
   ]
 
   test "U16 shows the input as `input` and no color codes with colors off" do
@@ -78,6 +86,15 @@ defmodule Expipe.DbgTest do
   test "U16 colors that the expression asks for stay" do
     assert output("dbg(syntax_colors: [string: :red])") =~ ~s(\e[31m"a"\e[0m)
     assert output("then(&IO.puts(IO.ANSI.format([:red, &1], true)))") =~ "\e[31ma"
+  end
+
+  test "U16 a variable with the name dbg stays a variable" do
+    assert value!("then(fn dbg -> dbg <> dbg end)", "a") == "aa"
+    assert value!("then(fn dbg -> x = dbg; x |> then(&(&1 <> dbg)) end)", "a") == "aa"
+    # Without a pipe and parentheses it is nothing else, as in plain Elixir.
+    assert {:ok, parsed} = Eval.parse("then(fn x -> dbg; x end)")
+    assert {:error, :compile, [%{message: message} | _]} = Eval.eval(parsed, "a")
+    assert message =~ ~s(undefined variable "dbg")
   end
 
   test "U16 a dbg/1 that the expression imports itself is not replaced" do

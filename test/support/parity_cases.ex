@@ -123,6 +123,7 @@ defmodule Expipe.ParityCases do
     {["then(fn _ -> IO.puts(:stderr, \"ä€\"); IO.puts(\"ä€\"); 1 end)"], ""},
     {["IO.inspect(label: \"l\")"], "a"},
     {["lines() |> dbg() |> length()"], "a\nb\n"},
+    {["lines() |> dbg |> length() |> dbg"], "a\nb\n"},
     {["dbg(syntax_colors: [string: :red])"], "a"},
     {["IO.write() |> then(fn _ -> \"\" end)"], {:repeat, "0123456789abcde\n", 10_000}},
     {["then(fn _ -> IO.binwrite(<<255, 65>>); IO.binwrite(:stderr, <<255, 65>>) end)"], ""},

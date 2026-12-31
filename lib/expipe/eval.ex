@@ -172,13 +172,20 @@ defmodule Expipe.Eval do
   defp mark_dbg({:&, meta, [{:dbg, dbg_meta, [{:&, _, [1]} = code, {:&, _, [2]} = options]}]}),
     do: {:&, meta, [mark_dbg({:dbg, dbg_meta, [code, {:__block__, [], [options]}]})]}
 
+  # `|> dbg` without parentheses is a call, although it is parsed as a variable. Elixir
+  # keeps its metadata when it puts the left side in.
+  defp mark_dbg({:|>, meta, [left, {:dbg, dbg_meta, context}]}) when is_atom(context),
+    do: {:|>, meta, [mark_dbg(left), {:dbg, marked(dbg_meta), context}]}
+
   defp mark_dbg({:dbg, meta, args}) when is_list(args),
-    do: {:dbg, [context: __MODULE__, imports: @dbg_imports] ++ meta, mark_dbg(args)}
+    do: {:dbg, marked(meta), mark_dbg(args)}
 
   defp mark_dbg({form, meta, args}), do: {mark_dbg(form), meta, mark_dbg(args)}
   defp mark_dbg({left, right}), do: {mark_dbg(left), mark_dbg(right)}
   defp mark_dbg(list) when is_list(list), do: Enum.map(list, &mark_dbg/1)
   defp mark_dbg(other), do: other
+
+  defp marked(meta), do: [context: __MODULE__, imports: @dbg_imports] ++ meta
 
   @doc false
   defmacro dbg, do: dbg_call(quote(do: binding()), [], __CALLER__)

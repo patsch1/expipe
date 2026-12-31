@@ -152,8 +152,9 @@ one-shot call whose standard output is a terminal. A file or a pipe gets none, a
 does a warm call, because the resident runtime does not know whether its caller has a
 terminal. `dbg(syntax_colors: IO.ANSI.syntax_colors())` asks for them in any case. Color codes
 that an expression writes itself are never removed. All this is about calls in the expression
-itself: in a module that it defines or loads, `dbg()` is plain Elixir, which colors its
-heading everywhere.
+itself, with or without parentheses: `Kernel.dbg()`, and `dbg()` in a module that the expression
+defines or loads, are plain Elixir, which colors the heading everywhere. The
+[contract](SPEC.md#4-helpers-and-output) has the other exceptions.
 
 ### Working directory
 

@@ -748,7 +748,9 @@ the call in the parsed expression, the same that a `quote` writes for an importe
 obvious ways have effects outside the expression: the setting `:dbg_callback` belongs to the whole
 VM, and a module that is compiled while it names a function of expipe needs expipe to run; an
 import reaches into the modules and quotes that the expression contains. These are left alone, as
-is an expression that has an `import` or `use`, which could bring a `dbg` of its own. What the
+is an expression that has an `import` or `use`, which could bring a `dbg` of its own. A qualified
+`Kernel.dbg()` names its module itself, which the metadata cannot change, and `&dbg/0` has no
+argument that would make it an ordinary function; both stay plain Elixir, too. What the
 macro returns has no reference to expipe, and it leaves the options as they are if somebody has
 set another callback. In the resident runtime it is always false. Colors in a warm call at a terminal would need a new
 field in the request frame that says which descriptors of the client are terminals, and so a new

@@ -164,6 +164,7 @@ The client sends the first frame. Its payload starts with the magic `XP` and a
 | `Q` | build: bytes32, cwd: bytes32, argc: u32, argc × bytes32, envc: u32, envc × bytes32 | Evaluate. The arguments are those of the one-shot CLI, the environment entries have the form `NAME=value`. |
 | `S` | none | Status. |
 | `T` | none | Terminate: accept nothing new, let a running request finish, exit. |
+| `U` | none | Terminate unless in use. If a request holds the slot or waits for the warm-up, the answer is `N` with code 2, and nothing changes. Otherwise as `T`. |
 
 The runtime closes the connection without a reply if the first frame lacks the
 magic, has another type or is not complete within 5 seconds. A connection that
@@ -176,7 +177,7 @@ Replies:
 | --- | --- | --- |
 | `A` | empty | Accepted. The slot is held and the context is applied. |
 | `N` | code: u8, UTF-8 message | Not started. Nothing was evaluated. |
-| `I` | UTF-8 lines `key=value` | Reply to `S` and `T`. |
+| `I` | UTF-8 lines `key=value` | Reply to `S`, `T` and `U`. |
 
 The runtime closes the connection after `N` and `I`.
 
@@ -204,13 +205,13 @@ are answered while an expression runs.
 
 ### Versions
 
-`S` and `T` keep their meaning in every version. A runtime answers them for any
-version number and ignores additional payload. Only `Q` is checked. A client
+`S`, `T` and, from version 3 on, `U` keep their meaning in every version. A runtime answers them
+for any version number and ignores additional payload. Only `Q` is checked. A client
 that gets `N` with code 1 uses one-shot for this call and makes room for a matching
 runtime, which the next call starts: it asks for the status on a new connection, and
-unless that says `busy=1` or the client's own `protocol`, it sends `T` on another one. A
-busy runtime is left alone because `T` can end a request that has blocked the file server
-([lifecycle](#lifecycle)); a later call finds it idle. A client of version 2 sends `T`
+unless that says `busy=1` or the client's own `protocol`, it ends the runtime
+[if it is idle](#ending-an-idle-runtime). A busy runtime is left alone because `T` can end a
+request that has blocked the file server ([lifecycle](#lifecycle)); a later call finds it idle. A client of version 2 sends `T`
 without asking. No version is
 translated into another: a runtime that never sent `R` would leave a client of
 version 2 waiting, and a client of version 1 does not know the frame.
@@ -248,7 +249,8 @@ the runtime would refuse a call of this client even if it had nothing else to do
 the same. This is one `S`, which disturbs no running request.
 
 `expipe --runtime start` asks in the same way. With `no` it leaves the runtime as it is, busy or
-not. Otherwise the runtime gets `T` if it is not busy, and the client starts its own. If it is
+not. Otherwise the client ends the runtime [if it is idle](#ending-an-idle-runtime) and starts its
+own. If it is
 busy, or does not answer within `EXPIPE_START_TIMEOUT`, the command exits 1 with the reason.
 
 `make install` writes a new client, so it changes the id as well, also if the content is the
@@ -257,6 +259,21 @@ compiled code next to the same client does not; the runtime notices that by itse
 [lifecycle](#lifecycle). A client that is reached through symbolic links keeps its id. A change
 of its status without new content, by `touch`, `chmod` or a new hard link, gives it another id,
 which costs one start of the runtime.
+
+### Ending an idle runtime
+
+A request can begin after a status without `busy=1`. A `T` that comes then could cut it off. So
+the client sends `U`, and the runtime decides in the step in which it also gives away the slot:
+either the request has it, and the client gets code 2, or the runtime is stopping, and the
+request gets code 4 and runs one-shot.
+
+A runtime of version 2 does not know `U`. There the client first takes the slot itself, with a
+`Q` of version 2 for the expression `byte_size()`. With the slot it sends `T` on a second
+connection, and then closes the first one without having sent the input that the runtime asks
+for, so nothing is evaluated. If the slot is taken, the answer is code 2 as well.
+
+Otherwise only `expipe --runtime stop` and the plugin, when its shell ends or on `expipe-zsh unload`, send
+`T` whatever the runtime is doing.
 
 ## After acceptance
 
@@ -411,7 +428,7 @@ warm-up waits for its end; status requests do not.
 
 The VM stops accepting and ends
 
-- after `T`, SIGTERM or SIGHUP; the signals do not wait for a running request. SIGTERM
+- after `T`, after `U` if it is idle, and after SIGTERM or SIGHUP; the signals do not wait for a running request. SIGTERM
   is certain to work only once the VM listens: early in the boot Erlang may ignore it,
   and the VM then serves normally and ends for any other reason listed here or after
   another signal;

@@ -65,6 +65,7 @@ defmodule Expipe.Runtime.Connection do
         {:refuse, reason, message} -> reply(socket, Protocol.refused(reason, message))
         :status -> reply(socket, Protocol.info(Server.info() ++ noticed()))
         :terminate -> reply(socket, Protocol.info(Server.stop()))
+        :terminate_idle -> reply(socket, idle_reply(Server.stop_idle()))
         :invalid -> :ok
       end
     end
@@ -147,12 +148,16 @@ defmodule Expipe.Runtime.Connection do
           reply(socket, Protocol.refused(:context, message))
       end
     else
-      {:error, :busy} -> reply(socket, Protocol.refused(:busy, "another request is running"))
+      {:error, :busy} -> reply(socket, busy())
       {:error, :stopping} -> reply(socket, Protocol.refused(:stopping, "the runtime is stopping"))
       {:error, :build} -> reply(socket, Protocol.refused(:build, "it belongs to another build"))
       {:error, message} -> reply(socket, Protocol.refused(:context, message))
     end
   end
+
+  defp busy, do: Protocol.refused(:busy, "another request is running")
+  defp idle_reply({:error, :busy}), do: busy()
+  defp idle_reply(info), do: Protocol.info(info)
 
   # What the next request would be told.
   defp noticed, do: if(Toolchain.noticed?(), do: [code_changed: 1], else: [])

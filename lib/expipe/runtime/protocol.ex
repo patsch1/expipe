@@ -36,11 +36,14 @@ defmodule Expipe.Runtime.Protocol do
           {:evaluate, request()}
           | :status
           | :terminate
+          | :terminate_idle
           | {:refuse, refusal(), String.t()}
           | :invalid
   # Stable across versions: the rest of the payload is ignored.
   def decode_first(<<?S, @magic, _version::16, _::binary>>), do: :status
   def decode_first(<<?T, @magic, _version::16, _::binary>>), do: :terminate
+
+  def decode_first(<<?U, @magic, _version::16, _::binary>>), do: :terminate_idle
 
   def decode_first(<<?Q, @magic, @version::16, body::binary>>) do
     with <<size::32, build::binary-size(size), rest::binary>> <- body,

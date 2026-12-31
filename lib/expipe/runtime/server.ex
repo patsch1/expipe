@@ -85,6 +85,13 @@ defmodule Expipe.Runtime.Server do
   @spec stop() :: keyword()
   def stop, do: GenServer.call(__MODULE__, :stop, :infinity)
 
+  @doc """
+  The same, but only if no request holds the slot or waits for it. That is decided here,
+  where the slot is given away, so no request can begin in between.
+  """
+  @spec stop_idle() :: keyword() | {:error, :busy}
+  def stop_idle, do: GenServer.call(__MODULE__, :stop_idle, :infinity)
+
   @impl true
   def init(opts) do
     Process.flag(:trap_exit, true)
@@ -211,7 +218,11 @@ defmodule Expipe.Runtime.Server do
 
   def handle_call(:info, _from, state), do: {:reply, info(state), state}
 
-  def handle_call(:stop, _from, state) do
+  def handle_call(:stop_idle, _from, %{holder: holder, waiting: waiting} = state)
+      when holder != nil or waiting != [],
+      do: {:reply, {:error, :busy}, state}
+
+  def handle_call(stop, _from, state) when stop in [:stop, :stop_idle] do
     state = begin_stop(state, :terminated)
     {:reply, info(state), linger(state)}
   end

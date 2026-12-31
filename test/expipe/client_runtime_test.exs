@@ -348,8 +348,8 @@ defmodule Expipe.ClientRuntimeTest do
     assert %{"requests" => "4"} = status(s)
   end
 
-  # The client and the runtime of another version are these with another number
-  # in them, here the previous one: version 2 did not know the build.
+  # The client of another version is this one with another number in it. The runtime is
+  # this one with the number and the requests of version 2, which did not know the build.
   test "W16 client of version 2, runtime of version 3: one-shot, and the runtime is replaced",
        %{socket: s, tmp_dir: d} do
     source = File.read!(Path.join(ProcessCase.root(), "client/expipe.c"))
@@ -364,12 +364,10 @@ defmodule Expipe.ClientRuntimeTest do
 
   test "W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced",
        %{socket: s, tmp_dir: d} do
-    source = File.read!(Path.join(ProcessCase.root(), "lib/expipe/runtime/protocol.ex"))
-    assert [before, rest] = String.split(source, "@version 3\n")
     ebin = Path.join(d, "ebin")
     File.cp_r!(ProcessCase.ebin(), ebin)
     file = Path.join(d, "protocol.ex")
-    File.write!(file, [before, "@version 2\n", rest])
+    File.write!(file, protocol_2())
 
     # In a VM of its own: this one keeps its module.
     assert {_, 0} =

@@ -569,7 +569,7 @@ defmodule Expipe.ClientTest do
                err: "expipe: one-shot: the runtime refused the request (code 1): supported: 9\n"
              }
 
-      assert_received {:next, <<"TXP", 3::16>>}
+      assert_received {:next, <<"UXP", 3::16>>}
       assert count(ctx, "oneshot") == 1
     end
 
@@ -592,8 +592,8 @@ defmodule Expipe.ClientTest do
       for {info, asked} <- [
             {"protocol=9\nbusy=1\n", ["S"]},
             {"protocol=3\nbusy=0\n", ["S"]},
-            {"protocol=9\nbusy=0\nmax_atoms=1\n", ["S", "T"]},
-            {"", ["S", "T"]}
+            {"protocol=9\nbusy=0\nmax_atoms=1\n", ["S", "U"]},
+            {"", ["S", "U"]}
           ] do
         File.write!(Path.join(ctx.dir, "work/info"), info)
 

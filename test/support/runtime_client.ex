@@ -73,7 +73,8 @@ defmodule Expipe.RuntimeClient do
     IO.iodata_to_binary([
       "QXP",
       <<Keyword.get(opts, :version, 3)::16>>,
-      bytes32(Keyword.get(opts, :build, "")),
+      # Version 2 did not know the build.
+      if(opts[:version] == 2, do: "", else: bytes32(Keyword.get(opts, :build, ""))),
       bytes32(Keyword.get(opts, :cwd, "/")),
       <<length(args)::32>>,
       Enum.map(args, &bytes32/1),
@@ -157,6 +158,28 @@ defmodule Expipe.RuntimeClient do
 
   def status(socket, version \\ 3), do: info(socket, ?S, version)
   def terminate(socket, version \\ 3), do: info(socket, ?T, version)
+
+  @doc "Ends an idle runtime. Returns its status, or `{:ok, refusal}`."
+  def terminate_idle(socket, version \\ 3), do: info(socket, ?U, version)
+
+  @doc "The protocol module of this checkout, changed to what a runtime of version 2 read."
+  def protocol_2 do
+    source = File.read!(Path.expand("../../lib/expipe/runtime/protocol.ex", __DIR__))
+
+    Enum.reduce(
+      [
+        {"@version 3\n", "@version 2\n"},
+        {"with <<size::32, build::binary-size(size), rest::binary>> <- body,",
+         "with {build, rest} <- {\"\", body},"},
+        {"  def decode_first(<<?U,", "  def decode_first(<<?u,"}
+      ],
+      source,
+      fn {from, to}, source ->
+        [before, rest] = String.split(source, from)
+        before <> to <> rest
+      end
+    )
+  end
 
   defp info(socket, type, version) do
     with {:ok, conn} <- connect(socket),

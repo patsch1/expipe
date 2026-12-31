@@ -266,6 +266,17 @@ defmodule Expipe.RuntimeTest do
       assert {:error, :enoent} = connect(s)
     end
 
+    test "W24 U ends an idle runtime only, in any version", %{socket: s, dir: dir} do
+      pid = start_runtime(s)
+      {:accepted, conn} = open(s, ["--", "String.upcase()"])
+      assert {:ok, <<?N, 2, _::binary>>} = terminate_idle(s)
+      assert %{status: 0, out: "ABC\n"} = result(conn, "abc")
+      assert %{status: 0, out: "ABC\n"} = eval(s, "String.upcase()", "abc")
+      assert %{"stopping" => "1", "os_pid" => ^pid, "requests" => "2"} = terminate_idle(s, 999)
+      assert File.ls!(dir) == []
+      assert gone?(pid)
+    end
+
     test "T lets a running request finish", %{socket: s, dir: dir} do
       pid = start_runtime(s)
       assert {:accepted, conn} = open(s, ["--", "String.upcase()"])

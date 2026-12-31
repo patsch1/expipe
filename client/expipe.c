@@ -72,7 +72,7 @@ enum {
     MAX_DATA = 64 * 1024, /* of a D frame */
     MAX_INFO = 32 * 1024, /* of an I frame; far above its real size */
     HEADER = 5,           /* length and type */
-    CONTROL_FRAME = HEADER + 4 /* S and T: magic and version */
+    CONTROL_FRAME = HEADER + 4 /* S, T and U: magic and version */
 };
 
 enum {
@@ -1221,21 +1221,70 @@ static const char *refusal(size_t size, const char *build)
     return info_has(size, "code_changed=1") ? "code" : "no";
 }
 
+/* Ends the runtime if no call uses it. *BUSY tells that one does. A call can
+ * begin after the status said that there is none, and a T would cut it off if
+ * it waits for a file. So the runtime decides, in one step, with U. One of
+ * VERSION_2 does not know U. There a request of ours takes the slot first, and
+ * the runtime is told to stop while we hold it. It asks for the input of that
+ * request and does not get it, so nothing is evaluated. */
+static bool end_idle(const char *path, bool version_2, long long ms, bool *busy)
+{
+    static const unsigned char take[] = {
+        0, 0, 0, 39, 'Q', 'X', 'P', 0, 2,
+        0, 0, 0, 1, '/',                                    /* directory */
+        0, 0, 0, 2, 0, 0, 0, 2, '-', '-',                   /* arguments */
+        0, 0, 0, 11, 'b', 'y', 't', 'e', '_', 's', 'i', 'z', 'e', '(', ')',
+        0, 0, 0, 0                                          /* environment */
+    };
+    unsigned char ask[CONTROL_FRAME];
+    const unsigned char *data = version_2 ? take : ask;
+    size_t left = version_2 ? sizeof take : sizeof ask, size;
+    char type = 0;
+    bool ended;
+    int held;
+
+    *busy = false;
+    if (try_connect(path) != CONNECTED)
+        return true; /* gone since, or start_runtime tells why not */
+    put_header(ask, 'U', sizeof ask - HEADER);
+    put_magic(ask + HEADER);
+    if (!exchange(&data, &left, ms, &type, &size))
+        return false;
+    if (type == 'N') {
+        because("the runtime refused to end");
+        *busy = size > 0 && wait_payload(1, ms) && conn.in[conn.pos] == 2;
+        return false;
+    }
+    if (!version_2)
+        return type == 'I';
+    if (type != 'A') {
+        because("the runtime sent an unexpected reply");
+        return false;
+    }
+    held = conn.fd;
+    conn.fd = -1;
+    ended = try_connect(path) == CONNECTED && control('T', ms, &size);
+    disconnect();
+    (void)close(held);
+    return ended;
+}
+
 /* Stops a runtime of another protocol version, so that the next call starts
- * ours. Not while it evaluates: a stop can end a request that waits for a
- * file. Not if another call has replaced it since. */
+ * ours. Not while it evaluates: see end_idle(). Not if another call has
+ * replaced it since. */
 static void retire(const char *path)
 {
     size_t size;
-    bool stop;
+    bool stop, version_2, busy;
 
     if (path == NULL || try_connect(path) != CONNECTED ||
         !control('S', REPLACE_MS, &size))
         return;
     stop = !info_has(size, "busy=1") && !same_protocol(size);
+    version_2 = info_has(size, "protocol=2");
     disconnect();
-    if (stop && try_connect(path) == CONNECTED)
-        (void)control('T', REPLACE_MS, &size);
+    if (stop)
+        (void)end_idle(path, version_2, REPLACE_MS, &busy);
 }
 
 /* The runtime said N. Names the reason; its text is shown only to people who
@@ -1375,6 +1424,7 @@ static int runtime_start(const char *argv0, const char *path)
     for (tries = 0; tries < START_TRIES; tries++) {
         enum attempt result = try_connect(path);
         const char *refuses;
+        bool version_2, busy;
 
         if (result == UNUSABLE ||
             (result != CONNECTED && !start_runtime(argv0, path, true)) ||
@@ -1385,18 +1435,18 @@ static int runtime_start(const char *argv0, const char *path)
             clear_failure(path);
             return 0;
         }
-        if (info_has(size, "busy=1")) {
-            because("one %s is evaluating a call",
-                    strcmp(refuses, "code") == 0 ? "whose code was changed"
-                    : strcmp(refuses, "stopping") == 0
-                        ? "that is ending"
-                        : "of another build");
+        busy = info_has(size, "busy=1");
+        version_2 = info_has(size, "protocol=2");
+        disconnect();
+        if (busy || !end_idle(path, version_2, REPLY_MS, &busy)) {
+            if (busy)
+                because("one %s is evaluating a call",
+                        strcmp(refuses, "code") == 0 ? "whose code was changed"
+                        : strcmp(refuses, "stopping") == 0
+                            ? "that is ending"
+                            : "of another build");
             break;
         }
-        disconnect();
-        if (try_connect(path) == CONNECTED &&
-            !control('T', REPLY_MS, &size))
-            break;
         disconnect();
         because("it was replaced again and again");
     }

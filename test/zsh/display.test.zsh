@@ -853,7 +853,7 @@ _t_in() { functions[_t_orig]=$functions[$1]; functions[$1]="[[ \$_t_hit == 1 || 
 _t_orig \"\$@\"" }'
   for act in unload hook nohook both fail; do
     for f in _expipe_below _expipe_hold _expipe_recall _expipe_show _expipe_show_line _expipe_release _expipe_unsignal \
-             _expipe_ours _expipe_settle _expipe_drop_line _expipe_signal _expipe_after_enter _expipe_show_hooks _expipe_finish _expipe_show_end; do
+             _expipe_ours _expipe_settle _expipe_held _expipe_drop_line _expipe_signal _expipe_after_enter _expipe_show_hooks _expipe_finish _expipe_show_end; do
       t_run "(( \$+functions[_expipe_hold] )) || source ${(qq)T_PLUGIN}; _t_in $f; _t_hit="
       t_run "_t_act=$act"
       t_ready_count; local -i r=$REPLY
@@ -1010,6 +1010,22 @@ test_D15_reason() {
     t_run ''; _d_ran 'printf abc |> f()' 1
     t_run 'expipe-zsh display > d'; t_file d; t_eq "$REPLY" $'display: typed\n' "after a trap in $x"
     t_exit
+  done
+}
+
+# A widget that accepts and holds the line gets what it would get without the typed display: the
+# command. A text that the user has pushed stays as it is, below it.
+test_D11_wrapper_that_holds() {
+  local d
+  for d in command typed; do
+    T=; t_session -e EXPIPE_DISPLAY=$d -a 'zle -A accept-line _t_o; _t_a() { local save=$BUFFER; zle _t_o; [[ $save != *abc* || -n $_t_done ]] || { _t_done=1; zle .accept-and-hold } }; zle -N accept-line _t_a'
+    t_run "print -rz -- '  print \\two'\$'\\n''  lines  '; _t_two=1"
+    t_type $'\eq'; t_expect_buffer ''
+    t_run 'printf abc |> f()'
+    t_spy_calls; t_eq $REPLY 1 "$d: runs"
+    _d_low 'printf abc |> f()'; t_expect_buffer "$REPLY"
+    t_type $'\C-U'; t_run 'print x'; t_expect_buffer $'  print \\two\n  lines  '
+    t_cancel; t_exit
   done
 }
 

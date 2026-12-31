@@ -712,15 +712,23 @@ _expipe_settle() {
   _expipe_unsignal
   if _expipe_ours; then
     BUFFER=$_expipe_line _expipe_checked=$_expipe_line
+    _expipe_held "$_expipe_line"
     _expipe_drop_line
     return 0
   fi
   _expipe_phase=4 BUFFER=
   _expipe_drop_text
-  # push-line has saved the blank for the next prompt: look at what is on top there.
-  ! zle .get-line || [[ $BUFFER == ' ' ]] || print -zr -- "$BUFFER"
-  BUFFER=
+  _expipe_held
   return 1
+}
+
+# A wrapper can have saved the blank for the next prompt, with push-line or accept-and-hold.
+# Look at what is on top there: $1 takes the place of a blank, and any other text stays.
+_expipe_held() {  # [text]
+  local BUFFER=            # Zsh would run it if a trap ended this function
+  zle .get-line || return 0
+  [[ $BUFFER == ' ' ]] || set -- "$BUFFER"
+  [[ -z ${1-} ]] || print -zr -- "$1"
 }
 
 # This preexec hook tells that Zsh runs something, so the line is not pending any more. It is
@@ -1755,7 +1763,7 @@ _expipe_unload() {
   unfunction expipe-zsh _expipe_insert _expipe_term _expipe_literal _expipe_bind _expipe_unbind \
     _expipe_unload _expipe_cli _expipe_which _expipe_lower \
     _expipe_mark _expipe_isearch _expipe_recall _expipe_finish \
-    _expipe_view _expipe_pattern _expipe_shows _expipe_find _expipe_search _expipe_hold _expipe_below _expipe_merge _expipe_ours _expipe_release _expipe_drop_line _expipe_drop_text _expipe_settle _expipe_late _expipe_ran _expipe_signal _expipe_after_enter _expipe_precmd \
+    _expipe_view _expipe_pattern _expipe_shows _expipe_find _expipe_search _expipe_hold _expipe_below _expipe_merge _expipe_ours _expipe_release _expipe_drop_line _expipe_drop_text _expipe_settle _expipe_held _expipe_late _expipe_ran _expipe_signal _expipe_after_enter _expipe_precmd \
     _expipe_unsignal _expipe_unread _expipe_show_line _expipe_show_hooks _expipe_show_end _expipe_accepting \
     _expipe_status _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \

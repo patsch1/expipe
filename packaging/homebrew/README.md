@@ -353,8 +353,11 @@ in another terminal, then recall the line with Up and run it again.
 
 ## Publish a release
 
-Each step needs approval. Steps 1 and 2 belong to the release itself. The steps were done for
-0.1.0-rc.1, with a new tap; the update of a published tap has only been tried on a copy.
+Each step needs approval. Steps 1 and 2 belong to the release itself. For 0.1.0-rc.1 the tag
+and a new tap were pushed, and both jobs of the workflow passed before the GitHub release was
+published. **Not verified yet:** the steps in exactly this form, because the script did not write
+the workflow then; the test in step 5 with the files of a release; and the update of a published
+tap, which has only been tried on a copy.
 
 1. The repository `patsch1/expipe` must be public: Homebrew downloads without credentials.
 2. Set the version in `mix.exs`, finish the changelog, tag `vVERSION`, push the tag.
@@ -385,16 +388,18 @@ Each step needs approval. Steps 1 and 2 belong to the release itself. The steps 
    command again with `--update-texts` after `release`.
 
 5. Test it on macOS and Linux before it is public. Copy the directory to the place of the
-   tap, and go through the commands [above](#test-with-a-real-homebrew) without the two calls
-   of `make-tap.sh`:
+   tap:
 
    ```sh
    tap=$(brew --repository)/Library/Taps/patsch1/homebrew-expipe
    mkdir -p "$tap" && cp -R DIR/README.md DIR/LICENSE DIR/Formula DIR/.github "$tap/"
    ```
 
-   Run `brew audit --new patsch1/expipe/expipe` as well, for the first release only.
-   `brew untap patsch1/expipe` at the end removes the copy.
+   Then go through the commands [above](#test-with-a-real-homebrew): "Install and test" without
+   the call of `make-tap.sh`, which would refuse this tap, then "Uninstall", which also removes
+   the copy, and "Nothing is left". Leave out "Upgrade": it needs a second version of the
+   formula, which only the local test tap has. For the first release only, run `brew audit --new
+   patsch1/expipe/expipe` as well.
 
    `fill-formula.sh` writes a `version` line only if the file name in the address is
    neither `vVERSION.tar.gz` nor `expipe-VERSION.tar.gz`, or if the version ends in `dev`.
@@ -437,13 +442,21 @@ Each step needs approval. Steps 1 and 2 belong to the release itself. The steps 
 
    ```sh
    commit=$(git -C DIR rev-parse HEAD)
-   run=$(gh run list -R patsch1/homebrew-expipe --workflow install.yml \
-     --commit "$commit" --limit 1 --json databaseId --jq '.[0].databaseId')
+   run=
+   while [ -z "$run" ]; do
+     sleep 5
+     run=$(gh run list -R patsch1/homebrew-expipe --workflow install.yml \
+       --commit "$commit" --limit 1 --json databaseId --jq '.[0].databaseId')
+   done
    gh run watch "$run" -R patsch1/homebrew-expipe --exit-status
    ```
 
    [RELEASING.md](../../docs/RELEASING.md#if-the-tap-cannot-be-published) says what to do if
    one fails.
+   The loop is there because GitHub lists the run only some time after the push. If it does not
+   end within a few minutes, stop it with Ctrl+C: the push has started no run, and the page
+   "Actions" of the tap may say why.
+
 8. On a machine of your own: `brew install patsch1/expipe/expipe`, add the line from the
    caveats, open a shell, press §. The workflow sends keys through a pseudo-terminal, which
    is no test of a real keyboard. Then correct the status at the top of this file.

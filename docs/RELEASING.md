@@ -3,9 +3,10 @@
 For maintainers. The steps are commands for a clean checkout of `main` on macOS or
 Linux, with `git`, the GitHub CLI `gh`, and podman or docker for the container runs.
 
-**Not verified yet** marks a step that had never been run when this was written, most of them
-because it needs a public repository or a release. When you have run one, correct it here and
-remove the mark. The other steps were run during the private development of expipe.
+**Not verified yet** marks a step, or a part of one, that had not been run in the form that is
+described here when this was written, or of which there is no record. That a release exists does
+not show that these commands made it. When you have run such a step, correct it here and remove
+the mark. The other steps were run during the private development of expipe.
 
 The version is defined once, as `@version` in `mix.exs`. The CLI, the resident
 runtime and `expipe.app` take it from there when they are compiled; the native client
@@ -175,7 +176,9 @@ step 6.
      ```
 
 6. **Tag** exactly the commit noted in step 4, the one with the complete CI run, whatever
-   `main` is by now. In a new shell, set `commit` to its id again.
+   `main` is by now. **Not verified yet** with exactly these commands: `v0.1.0-rc.1` was
+   pushed, and it is an annotated tag of the commit of its complete CI run, but how it was made
+   is not recorded. In a new shell, set `commit` to its id again.
 
    ```sh
    version=$(git show "$commit:mix.exs" | sed -n 's/^  @version "\(.*\)"$/\1/p')
@@ -216,8 +219,9 @@ step 6.
    If this shows a defect of expipe itself, publish neither the tap nor the release. The tag
    stays, and the next candidate gets the next number.
 
-9. **Update the Homebrew tap.** Done once, for a new tap; the update of a published one was
-   only tried on a copy. Follow "Publish a release" in
+9. **Update the Homebrew tap.** For 0.1.0-rc.1 a new tap was pushed, and then both jobs of its
+   workflow passed. **Not verified yet:** the update of a published tap, which was only tried on
+   a copy, and a tap whose workflow was written by the script. Follow "Publish a release" in
    [packaging/homebrew/README.md](../packaging/homebrew/README.md#publish-a-release).
    `make-tap.sh release` writes the content of the tap `patsch1/homebrew-expipe`; take the
    checksum from the archive that was verified in step 7:
@@ -243,7 +247,8 @@ step 6.
 10. **Test the installation from the public source**, without credentials for GitHub and
     without a local copy of the tap. For Homebrew the workflow of step 9 has done that on
     macOS and Linux. Do the installation from source by hand, exactly as in the release
-    notes, on Linux in a new container.
+    notes, on Linux in a new container. **Not verified yet:** there is no record of this part,
+    nor of the quick start below.
 
     Then by hand in a real terminal, in a new account or a new shell with the installed
     plugin: the quick start of the README with §, Up, a second stage, `expipe-zsh status`,
@@ -261,9 +266,13 @@ step 6.
       --accept-visibility-change-consequences
     ```
 
-11. **Publish the GitHub release.** Its text is the release notes file of
-    the tag and, added here, the link to the CI run of the tagged commit. In a new shell, set
-    `version`, `commit` and `run` again; step 4 shows how to find the run. Work on a copy:
+11. **Publish the GitHub release.** **Not verified yet** in this form: the release of
+    0.1.0-rc.1 was published after the workflow of the tap had passed, but its text is not the
+    notes file of the tag, and it does not have the line about the CI run.
+
+    The text is the release notes file of the tag and, added here, the link to the CI run of the
+    tagged commit. In a new shell, set `version`, `commit` and `run` again; step 4 shows how to
+    find the run. Work on a copy:
 
     ```sh
     notes=$(mktemp)

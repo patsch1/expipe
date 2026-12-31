@@ -275,7 +275,11 @@ prompt theme and plugin.
 **What must not reach the line editor.** Whatever the command leaves unread, Zsh takes for typing
 at the next prompt, and runs its lines. A time limit cannot prevent that, because a paste can pause
 for any time. So the command switches bracketed paste on, and reads a paste to its closing marker.
-SIGINT ends a function of Zsh, but its `always` block still runs, and that reads on. Without
+SIGINT from outside does not come with the input, so it says nothing about where the input ends,
+unlike a Ctrl+C character: half a marker can have arrived. By default it also ends the running
+function. An `always` block could read on then, but a second SIGINT can end that one, too. So a
+trap that is local to the question only notes the signal. When the input is over, expipe sends it
+to the shell again, for the trap of the user or to end the command line. Without
 markers, text that pauses looks like typing. If more than one key came, or an unfinished
 sequence, which can be half of the opening marker, the command therefore stays and drops
 everything until Ctrl+C. One pressed key that is refused gives the prompt back at once: the rest of a
@@ -284,7 +288,7 @@ a longer time limit, and Ctrl+C after every refusal, which would be a second key
 common mistake.
 
 A hangup does not run `always` blocks, but Zsh runs its exit hooks. The one of expipe gives the terminal its
-settings back first. No trap is set for that, so those of the user stay.
+settings back first. No trap for SIGHUP is set, so that of the user stays.
 
 Half a second is the limit for the next byte of a sequence, a little more than Zsh's own
 `KEYTIMEOUT` of 0.4 seconds. The final byte of a sequence is recognized, so a normal key does

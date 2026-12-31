@@ -342,9 +342,13 @@ its own; the others are in the lists.
   search by the typed line, [bind a widget of expipe](USAGE.md#search-for-a-typed-line).
 - Entries with a raw `|>` from other sources keep stock Zsh semantics with `r`,
   `fc` or without the plugin; see [History](USAGE.md#history).
-- `expipe-zsh key` protects against pasted lines. One case remains: a terminal without bracketed
-  paste, and a paste that pauses right after its first character or after a Ctrl+C in it. The rest then arrives
-  at the prompt, like any paste in such a terminal.
+- `expipe-zsh key` protects against pasted lines, also if a signal interrupts it. Three cases
+  remain, in which the rest of a paste arrives at the prompt or in another program:
+  - a terminal without bracketed paste, and a paste that pauses right after its first character
+    or after a Ctrl+C in it;
+  - a paste whose text contains the bytes that mark the end of a paste (`Esc [201~`), and that
+    pauses after them. Whether a terminal program removes them from pasted text was not tested;
+  - a signal that ends the shell during the paste.
 - Choosing a key was tested with the bytes that terminals send, in a pseudo-terminal, not with
   real keyboards, layouts and terminal programs.
 - In a few places § stays literal although an operator would fit, or offers one that makes

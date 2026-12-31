@@ -299,6 +299,138 @@ test_U09_interrupt_signal_in_a_paste() {
   _t_unchanged "SIGINT"; _t_inserts '§'
 }
 
+# A signal from outside while something was read that is not over: it cancels, but the
+# question stays until the paste has ended, or Ctrl+C is pressed.
+_t_ask_open() {  # -> n: prompts so far
+  _t_drain 1; T_OUT=
+  t_ready_count; n=$REPLY
+  t_type $'expipe-zsh key > out 2>&3; print -r -- $? > rc\r'; _t_until_visible 'Press the key'
+}
+_t_signal() { kill -$1 ${T_PIDS[$T_NAME]}; t_settle ${2:-0.4} }
+_t_still_waits() { t_ready_count; t_eq $REPLY $n "$1: it still waits" }
+_t_over() {  # name; g1 is from before
+  t_wait_ready $(( n + 1 ))
+  _t_brackets "$1"
+  _t_unchanged "$1"
+  t_run 'stty -g > g2'; _t_same g1 g2 "$1: stty -g"
+}
+
+# In every place of the opening marker, before and after the message about Ctrl+C.
+test_U09_signal_in_a_split_opening_marker() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1; t_run 'stty -g > g1'
+  local open=$'\e[200~'
+  local -i i n
+  for (( i = 1; i < $#open; i++ )); do
+    _t_ask_open
+    t_type "${open[1,i]}"; t_settle 0.12
+    _t_signal INT; _t_signal INT; _t_still_waits "$i bytes"
+    t_type "${open[i+1,-1]}"$'HELLO\rprint a > ran\r'; t_settle; _t_still_waits "$i bytes, in the paste"
+    t_type $'print b > ran\r\e[201~'
+    _t_over "signal after $i bytes"
+  done
+  _t_inserts '§'
+}
+
+# Many signals at once: the second comes while the first is still handled.
+test_U09_signals_in_a_row() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1; t_run 'stty -g > g1'
+  local part
+  local -i n
+  repeat 5; do
+    _t_ask_open
+    for part in $'\e[2' 0 $'0~HELLO\r' $'print a > ran\r' $'\e[20'; do
+      t_type "$part"
+      repeat 30; do kill -INT ${T_PIDS[$T_NAME]}; done
+      t_settle 0.12; _t_still_waits "${(V)part}"
+    done
+    t_type '1~'
+    _t_over "signals in a row"
+  done
+}
+
+test_U09_signal_in_a_split_closing_marker() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1; t_run 'stty -g > g1'
+  local close=$'\e[201~'
+  local -i i n
+  for (( i = 1; i < $#close; i++ )); do
+    _t_ask_open
+    t_type $'\e[200~HELLO'"${close[1,i]}"; t_settle 0.12
+    _t_signal INT; _t_signal INT; _t_still_waits "$i bytes"
+    # Not the end after all: more of the paste, and then the marker in two parts.
+    if (( i % 2 )); then
+      t_type $'x\rprint a > ran\r'"${close[1,i]}"; t_settle 0.12; _t_signal INT; _t_still_waits "$i bytes again"
+    fi
+    t_type "${close[i+1,-1]}"
+    _t_over "signal after $i bytes"
+  done
+}
+
+# Without the markers nothing tells when the text is over.
+test_U09_signal_after_several_keys() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1; t_run 'stty -g > g1'
+  local bytes wait
+  local -i n
+  for bytes in ab $'\e[15' $'\e[15~x' $'\C-Xab'; do
+    for wait in 0.02 0.7; do      # before and after the message about Ctrl+C
+      _t_ask_open
+      t_type "$bytes"; t_settle $wait
+      _t_signal INT; _t_still_waits "${(V)bytes}"
+      t_type $'\rprint a > ran\r'; _t_signal INT; _t_still_waits "${(V)bytes}, second signal"
+      t_visible 'press Ctrl+C to go back'
+      t_type $'\C-C'
+      _t_over "${(V)bytes}"
+    done
+  done
+  # Nothing is open after a key that asks for one more: it cancels at once.
+  _t_ask_open; t_type $'\C-X'; _t_until_visible 'press the next key'; _t_signal INT
+  _t_over 'Ctrl+X'
+}
+
+# A Ctrl+C character in the middle of the marker: no key sends that much of it.
+test_U09_ctrl_c_in_a_split_marker() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1; t_run 'stty -g > g1'
+  local open=$'\e[200~' ctrl_c
+  local -i i n
+  for ctrl_c in $'\C-C' $'\e[99;5u'; do
+    for i in 3 4 5; do
+      _t_ask_open
+      t_type "${open[1,i]}$ctrl_c"; t_settle 0.7; _t_still_waits "$i bytes"
+      t_type "${open[i+1,-1]}"$'HELLO\rprint a > ran\r'; t_settle; _t_still_waits "$i bytes, in the paste"
+      t_type $'\e[201~'
+      _t_over "$i bytes"; _t_rc 130
+      # If nothing more comes, a second one ends it.
+      _t_ask_open
+      t_type "${open[1,i]}$ctrl_c"; t_settle 0.7; _t_still_waits "$i bytes"
+      t_type "$ctrl_c"
+      _t_over "$i bytes, twice"; _t_rc 130
+    done
+  done
+}
+
+# A trap of the user can make the reading function return.
+test_U09_trap_that_returns_in_a_paste() {
+  _t_key_session -a "trap 'return 1' USR1; trap 'return 0' USR2"
+  _t_bindings b1; _t_tty tty1; t_run 'stty -g > g1'
+  local sig
+  local -i n
+  for sig in USR1 USR2; do
+    _t_ask_open
+    t_type $'\e[200~HELLO'; t_settle 0.12
+    repeat 7; do _t_signal $sig 0.05; done
+    _t_still_waits "$sig"
+    t_type $'\rprint a > ran\r'; t_settle; _t_signal $sig 0.1; _t_still_waits "$sig"
+    t_type $'\e[201~'
+    _t_over "$sig"; _t_rc 1
+    _t_ask_open; t_type ab; _t_until_visible 'press Ctrl+C'; _t_signal $sig; _t_still_waits "$sig, two keys"
+    t_type $'\C-C'; _t_over "$sig, two keys"
+  done
+}
+
 # The parts of one key can arrive separately, for example over a slow connection.
 test_U09_key_in_several_parts() {
   _t_key_session
@@ -493,11 +625,16 @@ test_U09_hangup_restores_the_terminal() {
 }
 
 test_U09_traps_of_the_user_stay() {
-  _t_key_session -a "trap ': hup' HUP; trap ': usr' USR1; trap ': exit' ZERR"
+  _t_key_session -a "trap ': hup' HUP; TRAPINT() { print x >> \$T/ctl/int; return 130 }; trap ': usr' USR1; trap ': exit' ZERR"
   t_run 'trap > t1; print -rl -- $zshexit_functions >> t1'
   _t_ask $'\C-T'; _t_rc 0
   t_run 'trap > t2; print -rl -- $zshexit_functions >> t2'
   _t_same t1 t2 "traps and exit hooks"
+  # Their trap for SIGINT runs once the question is over.
+  rm -f $T/ctl/int; local -i n
+  _t_ask_open; _t_signal INT; t_wait_ready $(( n + 1 ))
+  _t_lines $T/ctl/int; t_eq $REPLY 1 "the trap ran"
+  t_run 'trap > t2; print -rl -- $zshexit_functions >> t2'; _t_same t1 t2 "after SIGINT"
 }
 
 # A widget name that `bindkey -L` prints in quotes, by name and by pressing the key.

@@ -489,7 +489,8 @@ EXPIPE_KEY='^[p'
   reason, and also change nothing: ordinary ASCII characters, Enter, Tab, Backspace, Esc alone,
   the arrow keys, Home and End, Ctrl+D, Ctrl+Z, Ctrl+\\, Ctrl+S, Ctrl+Q, and more than one key at
   once, such as a paste. After more than one key, and after Esc, press Ctrl+C to go back to the
-  prompt: until then everything that arrives is dropped, so that no pasted line runs. To use an ASCII character all the same, name it: `expipe-zsh key '~'`.
+  prompt: until then everything that arrives is dropped, so that no pasted line runs
+  ([limits](TROUBLESHOOTING.md#known-limitations)). To use an ASCII character all the same, name it: `expipe-zsh key '~'`.
 - A key that the terminal program or the system keeps for itself never reaches the shell.
   Nothing happens then; press another one.
 - If you have made a keymap of your own the one in use (`bindkey -A mine main`), expipe does not

@@ -349,7 +349,9 @@ stderr, and with `allexport` bash 3.2 prints `SHELLOPTS: readonly variable`. Wit
 
 macOS adds `__CF_USER_TEXT_ENCODING` to the environment of some programs.
 Other variables of a one-shot call that are not valid UTF-8 are inherited as
-they are, unless they have a name that the launcher or the script `elixir` uses.
+they are, unless they have a name that the launcher or the script `elixir` uses, among
+them `ELIXIR_ERL_OPTIONS`: the VM takes the bytes for Latin-1, and programs that the
+expression starts get the same characters in UTF-8.
 
 ## Lifecycle
 

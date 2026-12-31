@@ -445,11 +445,13 @@ defmodule Expipe.ProcessTest do
          %{tmp_dir: d} do
       expr = ~S|then(fn _ -> {System.get_env("ELIXIR_ERL_OPTIONS"), :init.get_argument(:xp)} end)|
 
-      for {env, out} <- [
-            {[], ~s({nil, :error}\n)},
-            {[{"ELIXIR_ERL_OPTIONS", "-xp  a b"}], ~s({"-xp  a b", {:ok, [[[97], [98]]]}}\n)}
+      # Set by the shell: this test itself may have got the variable.
+      for {set, out} <- [
+            {"unset ELIXIR_ERL_OPTIONS", ~s({nil, :error}\n)},
+            {"export ELIXIR_ERL_OPTIONS=", ~s({"", :error}\n)},
+            {"export ELIXIR_ERL_OPTIONS='-xp  a b'", ~s({"-xp  a b", {:ok, [[[97], [98]]]}}\n)}
           ] do
-        r = sh(~S("$L" --one-shot "$1" </dev/null), [expr], dir: d, env: env)
+        r = sh(set <> ~S(; "$L" --one-shot "$1" </dev/null), [expr], dir: d)
         assert r == %{status: 0, out: out, err: ""}
       end
     end

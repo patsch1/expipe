@@ -314,8 +314,9 @@ An expression that waits for a file that never answers, such as a FIFO that nobo
 writes to, runs until you press Ctrl+C or the shell ends. The runtime then ends too, as
 after every [Ctrl+C during an evaluation](#after-ctrlc).
 
-**See it.** `expipe-zsh status` shows it in the lines `session:`, `runtime:` and `runtime
-version:`. If it belongs to another build than the line `cli version:`, a warning says so
+**See it.** `expipe-zsh status` shows it in the lines `runtime version:`, `session:` and, always
+last, `runtime:`. If it would refuse the next call, because it belongs to another build than the
+CLI or because its files were changed, a warning says so
 ([what happens then](TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)). The next
 command prints everything that the VM says about itself, and exits with 1 if none is running:
 

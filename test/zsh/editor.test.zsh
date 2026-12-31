@@ -1384,13 +1384,61 @@ for i in version os_pid requests ebin; do printf "%s=/%s\\033]0;a\\a\\033[2J\\n"
   local -a lines=(${(f)REPLY})
   t_eq "$lines[2]" "cli: $T/d$v\\ne/bin/expipe" "path"
   t_eq "$lines[5]" "cli version: 1$v\\n2" "version"
-  t_eq "${(F)lines[7,9]}" "runtime: running, process /os_pid$v, /requests$v calls
-runtime version: /version$v
-warning: the runtime belongs to another build than the CLI: /ebin$v" "runtime"
+  t_eq "${(F)lines[6,7]}" "runtime version: /version$v
+warning: the runtime belongs to another build than the CLI: /ebin$v" "versions"
+  t_eq $lines[10] "runtime: running, process /os_pid$v, /requests$v calls" "runtime"
   t_eq $#lines 10 "lines"
   # The recommended command still works as it is printed.
-  t_run "${lines[10]#*selected build: }"
+  t_run "${lines[8]#*selected build: }"
   t_eq "$(<$T/ctl/stopped)" "$dir/bin/expipe" "recommendation"
+}
+
+# Scripts read the end of the status, for example `expipe-zsh status | tail -n 1`. So
+# its last two lines are those of 0.1.0-rc.1 for good; new lines go before them. If this
+# test fails after a change of the status, move the new line, do not change the test.
+test_X_status_ends_as_in_rc1() {
+  local short plugin state sock
+  local -A end
+  for plugin in $T_PLUGIN $T_ROOT/fixtures/plugin-0.1.0-rc.1.zsh; do
+    T= T_FD=
+    t_tmp; mkdir -p $T/cli/bin $T/cli/ebin
+    print -r -- '{application,expipe,[{vsn,"1"}]}.' > $T/cli/ebin/expipe.app
+    # Without `#!`, so that the plugin takes it for the client.
+    print -r -- '[ "$2" = status ] && cat "$T/ctl/info" && exit "$(cat "$T/ctl/exit")"' > $T/cli/bin/expipe
+    chmod +x $T/cli/bin/expipe
+    short=$(mktemp -d /tmp/xw.XXXXXX); _t_own $short
+    T_PLUGIN=$plugin t_session -r "export T XDG_RUNTIME_DIR=$short EXPIPE_BIN=$T/cli/bin/expipe"
+    for state in same version build protocol code stopping silent none failed off; do
+      print 0 > $T/ctl/exit
+      print -rl -- version=1 os_pid=77 requests=5 ebin=/x > $T/ctl/info
+      case $state in
+        (same) print refuses=no >> $T/ctl/info ;;
+        (version) print -rl -- version=2 os_pid=77 requests=5 > $T/ctl/info ;;
+        (build|protocol|code|stopping) print refuses=$state >> $T/ctl/info ;;
+        (silent) : > $T/ctl/info; print 1 > $T/ctl/exit ;;
+        (none|failed) print 'not running' > $T/ctl/info; print 1 > $T/ctl/exit ;;
+      esac
+      [[ $state != failed ]] || t_run 'mkdir -p ${EXPIPE_SOCKET:h}; : > $EXPIPE_SOCKET.nostart'
+      [[ $state != off ]] || t_run 'EXPIPE_ONESHOT=1'
+      t_run 'expipe-zsh status > st; print -r -- "${EXPIPE_SOCKET:t}" > sock'
+      t_file st
+      if [[ $plugin == $T_PLUGIN ]]; then
+        [[ $state == (version|build|protocol|code) ]] && [[ $REPLY != *$'\nwarning: '* ]] && t_fail "$state: no warning: $REPLY"
+        [[ $state == (same|silent|none|failed|off) && $REPLY == *$'\nwarning: '* ]] && t_fail "$state: warning: $REPLY"
+      fi
+      local -a lines=(${(f)REPLY})
+      # The last two, or the only one that rc.1 has about a session that is off.
+      [[ $state == off ]] && lines=("$lines[-1]")
+      REPLY=${${(F)lines[-2,-1]}/$short/DIR}
+      sock=$(<$T/work/sock); REPLY=${REPLY/$sock/SOCKET}
+      if [[ $plugin == $T_PLUGIN ]]; then
+        end[$state]=$REPLY
+        [[ $state != same ]] || t_eq "${${(f)REPLY}[-1]}" 'runtime: running, process 77, 5 calls' "last line"
+      else t_eq "$end[$state]" "$REPLY" "end of the status, $state"; fi
+    done
+    t_run 'unset EXPIPE_ONESHOT; rm -f $EXPIPE_SOCKET.nostart; rmdir ${EXPIPE_SOCKET:h}'
+    t_exit
+  done
 }
 
 # Loading under unusual options and hostile aliases prints nothing and

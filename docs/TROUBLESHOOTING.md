@@ -375,7 +375,10 @@ the same version number. What is left:
   the one it was started with.
 
 **How to see it:** `expipe-zsh status` shows the version of the selected CLI and that of the
-running runtime, and a warning if they are of different builds. To switch at once, run the
+running runtime, and a warning if the runtime would refuse the next call: because it belongs to
+another build, because the file of its client was replaced or changed, also only by `touch` or
+`chmod`, or because a directory with its code was changed. If the selected CLI is 0.1.0-rc.1,
+only different versions give a warning. To switch at once, run the
 command that it prints, `CLI --runtime stop`; then already the next call starts the new
 runtime. `CLI --runtime start` replaces an idle runtime of another build, or one whose code was changed
 on disk, at once, and exits 1 if that is still evaluating; the key § does not, it only starts a runtime where there is

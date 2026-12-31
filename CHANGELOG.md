@@ -11,8 +11,8 @@ have no dates: the date of a release is the date of its tag, listed on the
 ### Added
 
 - `expipe-zsh status` shows the version of the CLI and of the resident runtime, and a warning
-  with the command to run if they are of different builds
-  ([#9](https://github.com/patsch1/expipe/issues/9)).
+  with the command to run if the runtime would refuse the next call. The last two lines are still
+  `session:` and `runtime:` ([#9](https://github.com/patsch1/expipe/issues/9)).
 
 ### Fixed
 

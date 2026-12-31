@@ -29,7 +29,11 @@ have no dates: the date of a release is the date of its tag, listed on the
   generated command; also with transient prompts
   ([details](docs/USAGE.md#what-the-screen-shows),
   [#6](https://github.com/patsch1/expipe/issues/6)). The history and the command that runs are
-  the same as before. Other plugins' `zle-line-finish` hooks now see the typed line.
+  the same as before. Other plugins' `zle-line-finish` hooks now see the typed line, and a
+  wrapper of `accept-line` finds an empty buffer after the call
+  ([details](docs/COMPATIBILITY.md#limitations)).
+- `expipe-zsh unload` waits for the next prompt if a hook or a trap calls it while a line is
+  being accepted.
 - `expipe-zsh key KEY` names the widget or macro that the key was bound to. Loading the plugin
   still prints nothing.
 

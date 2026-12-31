@@ -334,14 +334,14 @@ The plugin now separates what is drawn from what is read, with means of the line
 only. It counts no rows and sends no escape sequences:
 
 1. `accept-line` runs with the generated command in the buffer, as before. Then
-   `_expipe_hold` puts the typed line back, and `_expipe_show` in the place of the widget
-   `zle-line-finish`, for this one line.
-2. Zsh draws the typed line and calls `zle-line-finish`. `_expipe_show` gives the widget
-   back to its owner and calls it. All other hooks run, see the typed line, and may redraw
-   the prompt.
+   `_expipe_hold` empties the buffer, shows the typed line as `PREDISPLAY`, with its colors,
+   and puts `_expipe_show` in the place of the widget `zle-line-finish`, for this one line.
+2. Zsh draws the line, which looks the same, and calls `zle-line-finish`. `_expipe_show`
+   gives the widget back to its owner, puts the command into the buffer, and calls the widget.
+   All other hooks run, find the typed line in `BUFFER`, and may redraw the prompt.
 3. Then `zle -R` and `zle -I` make Zsh draw the line and leave it *now*. Zsh notes that this
    is done and does not repeat it.
-4. The generated command takes the place of the typed line in the buffer. Zsh reads it.
+4. The buffer has the generated command again. Zsh reads it.
 
 An earlier prototype that redrew the line broke with transient prompts. The failure comes back
 if step 3 is `zle -I` alone: the line is on the screen twice, typed and generated. The reason
@@ -352,26 +352,52 @@ for: it uses up the first note before `zle -I` sets the second. It helps only if
 redraws the prompt afterwards, and the order of hooks is not under expipe's control. Hence
 step 1 takes the whole widget and not a place in the list of hooks.
 
-The typed line must not reach Zsh, which would run `|> word` as a redirection. While it is in
-the buffer after `accept-line`, these keep it out:
+The typed line must not reach Zsh, which would run `|> word` as a redirection. Between Enter
+and the moment when Zsh reads the buffer, other code runs: wrappers of `accept-line`, hooks,
+signal traps. Any of it can unload expipe, replace its hooks, or fail. So the plugin does not
+try to repair the buffer in each of these cases. What is in the buffer is right all the time:
 
-- The swap is in an `always` block, so it also happens if a hook fails. After an interrupt
-  Zsh drops the line.
-- If a hook has changed the line, it is checked and lowered like one from a widget that calls
-  `.accept-line`.
-- If another plugin replaces `zle-line-finish` between steps 1 and 2, the redraw hook notices
-  and puts the command back. The hook in the ordinary list, which lowers a `|>` line in any
-  case, is the last resort.
-- If another plugin has wrapped `_expipe_show` itself, which needs a line that was held but not
-  accepted, expipe stops showing typed lines in this shell rather than make a loop.
+- From step 1 to step 2 the buffer is empty. If `_expipe_show` never gets its turn, Zsh reads
+  an empty line. As long as the redraw hook of expipe runs, it notices that and puts the
+  command into the buffer.
+- In steps 2 and 3 the buffer has the command. The hooks and the drawing run in functions with
+  a `local BUFFER` for the typed line. When such a function ends, Zsh itself brings the value
+  from outside back, also if an error, Ctrl+C or a failing trap has ended it. An `always`
+  block, which was here first, can be ended like any other code of the plugin.
+- `expipe-zsh unload` waits for the next prompt if a line is being accepted, so no function
+  disappears in the middle.
 
-In each of these cases the worst result is that the screen shows the generated command.
+If a hook has changed the line, shell code that it has put before or after it is kept as shell
+code around the command. Any other change is checked and lowered like a line from a widget
+that calls `.accept-line`. If a wrapper of `accept-line` writes into the empty buffer, nothing
+is run and the typed line comes back.
+
+An `accept-line` below expipe's may decide not to accept the line, and Zsh does not tell. The
+buffer must not stay empty then. So `_expipe_hold` puts a key into the input that no keyboard
+has, and binds it for that time. `_expipe_show` takes both away. If the editor goes on
+instead, it reads this key first, and its widget gives the line back. The same key arrives at
+the next prompt if `_expipe_show` was never called; then the line comes back with a message,
+and this shell shows generated commands from then on.
+
+If another plugin has wrapped `_expipe_show`, which needs a line that was held but not
+accepted, expipe stops showing typed lines in this shell rather than make a loop.
+
+One gap is left, which 0.1.0-rc.1 has as well and which does not depend on the display. If a
+function of the user such as `TRAPUSR1` returns a failure, Zsh ends the function that is
+running. If that is expipe's Enter, before the line has been lowered, Zsh runs its own
+`accept-line` with the typed line; and if a second signal ends the hook that would lower it
+then, Zsh reads a raw `|>`. A plugin cannot prevent that, because any of its functions can be
+ended before its first command.
+
+A trap that runs after `zle -I` makes Zsh draw once more, in the end the generated command.
+For signals this is a matter of microseconds, but a DEBUG trap runs before every command. So
+`_expipe_show` removes it for its last steps, with `localtraps`.
 
 Enter during an incremental search does not call `accept-line`: Zsh accepts the match itself.
-The redraw hook runs once more before that line is drawn. It converts the entry, as after any
-recall, and also takes step 1, with the entry as the command. The hook cannot tell Enter from
-another key that ends the search, so the line can go on being edited. The next Enter then
-begins with step 1 again, and any other line only gives the widget back.
+The redraw hook runs once more before that line is drawn. If the key that ended the search is
+bound to `accept-line`, the hook takes step 1, with the entry as the command. For the other
+widgets that accept in a search it leaves the entry as it is stored. After any other key it
+shows the typed line, as after any recall.
 
 Rejected:
 

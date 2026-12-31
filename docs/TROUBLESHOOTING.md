@@ -163,12 +163,22 @@ to run as shown.
 **The screen shows `... | expipe '|>' '...'` after Enter.** `expipe-zsh status` says
 `display: command`: see [What the screen shows](USAGE.md#what-the-screen-shows). With
 `display: typed` it happens if a widget of another plugin accepts the line without calling
-`accept-line`, if `SH_GLOB` was set when the plugin was loaded, or if another plugin has
-wrapped `zle-line-finish` at an unlucky moment; then open a new shell. The right command has
-run in any case.
+`accept-line` or draws it itself meanwhile, if a `zle-line-finish` hook changes the line, if
+the line was a history event such as `!!`, after `accept-and-hold` in an incremental search, if
+`SH_GLOB` was set when the plugin was loaded, or if another plugin has wrapped
+`zle-line-finish` at an unlucky moment; then open a new shell. The right command has run in any
+case. [The complete list](SPEC.md#5-history-and-shell-interaction)
 
-**The typed line is there twice, or the prompt looks wrong after Enter.** This is not known to
-happen. `expipe-zsh display command` switches the new display off. Please
+**`expipe: this line was not run, because something replaced zle-line-finish`.** Another
+plugin or a trap took away the hooks of expipe while the line was being accepted. The line is
+in the editor again; press Enter. This shell shows generated commands from now on.
+
+**`expipe: this line was not run: another widget changed it after Enter`.** A widget that wraps
+`accept-line` changes the line after it was accepted. `expipe-zsh display command` brings back
+the way in which 0.1.0-rc.1 handled this.
+
+**The typed line is there twice, or the prompt looks wrong after Enter.** This is known only
+for a signal whose trap runs in the instant after the last drawing. `expipe-zsh display command` switches the new display off. Please
 [report it](https://github.com/patsch1/expipe/issues/new/choose) with the name of your prompt
 theme.
 
@@ -349,6 +359,14 @@ its own; the others are in the lists.
   prompt. Not covered are continuation lines accepted that way, and any line if
   `SH_GLOB` was set at load time or another plugin replaced the
   `zle-line-finish` hook. There Zsh runs `|>` itself and can overwrite a file.
+- A trap function of yours that returns a failure, such as `TRAPUSR1() { ...; return 1 }`, ends
+  whatever function is running, also expipe's. If one signal arrives while Enter is handled and
+  another one right after it, Zsh can run the line as typed: the expression is not run, and
+  `|> word` creates or overwrites a file `word`. This was seen only with signals sent on
+  purpose, with both values of `EXPIPE_DISPLAY`, and in 0.1.0-rc.1, too. Let such a function
+  return 0, or use `trap 'COMMANDS' USR1` without `return`.
+- A `zle-line-finish` hook of another plugin sees the typed line, and saves a raw `|>` if it
+  saves the line; see [Hooks that read or change the accepted line](COMPATIBILITY.md#limitations).
 
 ### The resident runtime
 

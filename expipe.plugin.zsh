@@ -13,11 +13,11 @@
 # path. Zsh itself records this command in its history, under the user's
 # history options and hooks, so replaying an entry is safe in any shell. When
 # the line editor recalls an entry that the plugin would write in the same way
-# now, it shows the line as typed, and so does the screen after Enter. Lines without a top-level `|>` are
-# passed to the previous accept-line widget untouched, unless a history event
-# in them expands to such a line (an entry of an older version; then the
-# expansion is shown first) or they hold a `|>` that is not shown to be data
-# (then the line is refused).
+# now, it shows the line as typed, and so does the screen after Enter. Lines
+# without a top-level `|>` are passed to the previous accept-line widget
+# untouched, unless a history event in them expands to such a line (an entry of
+# an older version; then the expansion is shown first) or they hold a `|>` that
+# is not shown to be data (then the line is refused).
 #
 # Configuration:
 #   EXPIPE_KEY   key that inserts ` |> ` (bindkey notation; default §;
@@ -48,6 +48,7 @@
 # frameworks in it replace line editor hooks: look at them before the prompt.
 # (An older version that is loaded has no such function; it stays as it is.)
 if (( ${+functions[expipe-zsh]} )); then
+  (( ! ${+functions[_expipe_unload]} )) || 'add-zsh-hook' -d precmd _expipe_unload     # unloaded and loaded again
   (( ! ${+functions[_expipe_hook]} )) || 'add-zsh-hook' precmd _expipe_hook
   'builtin' 'return' 0
 fi
@@ -75,9 +76,11 @@ typeset -g _expipe_last=                    # widget of the last key since then
 typeset -g _expipe_checked=    # line that Enter has just checked
 typeset -g _expipe_display=typed    # what stays on the screen: typed or command
 typeset -g _expipe_typed= _expipe_line=     # accepted line: as shown, as run
+typeset -g _expipe_before=     # PREDISPLAY without the typed line
+typeset -g _expipe_cursor=0    # where the cursor was in the typed line
+typeset -ga _expipe_colors     # its region_highlight
+typeset -g _expipe_signal=$'\e[expipe~'    # a key that no keyboard has
 typeset -g _expipe_found= _expipe_needle=   # history search: line and text
-typeset -g _expipe_held=${widgets[._expipe_finish_next]+1}    # zle-line-finish is
-                               # _expipe_show for this line, or hidden in a wrapper
 typeset -g _expipe_socket=     # the session of this shell, once exported
 typeset -g _expipe_client=     # native client that can stop its runtime
 typeset -g _expipe_cold=       # why calls do not use a resident runtime
@@ -575,69 +578,166 @@ _expipe_accept() {
   # The CLI may have been installed after the plugin was loaded.
   [[ -n $_expipe_socket ]] || { _expipe_cli; _expipe_warm "$REPLY" || : }
   local typed=$BUFFER
+  local -a colors=("${(@)region_highlight}")
   local -i cur=$CURSOR rc
   _expipe_lower "$BUFFER" $cli
   BUFFER=$REPLY
   _expipe_checked=$BUFFER
   zle ._expipe_orig_accept-line -- "$@"
   rc=$?
-  _expipe_hold "$typed" $cur
+  _expipe_hold "$typed" $cur "${(@)colors}"
   return rc
 }
 
-# Keep the typed line on the screen. Zsh draws the line for the last time after the
-# hook zle-line-finish, and reads it after that. `zle -I` at the end of the hook makes
-# it draw at once and not again; the command can then take the place of the line
-# unseen. This must come after every other hook, because prompt themes redraw the
-# line in theirs. So _expipe_show stands in for the whole widget, for this line only.
-# Until then the buffer holds the typed line, since Zsh also draws it before the hook.
-# If anything is not as expected, the command stays in the buffer and is shown.
-_expipe_hold() {  # typed-line cursor
+# --- The typed line on the screen after Enter ---
+# Zsh draws the line for the last time after the hook zle-line-finish, and reads it after
+# that. `zle -I` at the end of the hook makes it draw at once and not again; the command
+# can then take the place of the line unseen.
+#
+# Between Enter and that hook, wrappers of accept-line, other hooks and signal traps can
+# run and change anything, also this plugin and its hooks. So the typed line is never in
+# the buffer then, because Zsh would read `|> word` as a redirection: the buffer is empty,
+# and the typed line is on the screen as PREDISPLAY. Whatever happens, Zsh reads the
+# command or an empty line. For the hooks of prompt themes and highlighters, which look at
+# the line and draw it again, _expipe_show has it in the buffer again, see there.
+#
+# An accept-line below ours need not accept the line, and nothing in Zsh tells whether it
+# did. So a key that nobody can press is put into the input: if the editor goes on, it
+# reads that first, and _expipe_unread gives the line back. If not, _expipe_show has
+# taken the key out before.
+_expipe_hold() {  # typed-line cursor [region_highlight...]
   [[ $_expipe_display == typed && $BUFFER == "$_expipe_checked" ]] || return 0
-  (( ${+_expipe_hooks[line-finish]} )) || return 0
-  if [[ ${widgets[zle-line-finish]-} != user:_expipe_show ]]; then
-    # Another plugin has wrapped _expipe_show: saving that would make a loop.
-    [[ -z $_expipe_held ]] || return 0
-    [[ -n ${widgets[zle-line-finish]-} ]] && zle -A zle-line-finish ._expipe_finish_next || return 0
-    zle -N zle-line-finish _expipe_show || return 0
-    _expipe_held=1
+  # In a recursive edit another widget waits for the buffer, not Zsh.
+  (( ${+_expipe_hooks[line-finish]} && ! ZLE_RECURSIVE )) || return 0
+  local w=${widgets[zle-line-finish]-}
+  if [[ $w != user:_expipe_show ]]; then
+    # If another plugin has wrapped _expipe_show, saving that would make a loop.
+    [[ -n $w && -z ${(M)widgets:#user:_expipe_show} ]] || return 0
+    zle -A zle-line-finish ._expipe_finish_next && zle -N zle-line-finish _expipe_show || return 0
   fi
-  _expipe_line=$BUFFER _expipe_typed=$1
-  BUFFER=$1 CURSOR=$2
+  bindkey -M main -- $_expipe_signal ._expipe_unread 2>/dev/null || return 0
+  [[ $KEYMAP == main ]] || bindkey -M $KEYMAP -- $_expipe_signal ._expipe_unread 2>/dev/null || :
+  _expipe_line=$BUFFER _expipe_typed=$1 _expipe_cursor=$2 _expipe_before=$PREDISPLAY
+  shift 2
+  _expipe_colors=("$@")
+  BUFFER= PREDISPLAY=$_expipe_before$_expipe_typed
+  # The same colors: a leading P counts from the start of PREDISPLAY.
+  local e
+  local -a w colors
+  local -i n=$#_expipe_before
+  for e in "$@"; do
+    w=(${=e})
+    [[ $e == P* ]] || w[1,2]=(P$(( w[1] + n )) $(( w[2] + n )))
+    colors+=("${(j: :)w}")
+  done
+  region_highlight=("${(@)colors}")
+  zle -U -- $_expipe_signal
+}
+# Is this still the line that _expipe_hold has left, with nothing added? Zsh begins a line
+# with an empty PREDISPLAY, so an older one is never mistaken for it.
+_expipe_holding() { [[ -n $_expipe_typed && -z $BUFFER && $PREDISPLAY == "$_expipe_before$_expipe_typed" ]] }
+
+# Take the key out of the input, if it is still there, and its binding away.
+_expipe_unsignal() {
+  setopt localoptions no_multibyte
+  local k
+  if (( KEYS_QUEUED_COUNT >= $#_expipe_signal )); then
+    read -k $#_expipe_signal k
+    [[ $k == $_expipe_signal ]] || zle -U -- $k
+  fi
+  for k in main $KEYMAP; do bindkey -M $k -r -- $_expipe_signal 2>/dev/null || :; done
+}
+# Give zle-line-finish back. The copy must go each time: Zsh loses count of the uses of a
+# widget name that `zle -A` binds to the same widget again, and keeps it after `zle -D`.
+_expipe_release() {
+  [[ ${widgets[zle-line-finish]-} == user:_expipe_show ]] || return 0
+  zle -A ._expipe_finish_next zle-line-finish
+  zle -D ._expipe_finish_next
 }
 
-# Stands in for zle-line-finish. The hooks run under the user's options. One that
-# fails or is interrupted must not leave the typed line for Zsh to read.
+# Stands in for zle-line-finish. The buffer gets the command first. What needs the typed
+# line there, the hooks and the last drawing, runs in a function with a local BUFFER:
+# Zsh itself puts the command back when that function ends, also if an error, Ctrl+C or a
+# trap that fails ends it. Code of ours to that end could be interrupted, too.
 _expipe_show() {
-  local _expipe_showing=$_expipe_typed _expipe_next=._expipe_finish_next
+  local _expipe_showing= _expipe_text= _expipe_next=._expipe_finish_next
+  _expipe_show_line
+  if [[ -z $_expipe_showing ]]; then
+    zle $_expipe_next -- "$@" || :
+  else
+    _expipe_show_hooks "$@"
+    # A trap that runs after `zle -I` makes Zsh draw again. For DEBUG that is the next
+    # command, here or in a caller, so there is none until this widget has ended.
+    setopt localoptions localtraps
+    trap - DEBUG
+    _expipe_show_end
+  fi
+}
+_expipe_show_line() {
+  emulate -L zsh
   if [[ ${widgets[zle-line-finish]-} == user:_expipe_show ]]; then
     _expipe_release
     _expipe_next=zle-line-finish
   fi
-  {
-    zle $_expipe_next -- "$@" || :
-  } always {
-    [[ -z $_expipe_showing ]] || _expipe_swap || _expipe_finish
-  }
+  [[ -n $_expipe_typed ]] || return 0
+  _expipe_unsignal
+  if _expipe_holding; then
+    PREDISPLAY=$_expipe_before BUFFER=$_expipe_line
+    _expipe_showing=$_expipe_typed _expipe_checked=
+  elif [[ $PREDISPLAY == "$_expipe_before$_expipe_typed" ]]; then
+    # Something has been added to a line that was not there. Do not guess.
+    zle -I || :
+    print -ru2 -- "expipe: this line was not run: another widget changed it after Enter"
+    print -zr -- "$_expipe_typed"
+    BUFFER= PREDISPLAY=
+  fi
+  _expipe_typed=
 }
-# Give the widget back. The copy must go each time: Zsh loses count of the uses of a
-# widget name that `zle -A` binds to the same widget again, and keeps it after `zle -D`.
-_expipe_release() {
-  zle -A ._expipe_finish_next zle-line-finish
-  zle -D ._expipe_finish_next
-  _expipe_held=
+_expipe_show_hooks() {      # under the user's options
+  local BUFFER="$_expipe_showing"
+  CURSOR=$_expipe_cursor
+  region_highlight=("${_expipe_colors[@]}")
+  zle $_expipe_next -- "$@" || :
+  _expipe_text=1$BUFFER       # stays empty if this function was ended before
 }
-_expipe_swap() {
+_expipe_show_end() {
   emulate -L zsh
-  local typed=$_expipe_typed line=$_expipe_line
-  _expipe_typed= _expipe_line= _expipe_checked= _expipe_showing=
-  # Not that line any more: look at it like at any other.
-  [[ $BUFFER == "$typed" ]] || return 1
-  # After a `zle reset-prompt` in a hook the next drawing starts anew, and Zsh then
-  # forgets that `zle -I` was called and draws once more. So get that over with first.
-  zle -R || :
-  zle -I || :
-  BUFFER=$line
+  local typed=$_expipe_showing text=${_expipe_text#1}
+  _expipe_showing=
+  if [[ -z $_expipe_text || $text == "$typed" ]]; then
+    () {
+      local BUFFER=$typed
+      # After a `zle reset-prompt` in a hook the next drawing starts anew, and Zsh then
+      # forgets that `zle -I` was called and draws once more. So get that over with first.
+      zle -R || :
+      zle -I || :
+    }
+    return 0
+  fi
+  # A hook has changed the line. Shell code before or after it stays shell code; for the
+  # rest, look at the line like at any other.
+  BUFFER=
+  [[ $text != *"$typed"* ]] || text=${text%%"$typed"*}$_expipe_line${text#*"$typed"}
+  () { local BUFFER=$text; text=; _expipe_finish; text=$BUFFER }
+  BUFFER=$text
+}
+
+# The key of _expipe_hold has reached the editor.
+_expipe_unread() {
+  emulate -L zsh
+  _expipe_unsignal
+  if _expipe_holding; then
+    # The line was not accepted: it stays, to be edited.
+    _expipe_release
+    PREDISPLAY=$_expipe_before BUFFER=$_expipe_typed CURSOR=$_expipe_cursor
+    region_highlight=("${(@)_expipe_colors}")
+  elif [[ -n $_expipe_typed && -z $BUFFER ]]; then
+    # A new line, but _expipe_show was not called for the last one.
+    _expipe_display=command
+    BUFFER=$_expipe_typed CURSOR=$#BUFFER
+    zle -M -- "expipe: this line was not run, because something replaced zle-line-finish. Enter runs it; from now on the screen shows the generated command (expipe-zsh display)"
+  fi
+  _expipe_typed= _expipe_line=
 }
 
 # Other accept widgets run the buffer through stock Zsh; refuse a |> line.
@@ -727,10 +827,15 @@ _expipe_isearch() { : }
 # widget in LASTWIDGET for the next key, so keep the name of the key's widget.
 _expipe_recall() {
   _expipe_last=$LASTWIDGET
-  # After Enter: if _expipe_show will not run after all, Zsh must get the command.
-  if [[ -n $_expipe_typed && ${widgets[zle-line-finish]-} != user:_expipe_show ]]; then
-    [[ $BUFFER != "$_expipe_typed" ]] || BUFFER=$_expipe_line
-    _expipe_typed= _expipe_line=
+  if [[ -n $_expipe_typed ]]; then
+    if [[ $PREDISPLAY != "$_expipe_before$_expipe_typed" ]]; then
+      # A new line: the last one was interrupted (Ctrl+C), unless its key is still there.
+      (( KEYS_QUEUED_COUNT )) || { _expipe_let_go; _expipe_release }
+    else
+      # After Enter: if _expipe_show will not run after all, give Zsh the command.
+      [[ ${widgets[zle-line-finish]-} == user:_expipe_show ]] || _expipe_let_go
+      return 0
+    fi
   fi
   [[ -n $_expipe_moved && $LASTWIDGET != zle-isearch-update && $ISEARCHMATCH_ACTIVE != 1 ]] || return 0
   _expipe_moved=
@@ -741,8 +846,14 @@ _expipe_recall() {
   local -i cur=$CURSOR len=$#BUFFER pre
   emulate -L zsh
   _expipe_view "$BUFFER" || return 0
-  local entry=$BUFFER
-  BUFFER=$REPLY pre=$(( _expipe_off - 1 ))
+  local entry=$BUFFER typed=$REPLY
+  if [[ $LASTWIDGET == *incremental*search* ]] && _expipe_accepting; then
+    # Enter in the search has accepted the entry without calling accept-line.
+    _expipe_checked=$entry
+    [[ $REPLY != accept-line ]] || _expipe_hold "$typed" $#typed
+    return 0
+  fi
+  BUFFER=$typed pre=$(( _expipe_off - 1 ))
   # A search leaves the cursor inside the line: keep it on the same character
   # (counted from the end, without the closing quote, in the expression).
   if (( cur > pre )); then
@@ -752,15 +863,23 @@ _expipe_recall() {
     [[ $KEYMAP == vicmd ]] && (( cur == $#BUFFER )) && cur+=-1
   fi
   CURSOR=$cur
-  # Enter in an incremental search accepts the entry without calling accept-line, and
-  # this hook cannot tell it from another key that ends the search. So prepare the
-  # display; if the line is not accepted now, the next Enter begins anew.
-  if [[ $LASTWIDGET == *incremental*search* ]]; then
-    local typed=$BUFFER
-    BUFFER=$entry _expipe_checked=$entry
-    _expipe_hold "$typed" $cur
-    BUFFER=$typed CURSOR=$cur _expipe_checked=
-  fi
+}
+_expipe_let_go() {
+  emulate -L zsh
+  _expipe_unsignal
+  if _expipe_holding; then PREDISPLAY=$_expipe_before BUFFER=$_expipe_line; fi
+  _expipe_typed= _expipe_line=
+}
+# Has the key that ended an incremental search accepted the line? In the search Zsh runs
+# these widgets itself, whatever their names stand for. Name -> REPLY.
+_expipe_accepting() {
+  setopt localoptions no_aliases
+  local m
+  for m in isearch main; do
+    REPLY=${${(z)"$(bindkey -M $m -- "$KEYS" 2>/dev/null)"}[-1]}
+    [[ $REPLY == undefined-key ]] || break
+  done
+  (( ${_expipe_widgets[(Ie)$REPLY]} ))
 }
 
 # Last stop before Zsh reads the line, for widgets that accept it without
@@ -770,7 +889,8 @@ _expipe_recall() {
 # may start as a history entry (accept-line-and-down-history); mark that, too.
 _expipe_finish() {
   _expipe_moved=1
-  [[ -z ${_expipe_showing-} ]] || return 0      # _expipe_show does it afterwards
+  [[ -z ${_expipe_showing-} ]] || return 0      # _expipe_show_end does it afterwards
+  [[ -z $_expipe_typed ]] || _expipe_let_go     # _expipe_show was not called
   [[ $CONTEXT == start && -z $PREBUFFER ]] || return 0
   if [[ $BUFFER == "$_expipe_checked" ]]; then _expipe_checked=; return 0; fi
   _expipe_checked=
@@ -1334,9 +1454,16 @@ _expipe_delete() {  # widget...
 }
 
 _expipe_unload() {
+  # Not while a line is being accepted: what Zsh will read is not decided yet. A hook, a
+  # wrapper of accept-line or a trap can ask for it then. Do it before the next prompt.
+  if zle && [[ -n $_expipe_typed || -n ${(M)${funcstack:#_expipe_unload}:#_expipe_*} ]]; then
+    add-zsh-hook precmd _expipe_unload
+    return 0
+  fi
+  add-zsh-hook -d precmd _expipe_unload
   local w neutral=
   local -a old gone=(expipe-insert-boundary
-    expipe-history-search-{backward,forward} ${(v)_expipe_hooks})     # widgets to delete
+    expipe-history-search-{backward,forward} ._expipe_unread ${(v)_expipe_hooks})     # widgets to delete
   _expipe_unbind
   add-zsh-hook -d zshexit _expipe_exit
   add-zsh-hook -d precmd _expipe_hook
@@ -1363,11 +1490,11 @@ _expipe_unload() {
     fi
   done
   _expipe_delete $gone
-  if [[ -n $_expipe_held && ${widgets[zle-line-finish]-} != user:_expipe_show ]]; then
+  _expipe_release
+  if [[ -n ${(M)widgets:#user:_expipe_show} ]]; then
     # Another plugin has wrapped it (see _expipe_hold): a pass-through stays.
     _expipe_show() { zle ._expipe_finish_next -- "$@" }
   else
-    [[ -z $_expipe_held ]] || _expipe_release
     unfunction _expipe_show
   fi
   # The other plugin would report a missing strategy at every key.
@@ -1379,7 +1506,8 @@ _expipe_unload() {
   unfunction expipe-zsh _expipe_insert _expipe_term _expipe_literal _expipe_bind _expipe_unbind \
     _expipe_unload _expipe_cli _expipe_which _expipe_lower \
     _expipe_mark _expipe_isearch _expipe_recall _expipe_finish \
-    _expipe_view _expipe_find _expipe_search _expipe_hold _expipe_release _expipe_swap \
+    _expipe_view _expipe_find _expipe_search _expipe_hold _expipe_holding _expipe_release \
+    _expipe_unsignal _expipe_unread _expipe_show_line _expipe_show_hooks _expipe_show_end _expipe_let_go _expipe_accepting \
     _expipe_status _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete \
@@ -1392,7 +1520,7 @@ _expipe_unload() {
   unset _expipe_enabled _expipe_key _expipe_saved_keys _expipe_hooks \
     _expipe_moved _expipe_ins _expipe_ins_at _expipe_last _expipe_checked \
     _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting \
-    _expipe_display _expipe_typed _expipe_line _expipe_held \
+    _expipe_display _expipe_typed _expipe_line _expipe_before _expipe_cursor _expipe_colors _expipe_signal \
     _expipe_found _expipe_needle \
     _expipe_key_env _expipe_tty
   if [[ -n $neutral ]]; then
@@ -1468,6 +1596,7 @@ expipe-zsh() {
   local w
   autoload -Uz add-zle-hook-widget
   zle -N expipe-insert-boundary _expipe_insert
+  zle -N ._expipe_unread _expipe_unread
   zle -N expipe-history-search-backward _expipe_search
   zle -N expipe-history-search-forward _expipe_search
   for w in $_expipe_widgets; do

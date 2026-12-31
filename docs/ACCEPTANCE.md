@@ -134,6 +134,8 @@ test in a real terminal program.
 | D08 | The same lines with `EXPIPE_DISPLAY=typed` and `command`, and ordinary lines also without the plugin | History file, `fc -l` and executed commands are the same. For ordinary lines the terminal gets the same bytes in all three. |
 | D09 | `EXPIPE_DISPLAY`, `expipe-zsh display`, `status`, `unload` | Both values work, a wrong one is reported, nothing is left after unload. |
 | D10 | Choose a key with `expipe-zsh key`, be refused, cancel, paste, or send SIGINT at its question; then write a line with the chosen key and press Enter at once. End an incremental search with the chosen key | The question, the answer and the line are on the screen once. The same as D01 for the line. |
+| D11 | Between Enter and the end of `zle-line-finish`: unload or reload expipe in a hook, in a wrapper of `accept-line` or in a signal trap; replace or delete the hooks; let a trap fail in each function of expipe that runs then; interrupt; edit, extend or empty the line; `recursive-edit` | Zsh runs the generated command once or not at all. No file is written, and no raw line is in the history. A line that was not run comes back. The next line works and looks right. A trap that fails twice, also during Enter, has the same result with both displays. |
+| D12 | A DEBUG trap: a function, a list, with `DEBUG_BEFORE_CMD` off, and one like that of a `preexec` emulation; set before and after loading; also after Up, after an incremental search, and with a transient prompt | The line is on the screen once. The trap is still there. |
 
 ## S · Search by the typed line
 

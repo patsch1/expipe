@@ -150,7 +150,17 @@ typed them on a keyboard in a terminal program.
 - **Screen after Enter.** The typed line stays, also with a transient prompt. For one
   ` |> ` line expipe puts a widget of its own in the place of `zle-line-finish` and gives it
   back before the other hooks run ([how](DESIGN.md#why-the-screen-shows-the-typed-line)). To
-  switch this off: `EXPIPE_DISPLAY=command`.
+  switch this off: `EXPIPE_DISPLAY=command`. If fast-syntax-highlighting is loaded after
+  expipe, together with zsh-autosuggestions, the line loses its colors and gets them back at
+  Enter, at once.
+- **Hooks that read or change the accepted line.** A `zle-line-finish` hook finds the typed
+  line in `BUFFER`, with ` |> `. If it saves that, for example with `print -s`, it saves a line
+  that writes to a file when it is run without the plugin. What it adds before or after the
+  line is run as shell code, as always. Code that wraps `accept-line` finds an empty `BUFFER`
+  after the call; if it changes that, the line is not run and comes back. `preexec` and
+  `zshaddhistory` hooks get the generated command. None of the frameworks, prompts and plugins
+  tested here stores or changes the line in these places: they set the prompt, the cursor, the
+  terminal mode or the colors.
 - **Unload.** With autosuggestions or fast-syntax-highlighting, `expipe-zsh
   unload` can leave a pass-through widget, because the other plugin has wrapped
   `accept-line`. expipe says so.

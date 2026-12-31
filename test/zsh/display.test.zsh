@@ -464,3 +464,197 @@ bindkey "^T" "custom widget"; bindkey -M viins -s "^T" MACRO'
     (( ++T_CHECKS ))
   done
 }
+
+# --- What Zsh runs is the command, or nothing: also when other code takes parts of expipe
+# away between Enter and the moment when Zsh reads the line. The file f would be written. ---
+
+# `printf abc |> f`, once, after this startup code. The command ran $D_CALLS times (a pattern).
+_d_guarded() {  # t_session options
+  T=; t_tmp; print keep > $T/work/f
+  t_session "$@"
+  t_ready_count; local -i r=$REPLY
+  t_type 'printf abc |> f'; t_type $'\r'; t_wait_ready $(( r + 1 )); t_settle 0.2
+  t_eq "$(<$T/work/f)" keep "no redirection"
+  t_spy_calls; [[ $REPLY == ${~D_CALLS} ]] || t_fail "calls: $REPLY"
+  t_exec_lines; [[ -z ${(M)reply:#*abc(#s)*} && "$reply" != *'abc |>'* && "$reply" != *'abc | >'* && "$reply" != *'abc |  >'* ]] ||
+    t_fail "Zsh ran: $reply"
+  t_cancel
+  t_run 'print -r -- plain'; t_visible $'\nplain\n'
+  t_exit
+  t_history_file; t_eq "${#${(M)reply:#*abc |>*}}" 0 "no raw operator in the history"
+}
+typeset -g _d_wrap='_t_a() { zle _t_o; [[ $_t_done == 1 ]] || { _t_done=1; %s } }; zle -A accept-line _t_o; zle -N accept-line _t_a'
+
+test_D11_unloaded_in_a_hook() {
+  local D_CALLS=1 u
+  for u in 'expipe-zsh unload' "expipe-zsh unload; source ${(qq)T_PLUGIN}"; do
+    _d_guarded -a "_t_f() { [[ \$BUFFER != *abc* ]] || { $u } }; zle -N zle-line-finish _t_f"
+    _d_guarded -a "autoload -Uz add-zle-hook-widget; _t_f() { [[ \$BUFFER != *abc* ]] || { $u } }; add-zle-hook-widget line-finish _t_f"
+    _d_guarded -a "_t_f() { [[ \$BUFFER != *abc* ]] || { BUFFER+=' '; $u } }; zle -N zle-line-finish _t_f"
+    _d_guarded -a "autoload -Uz add-zle-hook-widget; _t_calls=0; _t_f() { (( ++_t_calls != 17 )) || { $u } }; add-zle-hook-widget line-pre-redraw _t_f"
+  done
+  T=; t_session -a "_t_f() { [[ \$BUFFER != *abc* ]] || expipe-zsh unload }; zle -N zle-line-finish _t_f"
+  t_run 'printf abc |> f()'; _d_ran 'printf abc |> f()' 1
+  t_run 'print -r -- ${(k)functions[(I)*expipe*]} ${(k)parameters[(I)_expipe*]} > left'; t_file left; t_eq "$REPLY" $'\n' "left after unload"
+}
+test_D11_unloaded_by_a_signal() {
+  local D_CALLS=1 w
+  for w in 'add-zle-hook-widget line-finish _t_f' 'add-zle-hook-widget line-pre-redraw _t_f'; do
+    _d_guarded -a "autoload -Uz add-zle-hook-widget; TRAPUSR1() { expipe-zsh unload }; _t_f() { [[ \$KEYS != \$'\\r' ]] || kill -USR1 \$\$ }; $w"
+  done
+}
+test_D11_unloaded_by_a_wrapper() {
+  local D_CALLS=1
+  _d_guarded -a "${_d_wrap/\%s/expipe-zsh unload}"
+  _d_guarded -a "${_d_wrap/\%s/expipe-zsh unload; source ${(qq)T_PLUGIN}}"
+}
+# The hook that would put the command in place is gone, and so is every one that could
+# notice. Then the line is not run; it comes back, and Enter runs it.
+test_D11_hooks_replaced() {
+  local D_CALLS='[01]' r
+  for r in 'autoload -Uz add-zle-hook-widget; _t_r() { return 1 }; zstyle -a zle-line-pre-redraw widgets _t_l; zstyle zle-line-pre-redraw widgets 0:_t_r $_t_l; zle -N _t_r' \
+           '_t_r() { : }; _t_g() { zle -N zle-line-pre-redraw _t_r }'; do
+    _d_guarded -a "_t_g() { : }; $r" -a "_t_f() { : }; ${_d_wrap/\%s/_t_g; zle -N zle-line-finish _t_f}"
+    _d_guarded -a "_t_g() { : }; $r" -a "${_d_wrap/\%s/_t_g; zle -D zle-line-finish}"
+  done
+  T=; t_session -a '_t_r() { : }' -a "_t_f() { : }; ${_d_wrap/\%s/zle -N zle-line-pre-redraw _t_r; zle -N zle-line-finish _t_f}"
+  t_run 'printf abc |> f()'
+  t_expect_buffer 'printf abc |> f()'; t_visible 'expipe: this line was not run'
+  t_spy_calls; t_eq $REPLY 0 "not run"
+  t_run ''; t_spy_calls; t_eq $REPLY 1 "run by the next Enter"
+}
+
+# A trap that runs after the last drawing makes Zsh draw once more.
+test_D12_debug_trap() {
+  local t l='printf abc |> f()'
+  for t in 'TRAPDEBUG() { : }' 'trap "true" DEBUG' 'trap "true" DEBUG; unsetopt debug_before_cmd' \
+           '_t_pre() { [[ -n $1 ]] || return 0; [[ $_t_last != $1 ]] || return 0; _t_last=$1 }; trap '\''_t_pre "$ZSH_DEBUG_CMD" "$_"'\'' DEBUG'; do
+    for w in -r -a; do
+      T=; t_session $w "$t"
+      t_type "$l"; t_run ''; _d_ran "$l" 1; t_rows 200 "PROMPT% $l" SPY-OUT-1
+      t_type $'\e[A'; T_OUT=; t_run ''; _d_ran "$l" 2; _d_count 'PROMPT% *f\(\)'; (( REPLY <= 1 )) || t_fail "drawn twice after Up"
+      t_run 'print z'; T_OUT=; t_run ''; t_type $'\C-Rabc'; t_settle 0.2; t_run ''; _d_ran "$l" 3; t_rows 200 "PROMPT% $l" SPY-OUT-3
+      t_run 'trap > traps'; t_file traps; t_run 'functions TRAPDEBUG > traps2'; t_file traps2
+      [[ $(<$T/work/traps)$(<$T/work/traps2) == *DEBUG* ]] || t_fail "the trap is gone"
+      t_exit
+    done
+    T=; _d_transient -a "$t; _t_fin() { PS1='T> '; zle reset-prompt }; zle -N zle-line-finish _t_fin"
+  done
+}
+
+# An accept-line below that does not accept and says why: message, line and cursor stay.
+test_D07_refusal_with_a_message() {
+  t_session -r '_t_a() { [[ -n $T_GO ]] || { T_GO=1; zle -M "press Enter again"; return 0 }; zle .accept-line }; zle -N accept-line _t_a' -r 'bindkey -v'
+  local l='printf abc |> f()'
+  t_type "$l"; t_type $'\C-['; t_settle 0.6; t_type b; t_buffer; local cur=$T_CUR
+  t_enter_refused; t_expect_buffer "$l" $cur
+  t_visible 'press Enter again'
+  t_run ''; _d_ran "$l" 1
+}
+# Another widget adds something after Enter, to a buffer that is empty meanwhile.
+test_D11_wrapper_that_edits() {
+  t_session -a '_t_a() { zle _t_o; [[ $_t_done == 1 ]] || { _t_done=1; BUFFER+=" ; print done" } }; zle -A accept-line _t_o; zle -N accept-line _t_a'
+  t_run 'printf abc |> f()'
+  t_expect_buffer 'printf abc |> f()'
+  t_visible 'expipe: this line was not run: another widget changed it after Enter'
+  t_spy_calls; t_eq $REPLY 0 "nothing ran"
+  t_run ''; _d_ran 'printf abc |> f()' 1
+}
+# What a line-finish hook adds around the line is shell code, as it always was.
+test_D11_hook_that_appends() {
+  t_session -a '_t_f() { [[ $BUFFER != *abc* ]] || BUFFER="print before; $BUFFER ; print after" }; zle -N zle-line-finish _t_f'
+  t_run 'printf abc |> f()'
+  t_spy_arg 1 2; t_eq "$REPLY" 'f()' "expression"
+  t_screen; [[ $REPLY == *$'\nbefore\n'*SPY-OUT-1*$'\nafter\n'* ]] || t_fail "the shell code: $REPLY"
+  t_spy_calls; t_eq $REPLY 1 "calls"
+}
+
+# Ctrl+C after Enter, before the hook has its turn: the line is dropped, and the next prompt
+# knows nothing of it.
+test_D11_interrupted_before_the_hook() {
+  t_session -a 'autoload -Uz add-zle-hook-widget; _t_r() { [[ $_t_int != 1 || $BUFFER$PREDISPLAY != *abc* || $KEYS != $'\''\r'\'' ]] || { _t_int=; kill -INT $$; : } }; add-zle-hook-widget line-pre-redraw _t_r'
+  local l='printf abc |> f()'
+  t_run "$l"; _d_ran "$l" 1
+  t_run '_t_int=1'
+  t_ready_count; local -i r=$REPLY
+  t_type "$l"; t_type $'\r'; t_wait_ready $(( r + 1 ))
+  t_spy_calls; t_eq $REPLY 1 "dropped"
+  t_type $'\e[A\e[A'; t_expect_buffer "$l"      # recalled as typed
+  T_OUT=; t_run ''; _d_ran "$l" 2
+  t_run 'print -r -- $widgets[zle-line-finish] > w; bindkey -M main | grep -c expipe_ >> w'
+  t_file w; t_eq "$REPLY" $'user:azhw:zle-line-finish\n0\n' "nothing left over"
+}
+# Another widget reads a text with the editor: it gets what it always got, and nothing runs.
+test_D11_recursive_edit() {
+  t_session -a '_t_mini() { local b=$BUFFER; BUFFER=; zle recursive-edit; print -rn -- "$BUFFER" > mini; BUFFER=$b CURSOR=$#b; }; zle -N _t_mini; bindkey "^Xm" _t_mini' \
+    -a '_t_f() { [[ $_t_rec != 1 ]] || { _t_rec=; zle recursive-edit } }; zle -N zle-line-finish _t_f'
+  t_type 'print x'; t_type $'\C-Xm'; t_type 'a |> f()'; t_type $'\r'; t_expect_buffer 'print x'
+  t_file mini; (( ++T_CHECKS )); [[ $REPLY == *"'|>' 'f()'" ]] || t_fail "mini-buffer: $REPLY"
+  t_type $'\C-U'; t_run '_t_rec=1'
+  t_run 'printf abc |> f()'         # in the hook: it ends at once, since the line is accepted
+  _d_ran 'printf abc |> f()' 1
+}
+# A signal at the beginning of each function of expipe that runs from the acceptance of the
+# line to the end of the hook. (Sent by the shell itself: with a flood of signals from
+# outside Zsh 5.9 can crash, with and without expipe.) The trap takes parts of expipe
+# away, or fails and so ends the function that is running, at once.
+test_D11_signal_in_every_function() {
+  local act f
+  T=; t_tmp; print keep > $T/work/f
+  t_session -a '_t_x() { : }
+TRAPUSR1() { _t_hit=1; case $_t_act in
+  (unload) expipe-zsh unload ;; (hook) zle -N zle-line-finish _t_x ;; (nohook) zle -D zle-line-finish ;;
+  (both) zle -N zle-line-pre-redraw _t_x; zle -N zle-line-finish _t_x ;; (fail) return 1 ;; esac }
+_t_in() { functions[_t_orig]=$functions[$1]; functions[$1]="[[ \$_t_hit == 1 || -z \$_t_act ]] || kill -USR1 \$\$
+_t_orig \"\$@\"" }'
+  for act in unload hook nohook both fail; do
+    for f in _expipe_hold _expipe_recall _expipe_show _expipe_show_line _expipe_release _expipe_unsignal \
+             _expipe_holding _expipe_show_hooks _expipe_finish _expipe_show_end; do
+      t_run "(( \$+functions[_expipe_hold] )) || source ${(qq)T_PLUGIN}; _t_in $f; _t_hit="
+      t_run "_t_act=$act"
+      t_ready_count; local -i r=$REPLY
+      t_type 'printf abc |> f'; t_type $'\r'; t_wait_ready $(( r + 1 )); t_settle 0.1
+      t_eq "$(<$T/work/f)" keep "no redirection: $act in $f"
+      t_type $'\e>\C-U'
+      t_run 'print -r -- $_t_hit > hit; _t_act='; t_file hit; t_eq "$REPLY" $'1\n' "the trap ran: $act in $f"
+      # The session is whole: load it again, and the next line works and looks right.
+      t_run 'expipe-zsh unload 2> /dev/null; zle -N zle-line-finish _t_x; zle -N zle-line-pre-redraw _t_x'
+      t_run "source ${(qq)T_PLUGIN}"; t_spy_calls; local -i c=$REPLY
+      T_OUT=; t_run ''; t_run 'printf x |> f()'; _d_ran 'printf x |> f()' $(( c + 1 ))
+      t_rows 200 'PROMPT% printf x |> f()' SPY-OUT-$(( c + 1 ))
+    done
+  done
+  t_exec_lines; [[ "$reply" != *'abc |'[[:space:]]#'>'* ]] || t_fail "Zsh ran a redirection"
+}
+# A user's trap function that returns a failure can end expipe's Enter as well, and then the
+# hook. What Zsh does with the line then is a known limitation, not a wish; but it does not
+# depend on the display, and the session is whole afterwards.
+test_D11_failing_trap_twice() {
+  local d; local -A seen
+  for d in typed command; do
+    T=; t_tmp; print keep > $T/work/f
+    t_session -e EXPIPE_DISPLAY=$d -a 'TRAPUSR1() { return 1 }
+for f in _expipe_lower _expipe_finish; do functions[_t$f]=$functions[$f]; functions[$f]="[[ \$_t_go != 1 || \$_t_n2 == 2 ]] || { (( ++_t_n2 )); kill -USR1 \$\$ }; _t$f \"\$@\""; done; typeset -gi _t_n2'
+    t_run '_t_go=1'; t_ready_count; local -i r=$REPLY
+    t_type 'printf abc |> f'; t_type $'\r'; t_wait_ready $(( r + 1 ))
+    t_spy_calls; seen[$d]="$REPLY $(<$T/work/f)"
+    t_run '_t_go='; T_OUT=; t_run ''; t_spy_calls; local -i c=$REPLY
+    t_run 'printf x |> f()'; _d_ran 'printf x |> f()' $(( c + 1 ))
+    t_run 'print -r -- $widgets[zle-line-finish] > w'; t_file w; t_eq "$REPLY" $'user:azhw:zle-line-finish\n' "the hook"
+    t_exit
+  done
+  t_eq "$seen[typed]" "$seen[command]" "the same with both displays"
+}
+
+# A hook that takes the line away, or parks it, has the last word.
+test_D11_hook_that_cancels() {
+  local h
+  for h in 'BUFFER=' 'zle push-line' 'zle kill-buffer'; do
+    T=; t_session -a "_t_f() { [[ \$_t_no != 1 || \$BUFFER != *abc* ]] || { _t_no=; $h } }; zle -N zle-line-finish _t_f"
+    t_run '_t_no=1'; t_run 'printf abc |> f()'
+    t_spy_calls; t_eq $REPLY 0 "not run: $h"
+    [[ $h != *push* ]] || t_expect_buffer 'printf abc |> f()'
+    t_type $'\C-U'; t_run 'printf abc |> f()'; _d_ran 'printf abc |> f()' 1
+    t_exit
+  done
+}

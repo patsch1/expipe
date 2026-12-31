@@ -183,6 +183,8 @@ for t in $selected; do
   starts=()
   [[ -f $res/starts ]] && starts=(${(f)"$(<$res/starts)"})
   for reason in $starts; do (( reason > slowest )) && slowest=$reason slowest_name=$name; done
+  # Inherited by the tests that follow, which are child processes.
+  [[ -f $res/hung ]] && T_HUNG[$(<$res/hung)]=$name
   # The shells are gone, so their VMs must be, too: also after a hangup.
   dirs=()
   [[ -f $res/dirs ]] && dirs=(${(f)"$(<$res/dirs)"})

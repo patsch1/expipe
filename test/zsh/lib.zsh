@@ -25,6 +25,10 @@ typeset -g T_TIMEOUT=${EXPIPE_TEST_TIMEOUT:-10}     # seconds per wait
 # `local`; otherwise T_TIMEOUT applies. For a start that has more to do than others,
 # see test/compat/lib.zsh. It never applies to a step after the start.
 typeset -g T_START_LIMIT=
+# What the start is of, if a test sets it with `local`. When such a start reaches its limit,
+# the runner notes the test in T_HUNG, which the later tests of the run can read.
+typeset -g T_START_OF=
+typeset -gA T_HUNG           # what the start was of -> name of the test
 typeset -gF T_START_AT       # when the last shell was started
 typeset -g T T_FD T_OUT T_NAME=expipe_t
 typeset -ga T_ALL
@@ -287,6 +291,7 @@ _t_wait_start() {  # number of the prompt
       _t_drain 0; _t_phases
       t_fail "the shell ended before its editor was ready"$'\n'"$REPLY"
     elif (( now - T_START_AT > limit )); then
+      [[ -z $T_START_OF ]] || print -r -- "$T_START_OF" > $T_RESULT_DIR/hung
       _t_phases; local phases=$REPLY; _t_stuck
       t_fail "timeout waiting for editor ready (#$1): the shell did not start within $(printf %g $limit)s"$'\n'"$phases"$'\n'"$REPLY"
     fi

@@ -22,23 +22,44 @@ _c_first_start() {  # configuration order
 test_K03_first_start_p10k__after()       { _c_first_start p10k after }
 test_K03_first_start_p10k_full__before() { _c_first_start p10k_full before }
 
-# The limit of the first start is longer than that of other waits, but it is a limit: a
-# Powerlevel10k that hangs in its first prompt fails the test.
-test_K03_start_that_hangs_fails() {
+# Runs a suite of its own, with short limits: 4 seconds for a wait, 12 for the first start of
+# a framework. Sets K_OUT, K_RC and K_TOOK.
+typeset -g K_OUT K_RC
+typeset -gF K_TOOK
+_c_inner_suite() {  # definitions of the tests
   t_tmp
   mkdir $T/suite
-  print -r -- "source ${(qq)T_REPO}/test/compat/lib.zsh
-test_hang() { c_session p10k -a '_p9k_init() { sleep 617 }' }" > $T/suite/hang.test.zsh
-  local -F t0=$EPOCHREALTIME took
-  local out rc
-  out=$(env TMPDIR=$T EXPIPE_TEST_SUITE=$T/suite EXPIPE_TEST_REQUIRE_REAL= EXPIPE_TEST_ZSH=$T_ZSH \
-    EXPIPE_TEST_TIMEOUT=2 EXPIPE_TEST_START_TIMEOUT=6 $T_ZSH $T_ROOT/run.zsh 2>&1)
-  rc=$?
-  took=$(( EPOCHREALTIME - t0 ))
-  t_eq $rc 1 "exit status, output: $out"
-  [[ $out == *'did not start within 6s'*'.zshrc ended after '*'alive: '*'sleep 617'*'# pass 0, fail 1, skip 0' ]] ||
-    t_fail "output: $out"
-  (( took > 6 && took < 40 )) || t_fail "it took $took seconds"
+  print -r -- "source ${(qq)T_REPO}/test/compat/lib.zsh"$'\n'"$1" > $T/suite/inner.test.zsh
+  local -F t0=$EPOCHREALTIME
+  K_OUT=$(env TMPDIR=$T EXPIPE_TEST_SUITE=$T/suite EXPIPE_TEST_REQUIRE_REAL= EXPIPE_TEST_ZSH=$T_ZSH \
+    EXPIPE_TEST_TIMEOUT=4 EXPIPE_TEST_START_TIMEOUT=12 $T_ZSH $T_ROOT/run.zsh 2>&1)
+  K_RC=$?
+  K_TOOK=$(( EPOCHREALTIME - t0 ))
   local -a left=($T/expipe-*(N))
   t_eq "$left" '' "directories left behind"
+}
+
+# The limit of the first start is longer than that of other waits, but it is a limit: a
+# Powerlevel10k that hangs in its first prompt fails the test. It is used up only once for
+# each configuration and load order: the later tests with the same one fail at once, and
+# name the first. Tests with another one run as usual.
+test_K03_start_that_hangs_fails() {
+  _c_inner_suite "test_1_hangs() { c_session p10k -a '_p9k_init() { sleep 617 }' }
+test_2_same() { c_session p10k; t_eq 1 1 }
+test_3_same_again() { c_session p10k after; t_eq 1 1 }
+test_4_other_order() { c_session p10k before; t_eq 1 1; c_exit }
+test_5_other() { c_session plain; t_eq 1 1; c_exit }"
+  t_eq $K_RC 1 "exit status, output: $K_OUT"
+  [[ $K_OUT == *'not ok 1 - '*'did not start within 12s'*'.zshrc ended after '*'alive: '*'sleep 617'*'not ok 2 - '*'not started: '*'p10k, expipe after'*'1 hangs'*'not ok 3 - '*'not started: '*'1 hangs'*$'\nok 4 - '*$'\nok 5 - '*'# pass 2, fail 3, skip 0' ]] ||
+    t_fail "output: $K_OUT"
+  (( K_TOOK > 12 && K_TOOK < 60 )) || t_fail "it took $K_TOOK seconds"
+}
+
+# The longer limit is only for the first start of a framework.
+test_K03_other_starts_keep_the_usual_limit() {
+  _c_inner_suite "test_1_second() { c_session p10k -a '[[ ! -e \$T/second ]] || _p9k_init() { sleep 618 }; : > \$T/second' }
+test_2_plain() { c_session plain -a 'sleep 619' }"
+  t_eq $K_RC 1 "exit status, output: $K_OUT"
+  [[ $K_OUT == *'not ok 1 - '*'timeout waiting for editor ready (#1): the shell did not start within 4s'*'sleep 618'*'not ok 2 - '*'did not start within 4s'*'sleep 619'*'# slowest start of a shell: '*' in 1 second'*'# pass 0, fail 2, skip 0' ]] ||
+    t_fail "output: $K_OUT"
 }

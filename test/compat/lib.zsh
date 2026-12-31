@@ -122,13 +122,23 @@ c_session() {
   # Starship resolves the user's configuration from these two only.
   : > $T/home/starship.toml
   C_ARGS=($args "$@" -a "$C_CHANNELS")
-  # Oh My Zsh and Powerlevel10k write their caches in the first start.
-  () { local T_START_LIMIT=; c_has 'omz*|p10k*' && T_START_LIMIT=$C_START_TIMEOUT; _c_start }
+  _c_first_of "$C_CONF, expipe $C_ORDER"
   if c_has 'p10k*' && [[ -z $C_FIRST ]]; then
     # The first start writes the instant prompt that the next ones use.
     c_restart
     t_eq "$(<$T/ctl/instant)" 1 "the instant prompt is used"
   fi
+}
+# The first start of a configuration in a test. If one of them has reached its limit, the
+# tests that follow with the same configuration and load order fail at once: if every start
+# hung and every test waited for it, the run would not end within the time limit of a CI job.
+_c_first_of() {  # what the start is of
+  [[ -z ${T_HUNG[$1]} ]] ||
+    t_fail "not started: the first start of $1 has reached its limit in this run, in the test \"${T_HUNG[$1]}\""
+  local T_START_OF=$1 T_START_LIMIT=
+  # Oh My Zsh and Powerlevel10k write their caches in the first start.
+  c_has 'omz*|p10k*' && T_START_LIMIT=$C_START_TIMEOUT
+  _c_start
 }
 typeset -ga C_ARGS
 # With C_FIRST=1 the session stays in the first start of Powerlevel10k.

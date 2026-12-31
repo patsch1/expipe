@@ -210,8 +210,9 @@ skips the end-to-end tests even when a CLI exists.
 The first start of a framework in a test has a limit of its own, because it writes caches
 and can be slow on a machine that has just started. All other waits have the usual one. If a
 shell does not get to its first prompt, the message lists the phases of its start with their
-times, and the processes that were alive then. The line `# slowest start of a shell` at the
-end of a run shows how near the limit it came.
+times, and the processes that were alive then. The later tests with the same configuration
+and load order then fail at once, with `not started` and the name of that test: look there.
+The line `# slowest start of a shell` at the end of a run shows how near the limit it came.
 
 `make test` needs neither the network nor this cache. A defect found here also
 gets a regression test in `test/zsh/` that reproduces it without the plugin.

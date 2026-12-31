@@ -360,7 +360,11 @@ its own; the others are in the lists.
     or after a Ctrl+C in it;
   - a paste whose text contains the bytes that mark the end of a paste (`Esc [201~`), and that
     pauses after them. Whether a terminal program removes them from pasted text was not tested;
-  - a signal that ends the shell during the paste.
+  - a signal that ends the shell during the paste: SIGKILL, or one without a trap, such as
+    SIGUSR1 or SIGHUP.
+
+  Your traps run only after the question, once for each signal. So a trap for HUP or TERM that
+  ends the shell waits until a paste that has begun is over.
 - Choosing a key was tested with the bytes that terminals send, in a pseudo-terminal, not with
   real keyboards, layouts and terminal programs.
 - In a few places § stays literal although an operator would fit, or offers one that makes

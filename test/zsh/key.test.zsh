@@ -431,6 +431,86 @@ test_U09_trap_that_returns_in_a_paste() {
   done
 }
 
+# A trap function that returns a failure ends all functions that run. One signal, two, and
+# two at once; in every place of the opening marker and in the paste, and after two keys.
+_t_failing_trap() {  # signal
+  local open=$'\e[200~' body
+  local -i i n
+  for body in 'return 1' false; do
+    _t_key_session -a "TRAP$1() { : > \$T/ctl/ran_trap; $body }"
+    _t_bindings b1; _t_tty tty1; t_run 'stty -g > g1'
+    for (( i = 1; i <= $#open + 1; i++ )); do
+      _t_ask_open
+      t_type "${open[1,i]}${${(M)i:#7}:+HELLO}"; t_settle 0.12
+      _t_signal $1 0.12
+      if (( i % 3 )); then
+        _t_signal $1 0.12
+        repeat 2; do kill -$1 ${T_PIDS[$T_NAME]}; done; t_settle 0.12
+      fi
+      _t_still_waits "$body, $i bytes"
+      t_type "${open[i+1,-1]}"$'\rprint a > ran\r'; t_settle 0.12; _t_still_waits "$body, $i bytes, in the paste"
+      rm -f $T/ctl/ran_trap
+      t_type $'\e[201~'
+      _t_over "$body, $i bytes"
+      [[ -e $T/ctl/ran_trap ]] || t_fail "$body, $i bytes: the trap of the user did not run afterwards"
+    done
+    _t_ask_open; t_type ab; _t_until_visible 'press Ctrl+C'
+    repeat 2; do _t_signal $1 0.12; done; _t_still_waits "$body, two keys"
+    t_type $'\C-C'; _t_over "$body, two keys"
+    t_exit; rm -f $T/ctl/*
+  done
+}
+test_U09_trap_function_that_fails_USR1() { _t_failing_trap USR1 }
+test_U09_trap_function_that_fails_INT() { _t_failing_trap INT }
+
+# Every signal that the shell survives with a trap, in both forms. The traps fail only
+# while the terminal is not restored, so that the test can go on; they run afterwards.
+test_U09_failing_traps_of_all_signals() {
+  local all='USR1 USR2 WINCH ALRM TERM HUP QUIT PIPE CONT INT' form sig more=TRAPZERR
+  local -i n
+  for form in "eval \"TRAP\$s() { print \$s >> \$T/ctl/traps; [[ -z \\\$_expipe_tty ]] }\"" \
+              "trap \"print \$s >> \$T/ctl/traps; [[ -z \\\$_expipe_tty ]] || return 1\" \$s"; do
+    _t_key_session -a "for s in $all CHLD; do $form; done" \
+      -a $more'() { [[ -z $_expipe_tty ]] }'
+    more=TRAPDEBUG                      # with both, Zsh itself can lose TRAPEXIT
+    _t_bindings b1; _t_tty tty1; t_run 'trap > t1; stty -g > g1'
+    t_run 'setopt no_monitor; sleep 1.5 &'  # Zsh runs a trap for CHLD only if a job ends
+    _t_ask_open
+    : > $T/ctl/traps
+    t_type $'\e[2'; t_settle 1.8
+    repeat 2; do for sig in ${=all}; do kill -$sig ${T_PIDS[$T_NAME]}; done; t_settle 0.12; done
+    _t_still_waits 'half a marker'
+    [[ ! -s $T/ctl/traps ]] || t_fail "a trap ran while the question waited: $(<$T/ctl/traps)"
+    t_type $'00~HELLO\rprint a > ran\r'; t_settle 0.12
+    for sig in ${=all}; do kill -$sig ${T_PIDS[$T_NAME]}; done; t_settle 0.12
+    _t_still_waits 'in the paste'
+    t_type $'\e[201~'
+    _t_over 'all signals'
+    for sig in ${=all} CHLD; do
+      [[ $'\n'$(<$T/ctl/traps)$'\n' == *$'\n'$sig$'\n'* ]] || t_fail "the trap for $sig did not run"
+    done
+    t_run 'trap > t2'; _t_same t1 t2 "traps"
+    # A key can be chosen as well, and no file is left.
+    _t_ask $'\C-T'; _t_rc 0; _t_inserts $'\C-T'
+    local -a left=(/tmp/zshexpipe${T_PIDS[$T_NAME]}.*(N)); t_eq $#left 0 "files left"
+    t_exit; rm -f $T/ctl/*
+  done
+}
+
+# After a signal the reader looks at it again and again; that is no failure of the read.
+test_U09_signal_and_a_long_pause() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1; t_run 'stty -g > g1'
+  local first rest
+  local -i n
+  for first rest in $'\e[200~HELLO' $'\e[201~' ab $'\C-C'; do
+    _t_ask_open
+    t_type "$first"; t_settle 0.12; _t_signal INT 6; _t_still_waits "${(V)first}"
+    t_type $'\rprint a > ran\r'; t_settle 0.12; _t_still_waits "${(V)first}, later"
+    t_type "$rest"; _t_over "${(V)first}"
+  done
+}
+
 # The parts of one key can arrive separately, for example over a slow connection.
 test_U09_key_in_several_parts() {
   _t_key_session

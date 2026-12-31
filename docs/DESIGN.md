@@ -287,9 +287,14 @@ at the next prompt, and runs its lines. A time limit cannot prevent that, becaus
 for any time. So the command switches bracketed paste on, and reads a paste to its closing marker.
 SIGINT from outside does not come with the input, so it says nothing about where the input ends,
 unlike a Ctrl+C character: half a marker can have arrived. By default it also ends the running
-function. An `always` block could read on then, but a second SIGINT can end that one, too. So a
-trap that is local to the question only notes the signal. When the input is over, expipe sends it
-to the shell again, for the trap of the user or to end the command line. Without
+function. An `always` block could read on then, but a second SIGINT can end that one, too. A
+trap function of the user, such as `TRAPUSR1`, does the same with any signal if it returns a
+failure: it ends all functions that run, and no nesting of `always` blocks holds against enough
+signals. So for SIGINT and every signal that has a trap, a trap that is local to the question only
+notes the signal. When the input is over, expipe sends it to the shell again, for the trap of the
+user or to end the command line. The list of the traps comes from `trap`, through a temporary file,
+because `$(trap)` leaves out those that are not functions; without the file only functions are
+found. Without
 markers, text that pauses looks like typing. If more than one key came, or an unfinished
 sequence, which can be half of the opening marker, the command therefore stays and drops
 everything until Ctrl+C. One pressed key that is refused gives the prompt back at once: the rest of a

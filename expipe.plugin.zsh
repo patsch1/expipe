@@ -1338,9 +1338,10 @@ _expipe_replaced() {
 # The functions share these variables of _expipe_ask: raw (what the key sent), last (its
 # last part), buf (read, not used yet), c (a byte), why (the reason for a refusal), and
 # for _expipe_drop: in, paste, loose, asked, again, seen. rc stays below 0 until the input
-# is over. SIGINT only sets sig: if it ended a function, one more could end what cleans
-# up after the first. A trap of the user can still make any of them return. So a byte
-# that was read is always in one of the variables, and _expipe_drop can go on with it.
+# is over. SIGINT and the signals with a trap of the user are only noted, see
+# _expipe_trapped: if one ended a function, the next could end what cleans up after it.
+# Should a trap make one of them return all the same: a byte that was read is always in one
+# of the variables, and _expipe_drop can go on with it.
 
 # Have something in buf. With $1, wait only so many seconds (status 4: they are over).
 # Else wait until something comes; after SIGINT only if something has begun (status 1).
@@ -1461,7 +1462,7 @@ _expipe_drop() {
     case $? in
       (0) quiet=0 fails=0 ;;
       (4) quiet=1 ;;                   # the time is over
-      (*) if (( ++fails > 99 )); then rc=2; return 0; fi ;;
+      (*) if (( ++fails > 20 )); then rc=2; return 0; fi ;;
     esac
   done
 }
@@ -1541,6 +1542,44 @@ _expipe_tty_back() {
   _expipe_tty=
 }
 
+# While the question waits, no trap of the user may run: a function such as TRAPUSR1 that
+# returns a failure ends all functions that run, also what cleans up. So _expipe_ask sets
+# its own trap for SIGINT and for every signal that has one, which only notes the signal in
+# noted. Those of the user come back when it returns (localtraps), and _expipe_resend sends
+# the signals again. Signals without a trap keep their effect.
+_expipe_trapped() {  # sets reply to the signals with a trap
+  local s file=${TMPPREFIX:-/tmp/zsh}expipe$$.$RANDOM.$RANDOM out in text=
+  local -a w names=(${${(k)functions[(I)TRAP?*]}#TRAP})
+  local -i i
+  # `trap` lists the other form only in this shell, not in $(trap); so through a file.
+  if sysopen -w -m 600 -o creat,excl,cloexec -u out -- $file 2>/dev/null; then
+    {
+      trap >&$out
+      sysopen -r -o cloexec -u in -- $file && while sysread -i $in s; do text+=$s; done
+    } always {
+      command rm -f -- $file
+      exec {out}>&-
+      [[ -z $in ]] || exec {in}<&-
+    }
+  fi
+  w=(${(z)text})                       # trap -- COMMANDS SIGNAL
+  for (( i = 1; i < $#w - 2; i++ )); do
+    [[ $w[i] != trap || $w[i+1] != -- || $w[i+2] == "''" ]] || names+=($w[i+3])
+  done
+  reply=(INT ${names:#(EXIT|ZERR|ERR|DEBUG|INT)})
+}
+_expipe_resend() {  # signal...
+  (( $# )) || return 0
+  setopt localoptions no_monitor       # no message about the job
+  {
+    # Zsh runs a trap for CHLD only if a job has ended.
+    if [[ $1 == CHLD ]]; then : & wait $!; else kill -$1 $$; fi
+  } always {                           # the trap can end this function
+    shift
+    _expipe_resend "$@"
+  }
+}
+
 # `expipe-zsh key` without an argument. The terminal must hand over every key, also
 # those that it treats itself, such as Ctrl+C, Ctrl+V and, on macOS, Ctrl+O. Under
 # `ttyctl -f` Zsh would undo the change at once.
@@ -1554,10 +1593,18 @@ _expipe_ask() {
     return 2
   fi
   [[ $(ttyctl) == *' not '* ]] || frozen=1
-  # Local to this function (emulate -L), so that of the user comes back. SIGINT counts as
-  # Ctrl+C, but it does not come with the input: what was read can still be the first
-  # half of a marker, or of a paste without markers.
-  trap '(( asked )) || seen=130; sig=1' INT
+  # SIGINT counts as Ctrl+C, but it does not come with the input: what was read can still
+  # be the first half of a marker, or of a paste without markers.
+  _expipe_trapped
+  trap - ZERR DEBUG
+  for c in $reply; do
+    case $c in
+      ((SIG|)(INT|HUP|TERM|QUIT)) trap "noted+=($c); (( asked )) || seen=130; sig=1" $c ;;
+      (*[^A-Z0-9+-]*) ;;               # a function that only has such a name
+      (*) trap "noted+=($c)" $c 2>/dev/null || : ;;
+    esac
+  done
+  c=
   {
     [[ -z $frozen ]] || ttyctl -u
     _expipe_tty=$tty
@@ -1574,7 +1621,7 @@ _expipe_ask() {
   }
   if (( sig )); then
     print -ru2 -- "expipe: nothing was changed"
-    REPLY=SIGINT; return 130
+    return 130
   fi
   case $rc in
     (0) if _expipe_unsuitable; then rc=1; fi ;;
@@ -1769,7 +1816,7 @@ _expipe_unload() {
     _expipe_stop _expipe_exit _expipe_hook \
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete \
     _expipe_bind_in _expipe_bound _expipe_replaced _expipe_more _expipe_byte _expipe_press \
-    _expipe_read_key _expipe_drop _expipe_plain_form _expipe_brackets _expipe_tty_back _expipe_notation _expipe_unsuitable _expipe_ask _expipe_key_status \
+    _expipe_read_key _expipe_drop _expipe_trapped _expipe_resend _expipe_plain_form _expipe_brackets _expipe_tty_back _expipe_notation _expipe_unsuitable _expipe_ask _expipe_key_status \
     _expipe_display_status _expipe_running 2>/dev/null
   # The only function that stays. A user's widget can have taken its name from
   # $widgets[bracketed-paste]; if the call failed, Zsh would read the paste as
@@ -1896,9 +1943,10 @@ expipe-zsh() {
     (key)
       if (( $# > 2 )); then print -u2 "usage: expipe-zsh key [<KEY>|off]"; return 2; fi
       if (( $# < 2 )); then
-        _expipe_ask; set -- $?
-        # Now for the trap of the user, or to end the command line.
-        [[ $REPLY != SIGINT ]] || kill -INT $$
+        local -aU noted
+        _expipe_ask && set -- 0 || set -- $?
+        # Now for the traps of the user, or to end the command line.
+        _expipe_resend ${noted:#INT} ${(M)noted:#INT}
         return $1
       elif [[ $2 == off ]]; then _expipe_unbind
       else _expipe_bind $2; fi ;;

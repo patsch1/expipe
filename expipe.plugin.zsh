@@ -920,37 +920,64 @@ _expipe_finish() {
   BUFFER=
 }
 
-# Find $1 in the history as the editor would show it: the nearest entry before
-# (direction -1) or after (1) entry number $3 that contains it, or begins with it if $2
-# is `prefix`. REPLY: the line as shown; _expipe_hit: its number; status 1: none. $4 is
-# the direction. A line equal to $5 and entries that match $6 are passed over.
-# Converting an entry takes a fraction of a millisecond, and a history can have
-# thousands of them. So look first whether all parts of $1 between `|>` are in it.
+# A pattern for the stored form of the history entries that the editor shows with the text
+# $1 in them, or at their beginning if $2 is `prefix` -> REPLY, and one for what is shown
+# -> literal. Entries that match $3 are left out; Zsh does not do that right for a group
+# that has such an exception in it already, so each part gets its own.
+_expipe_pattern() {
+  local any='*' own suf pre not=${3:+"~($3)"}
+  local quoted=${1//\'/\'\\\'\'}                 # as in the quotes of the command
+  local -a alt
+  [[ $2 != prefix ]] || any=
+  literal="$any${(b)1}*"
+  _expipe_cli || { REPLY="($literal$not)"; return 0 }
+  own="\\| ${(b)reply[1]} '\\|>' '"
+  alt=("$literal~*$own?*'" "$literal$own*")     # no expipe entry, or in the producer
+  if [[ -n $any ]]; then
+    alt+=("*$own*${(b)quoted}*")                 # in the expression
+    # From the middle of the `|> `, which the command does not have.
+    [[ $1 != (\>|)' '* && $1 != '>' ]] || alt+=("*$own${(b)${quoted#>}# }*")
+  fi
+  # Across the boundary, which any |> in the text can be, or up to its middle.
+  [[ $1 != *'|' ]] || alt+=("$any${(b)1%|}$own*")
+  pre=${1%%'|>'*}
+  while [[ $pre != "$1" ]]; do
+    suf=${1[$#pre+3,-1]}
+    [[ $suf != ' '(|[^$' \t']*) ]] || suf=${suf[2,-1]}
+    quoted=${suf//\'/\'\\\'\'}
+    alt+=("$any${(b)pre}$own${(b)quoted}*")
+    suf=${1[$#pre+3,-1]}
+    pre+="|>${suf%%'|>'*}"
+  done
+  alt=("(${(@)^alt}$not)")
+  REPLY="(${(j:|:)alt})"
+}
+
+# Does the entry $1 match when it is shown? The line -> REPLY.
+_expipe_shows() {
+  _expipe_view "$1" || REPLY=$1
+  [[ $REPLY == ${~literal} ]]
+}
+
+# Find $1 in the history as the editor would show it: the nearest entry before (direction
+# $3 is -1) or after (1) entry number $2 that contains it and is not equal to $4.
+# REPLY: the line as shown; _expipe_hit: its number; status 1: none. Zsh reads the whole
+# list once, in one step; to look entries up one by one takes time that grows with the
+# square of their number. Of the entries that match, at most 100 different ones that turn
+# out to be something else are converted.
 _expipe_find() {
   setopt localoptions extendedglob
-  local text=$1 any='*' e plain part
-  local -i from=$3 dir=$4 n
-  local -a nums parts=("${(@s:|>:)1}")
-  parts=("${(@)${(@)parts##[[:blank:]]#}%%[[:blank:]]#}")
-  [[ $2 != prefix ]] || any=
-  local literal="$any${(b)text}*" shape="*\| * '\|>' '*'"
-  nums=(${(k)history[(R)$literal]} ${(k)history[(R)$shape]})
-  if (( dir < 0 )); then nums=(${(nOu)nums}); else nums=(${(nu)nums}); fi
-  for n in $nums; do
-    (( (n - from) * dir > 0 )) || continue
-    e=${history[$n]}
-    [[ -z $6 || $e != ${~6} ]] || continue
-    REPLY=$e
-    if [[ $e == ${~shape} ]]; then
-      plain=${e//\'\\\'\'/\'}
-      for part in "${(@)parts}"; do
-        [[ $e == *"$part"* || $plain == *"$part"* ]] || continue 2
-      done
-      _expipe_view "$e" || REPLY=$e
-    fi
-    [[ $REPLY == ${~literal} && $REPLY != "$5" ]] || continue
-    _expipe_hit=$n
-    return 0
+  local literal n e
+  local -a hits failed
+  _expipe_pattern "$1"
+  hits=("${(@kv)history[(R)$REPLY]}")         # number, entry, ..., the newest first
+  if (( $3 > 0 )); then hits=("${(@Oa)hits}"); fi
+  for n e in "${(@)hits}"; do
+    if (( $3 > 0 )); then REPLY=$n n=$e e=$REPLY; fi
+    (( (n - $2) * $3 > 0 )) && [[ -z ${failed[(re)$e]} ]] || continue
+    if _expipe_shows "$e" && [[ $REPLY != "$4" ]]; then _expipe_hit=$n; return 0; fi
+    failed+=("$e")
+    (( $#failed < 100 )) || break
   done
   return 1
 }
@@ -968,7 +995,7 @@ _expipe_search() {
   if [[ ${_expipe_last:-$LASTWIDGET} != expipe-history-search-* || $BUFFER != "$_expipe_found" ]]; then
     _expipe_needle=$BUFFER
   fi
-  if ! _expipe_find "$_expipe_needle" any $HISTNO $dir "$BUFFER"; then
+  if ! _expipe_find "$_expipe_needle" $HISTNO $dir "$BUFFER"; then
     zle -M -- "expipe: no ${${dir:#1}:+earlier}${${dir:#-1}:+later} line contains: ${(V)_expipe_needle}"
     _expipe_found=$BUFFER
     return 0
@@ -981,14 +1008,28 @@ _expipe_search() {
 }
 
 # A strategy for zsh-autosuggestions, used only if the user puts `expipe` into
-# ZSH_AUTOSUGGEST_STRATEGY: like its `history`, but with lines as they were typed.
+# ZSH_AUTOSUGGEST_STRATEGY: like its `history`, but with lines as they were typed. It runs
+# at every key, so it looks at about the newest 20,000 entries only. Zsh cannot be told to
+# read a part of the list, but it stops at the first match: so the pattern matches an
+# entry at that distance, too, the longest of ten, which hardly occurs twice.
 _zsh_autosuggest_strategy_expipe() {
   local -a _expipe_on=(${(k)options[(R)on]}) reply
-  local REPLY _expipe_off _expipe_msg
-  local -i _expipe_hit
+  local REPLY _expipe_off _expipe_msg literal e last= pattern
+  local -i i
   emulate -L zsh
+  setopt extendedglob
   typeset -g suggestion=
-  _expipe_find "$1" prefix $(( HISTCMD + 1 )) -1 '' "$ZSH_AUTOSUGGEST_HISTORY_IGNORE" || return 0
+  _expipe_pattern "$1" prefix "$ZSH_AUTOSUGGEST_HISTORY_IGNORE"
+  pattern=$REPLY
+  if (( HISTCMD > 20000 )); then
+    for i in {1..10}; do
+      e=${history[$(( HISTCMD - 20000 - i ))]-}
+      (( $#e <= $#last )) || last=$e
+    done
+    [[ -z $last ]] || pattern="($pattern|${(b)last})"
+  fi
+  e=${history[(r)$pattern]}
+  [[ -n $e ]] && _expipe_shows "$e" || return 0
   suggestion=$REPLY
 }
 
@@ -1506,7 +1547,7 @@ _expipe_unload() {
   unfunction expipe-zsh _expipe_insert _expipe_term _expipe_literal _expipe_bind _expipe_unbind \
     _expipe_unload _expipe_cli _expipe_which _expipe_lower \
     _expipe_mark _expipe_isearch _expipe_recall _expipe_finish \
-    _expipe_view _expipe_find _expipe_search _expipe_hold _expipe_holding _expipe_release \
+    _expipe_view _expipe_pattern _expipe_shows _expipe_find _expipe_search _expipe_hold _expipe_holding _expipe_release \
     _expipe_unsignal _expipe_unread _expipe_show_line _expipe_show_hooks _expipe_show_end _expipe_let_go _expipe_accepting \
     _expipe_status _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \

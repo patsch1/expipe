@@ -150,3 +150,36 @@ test_S04_key_of_a_search_widget() {
   t_run 'expipe-zsh unload; bindkey "^[[15~" > left; print -r -- ${(k)widgets[(I)*expipe*]} >> left'
   t_file left; t_eq "$REPLY" $'"^[[15~" undefined-key\n\n' "after unload"
 }
+
+# The cost of a search is that of reading the list once, however many entries contain the
+# text. Counted, not timed: the conversions of an entry.
+typeset -g _s_many='_t_many() { local i; for i in {$1..$2}; do print -rs -- "cat $i.json | ${(qq)EXPIPE_BIN} '\''|>'\'' '\''take($i)'\''"; done }
+functions[_t_view]=$functions[_expipe_view]; _expipe_view() { (( ++_t_conv )); _t_view "$@" }; typeset -gi _t_conv
+_t_s() { local suggestion; _t_conv=0; _zsh_autosuggest_strategy_expipe "$1"; print -r -- "$_t_conv [$suggestion]" >> out }'
+test_S05_many_entries() {
+  t_session -a 'HISTSIZE=10000; setopt hist_ignore_space' -a "$_s_many" -a "$_s_keys"
+  t_run ' _t_many 1 3000'
+  t_run " _t_s e; _t_s 'cat 7'; _t_s 'cat 17.json |> t'; _t_s 'cat 5.json |> x'; _t_s 'cat 5.json | s'"
+  t_file out
+  t_eq "$REPLY" $'0 []\n1 [cat 799.json |> take(799)]\n1 [cat 17.json |> take(17)]\n0 []\n0 []\n' "conversions and suggestions"
+  t_run ' _t_conv=0'; t_type 'xpip'; _s_back; t_expect_buffer 'xpip'; t_type $'\C-U'
+  t_run ' print $_t_conv > n; _t_conv=0'; t_file n; (( REPLY <= 100 )) || t_fail "conversions: $REPLY"
+  t_type '17.json |>'; _s_back 2; t_expect_buffer 'cat 2817.json |> take(2817)'
+  t_type $'\e>\C-U'; t_run ' print $_t_conv > n'; t_file n; (( REPLY < 10 )) || t_fail "conversions: $REPLY"
+  # The same line again and again counts once.
+  t_run ' repeat 300 print -rs -- "cat 2917.json | ${(qq)EXPIPE_BIN} '\''|>'\'' '\''take(2917)'\''"; _t_conv=0'
+  t_type '917.json |>'; _s_back 2; t_expect_buffer 'cat 1917.json |> take(1917)'
+  # Text that begins or ends inside the operator.
+  t_type $'\e>\C-U'; t_type '> take(12)'; _s_back; t_expect_buffer 'cat 12.json |> take(12)'
+  t_type $'\e>\C-U'; t_type 'cat 12.json |'; _s_back; t_expect_buffer 'cat 12.json |> take(12)'
+}
+
+# A suggestion looks at about the newest 20,000 entries, a search at all of them.
+test_S05_very_long_history() {
+  t_session -a "$_s_many" -a "$_s_keys" -a 'HISTSIZE=100000 SAVEHIST=0; setopt hist_ignore_space'
+  t_run " print -rs -- \"cat first | \${(qq)EXPIPE_BIN} '|>' 'f()'\"; _t_many 1 19900"
+  t_run " _t_s 'cat first'"
+  t_run " _t_many 30001 30300; _t_s 'cat first'; _t_s 'cat 19900.'"
+  t_file out; t_eq "$REPLY" $'1 [cat first |> f()]\n1 []\n1 [cat 19900.json |> take(19900)]\n' "suggestions"
+  t_type 'cat first'; _s_back; t_expect_buffer 'cat first |> f()'
+}

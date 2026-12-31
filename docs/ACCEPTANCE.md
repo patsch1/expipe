@@ -147,6 +147,7 @@ Added 2026-12-30.
 | S02 | Compare all key bindings with a shell without the plugin, the history list before and after a search, and press Ctrl+R; unload | No key is bound and the list is unchanged. Ctrl+R searches the stored command as before. Nothing is left after unload. |
 | S03 | Ask the strategy for zsh-autosuggestions for the start of a typed line, of an ordinary line and of none, and with an ignore pattern | The newest line that begins so, as typed, or nothing |
 | S04 | Choose a key, then search for a text that it completed, and add a stage to a hit with it; choose the key of a search widget | The search and the key do not disturb each other. `expipe-zsh key` names the search widget and `expipe-zsh key off` gives it the key back. |
+| S05 | 3,000 and 20,200 entries from expipe; a text that every stored entry contains and no typed line does; the same line 300 times; a text that begins or ends inside ` \|> ` | The number of entries that are converted stays small (counted, not timed). A suggestion looks at about the newest 20,000 entries, a search at all. |
 
 ## N · Nested markers
 
@@ -679,8 +680,8 @@ each of these runs.
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
 | H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
-| D01 to D10 | display: D01_... to D10_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#display-search-and-choosing-a-key-together-2026-12-31) | [pass](#display-search-and-choosing-a-key-together-2026-12-31) |
-| S01 to S04 | search: S01_..., S02_..., S03_suggestion_strategy, S04_... | [pass](#display-search-and-choosing-a-key-together-2026-12-31) | [pass](#display-search-and-choosing-a-key-together-2026-12-31) |
+| D01 to D12 | display: D01_... to D12_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#display-search-and-choosing-a-key-together-2026-12-31) | [pass](#display-search-and-choosing-a-key-together-2026-12-31) |
+| S01 to S05 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_... | [pass](#display-search-and-choosing-a-key-together-2026-12-31) | [pass](#display-search-and-choosing-a-key-together-2026-12-31) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |

@@ -247,13 +247,19 @@ is told about a match, but cannot change what is compared. Ways to make `Ctrl+R`
 
 So there are two widgets that the user can bind, `expipe-history-search-backward` and
 `-forward`. `_expipe_find` compares with the line that recall would show, using the same
-function `_expipe_view`. Converting an entry is the expensive part, so entries of another shape
-are only compared as text, and entries of the right shape only converted if every part of the
-search text between `|>` occurs in them. In a history of 20,000 entries, 2,857 of them from
-expipe, a search took 28 to 134 ms (macOS arm64, Zsh 5.9.3, six single measurements).
+function `_expipe_view`. Converting an entry is the expensive part, and so is looking up one entry by
+its number, for which Zsh walks along the list. Therefore `_expipe_pattern` makes one pattern
+for the stored forms in which the searched text can occur: in an ordinary entry, before the
+boundary, in the quoted expression, or across a boundary. Zsh compares the whole list with it in
+one step. Only what matches is converted, to be sure, and a search gives up after 100
+different entries that turned out to be something else. The time grows with the number
+of entries, not with its square ([figures](ACCEPTANCE.md#cost-of-the-search-2026-12-31)).
 
-`_zsh_autosuggest_strategy_expipe` uses the same function for zsh-autosuggestions. That plugin
-calls it only if the user names it in `ZSH_AUTOSUGGEST_STRATEGY`.
+`_zsh_autosuggest_strategy_expipe` uses the same pattern for zsh-autosuggestions. That plugin
+calls it only if the user names it in `ZSH_AUTOSUGGEST_STRATEGY`, but then at every key. So it
+takes the newest match, for which Zsh stops reading, and looks at about the newest 20,000
+entries only: the pattern also matches one entry at that distance. A cache was not used,
+because the plugin usually calls a strategy in a process of its own, which then ends.
 
 ## Choosing a key
 

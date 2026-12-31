@@ -704,8 +704,9 @@ you typed them, also while you type the Elixir part:
 ZSH_AUTOSUGGEST_STRATEGY=(expipe history)
 ```
 
-Without it the plugin suggests the stored command. Remove `expipe` from the list if you stop
-loading expipe.
+Without it the plugin suggests the stored command. A suggestion comes from about the newest
+20,000 entries of the history; the two widgets search all of it. Remove `expipe` from the
+list if you stop loading expipe.
 
 ### Entries with a raw `|>`
 

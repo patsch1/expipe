@@ -1271,7 +1271,49 @@ of CPU time per minute, 0.2 % of one core.
 
 Not measured: Linux, and more than five shells.
 
+#### Cost of the search (2026-12-31)
+
+A history in which every seventh entry is from expipe. Milliseconds, median / p95; n is 30 for
+each search, and 30 to 55 for each suggestion. The strategy for zsh-autosuggestions was called
+directly, without that plugin, once for every one to four letters of a line that is being
+typed or 30 times with the same text. For comparison, the pattern of that plugin's own
+strategy, `history`, in the same shell. Apple M1 Pro, macOS, Zsh 5.9.3.
+
+| What | 20,000 entries | 100,000 entries |
+| --- | ---: | ---: |
+| suggestion, a ` \|> ` line that is near the end of the history | 1.1 / 1.1 | 4.9 / 5.1 |
+| suggestion, an ordinary line that is near the end | 0.9 / 1.1 | 4.8 / 5.2 |
+| suggestion, no match (six texts) | 4.3 to 4.5 / 4.4 to 4.8 | 8.7 to 8.9 / 8.9 to 9.7 |
+| `history`, the same ` \|> ` line, which it does not find | 3.4 / 3.5 | 17.1 / 18.0 |
+| `history`, the same ordinary line | 0.8 / 0.8 | 4.2 / 4.3 |
+| `history`, no match (six texts) | 3.2 to 3.3 / 3.3 to 3.5 | 16.4 to 16.6 / 16.6 to 17.0 |
+| search widget, a text that is not in the history | 21.7 / 22.7 | 109.2 / 117.3 |
+| search widget, `\|> lines` | 33.0 / 34.2 | 163.9 / 170.4 |
+| search widget, `e`, which is in every entry from expipe | 46.4 / 47.3 | 225.2 / 229.1 |
+
+One suggestion with the first version of this search, which was never released, took 747 ms at
+20,000 entries and 17.9 s at 100,000 for the text `e` (single measurements).
+
 #### Cost of the display (2026-12-31)
+
+These are the figures of the final version, 100 samples each, otherwise measured as those of the
+earlier version below.
+
+| Setup, line | 0.1.0-rc.1 | `typed` | `command` |
+| --- | ---: | ---: | ---: |
+| plain, `:` | 4.73 / 8.26 | 5.27 / 8.00 | 5.32 / 8.73 |
+| plain, a pipeline | 14.70 / 21.00 | 14.77 / 23.21 | 15.24 / 20.62 |
+| plain, a ` \|> ` line, warm | 18.43 / 23.14 | 19.99 / 26.79 | 18.59 / 23.77 |
+| Oh My Zsh, Powerlevel10k, both plugins, `:` | 45.31 / 58.84 | 45.24 / 64.15 | 45.52 / 62.12 |
+| the same, a pipeline | 42.27 / 52.17 | 43.03 / 49.97 | 42.44 / 49.03 |
+| the same, a ` \|> ` line, warm | 46.15 / 56.15 | 44.69 / 52.86 | 46.15 / 57.32 |
+
+In plain Zsh the median of a ` |> ` line is 1.6 ms higher with `typed`. The plugin's own functions
+need about 1.5 to 2 ms more for such a line, so this is probably real. All other differences are at
+most 0.8 ms, or in favor of the new version; they are inside the spread.
+
+The earlier version, before it was made safe against other code that runs after Enter:
+
 
 Enter to the next prompt, in milliseconds, median / p95 of 60 samples after 5 discarded ones.
 Three shells ran side by side, 0.1.0-rc.1's plugin and the new one with either setting, and

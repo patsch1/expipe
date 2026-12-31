@@ -21,6 +21,12 @@ have no dates: the date of a release is the date of its tag, listed on the
 - `expipe-zsh key KEY` names the widget or macro that the key was bound to. Loading the plugin
   still prints nothing.
 
+### Fixed
+
+- A key that was bound to a widget whose name needs quotes, such as `custom widget`, gets that
+  widget back when the key of expipe is changed, switched off or unloaded. Before, it was bound to
+  a name with the quotes in it, which does not exist.
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

@@ -500,6 +500,23 @@ test_U09_traps_of_the_user_stay() {
   _t_same t1 t2 "traps and exit hooks"
 }
 
+# A widget name that `bindkey -L` prints in quotes, by name and by pressing the key.
+test_U10_quoted_widget_name_comes_back() {
+  _t_key_session -r 'my_w() { LBUFFER+=HI }; for w in "custom widget" "it'\''s" "-s x" "a\$(b)*"; do zle -N -- $w my_w; done
+    bindkey -M emacs "^T" "custom widget"; bindkey -M viins "^T" "it'\''s"; bindkey -M emacs "^O" "-s x"; bindkey -M viins "^O" "a\$(b)*"'
+  t_run 'expipe-zsh key off'; _t_bindings b1
+  local key
+  for key in '^T' '^O'; do
+    t_run "expipe-zsh key '$key' > out 2>&1"; t_run 'expipe-zsh key off'
+    _t_bindings b2; _t_same b1 b2 "$key by name"
+    _t_ask "${(g:ceo:)key}"; _t_rc 0; t_run 'expipe-zsh key off'
+    _t_bindings b2; _t_same b1 b2 "$key pressed"
+  done
+  t_type $'\C-T'; t_expect_buffer HI; t_type $'\C-U'
+  t_run "expipe-zsh key '^T'"; t_run 'expipe-zsh unload'
+  _t_bindings b2; _t_same b1 b2 "after unload"
+}
+
 # Loading binds the one key in emacs and viins, nothing else in any keymap.
 test_U11_loading_binds_only_the_key() {
   t_session -n

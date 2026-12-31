@@ -797,7 +797,7 @@ _expipe_unbind() {
 # Give the keys their previous bindings back; reply: "KEYMAP KEY" of those that were ours.
 _expipe_restore() {
   setopt localoptions no_aliases
-  local id km key prev
+  local id km key prev                 # prev: as `bindkey -L` prints it, in quotes if needed
   reply=()
   for id in ${(k)_expipe_saved_keys}; do
     km=${id%% *} key=${id#* }
@@ -807,7 +807,7 @@ _expipe_restore() {
     case $prev in
       (undefined-key) bindkey -M $km -r -- $key ;;
       ('-s '*) bindkey -M $km -s -- $key "${(Q)prev#-s }" ;;
-      (*) bindkey -M $km -- $key $prev ;;
+      (*) bindkey -M $km -- $key "${(Q)prev}" ;;
     esac
   done
 }

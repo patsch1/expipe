@@ -43,8 +43,9 @@ expression did not run:
 | `compiled code not found in ...; run 'make build' in the expipe checkout` | The launcher of a checkout found no compiled modules. Run `make build` there |
 | `compiled code not found in ...; install expipe again` | The same in an installation. Run `make install` again |
 | `Elixir ... is too old; install Elixir 1.18 or newer and make sure it comes first on PATH` | Often a version manager that selects another Elixir in this directory. Only a one-shot call says this. A warm call works until the expression uses JSON, and then fails with `module JSON is not available` |
-| `the compiled code in ... is incomplete or was built for a newer Erlang/OTP than N; build and install expipe again` | A file is missing, or `PATH` now has an older Erlang than the one that built expipe. Select the newer one, or run `make build` and `make install` again |
+| `the compiled code in ... is incomplete or was built for a newer Erlang/OTP than N; build and install expipe again` | A file is missing or belongs to another version of expipe (`EXPIPE_EBIN`?), or `PATH` now has an older Erlang than the one that built expipe. Select the newer one, or run `make build` and `make install` again |
 | `--check does not work with the launcher that has started this call, ...; the installation is incomplete, install expipe again` | The launcher is from an older version than the compiled code, during or after an installation that was stopped. The check did not run (status 2). Run `make install` again |
+| `Erlang/OTP N cannot pass on standard input in the way expipe needs; use Erlang/OTP 26 to 29` | This Erlang lacks a function that expipe reads the input with. Put a supported version first on `PATH` |
 | `cannot find the launcher expipe-oneshot; run 'make build' or install expipe again` | `bin/expipe` was copied or moved without the files that belong to it, or these are missing. Use it where `make build` or `make install` put it, or install again |
 | `elixir not found on PATH; install Elixir 1.18 or newer and make sure 'elixir' is on PATH` | See "elixir not found on PATH" below |
 | `cannot run .../expipe-oneshot: ...` | The launcher is there but the system does not start it; the end of the message says why, for example a missing execute permission. Install again |
@@ -316,7 +317,7 @@ its own; the others are in the lists.
 - [One-shot calls and large input](#one-shot-calls-and-large-input)
   - [SIGTERM while a one-shot call starts](#sigterm-while-a-one-shot-call-starts)
   - [A syntax error uses up the input on OTP 26 and 27](#a-syntax-error-uses-up-the-input-on-otp-26-and-27)
-  - [Large input is slow](#large-input-is-slow)
+  - [Large input needs time and memory](#large-input-needs-time-and-memory)
 - [Other plugins and platforms](#other-plugins-and-platforms)
 
 ### The line
@@ -437,44 +438,58 @@ time in which an interactive shell starts a process, so no setting changes it.
 
 ### One-shot calls and large input
 
-- On OTP 26 and 27, a stdin that is open but not readable (`expipe ... 0>file`)
-  makes a one-shot VM hang until Ctrl+C; OTP 29 reports it. A directory on stdin is
-  reported on every version.
+- In a build without the native client, a one-shot call is refused if the caller has all of
+  the descriptors 3 to 9 open: `cannot pass on standard input: descriptors 3 to 9 are all in
+  use`. Close one that is not needed, for example with `9<&-`.
+- A one-shot call can fail with `cannot read standard input: resource temporarily
+  unavailable` if another program sets the same input to non-blocking mode while expipe
+  reads it, and the input is a socket on Linux or a named pipe (`mkfifo`) on macOS. In a build
+  without the native client this also happens with a named pipe on macOS that is in this mode
+  from the start. Put `cat |` in front of the call: expipe then has a pipe of its own.
+- On Erlang/OTP 26 and 27 a one-shot call puts its stderr into blocking mode, and with it the
+  terminal or pipe that other programs share with it. This is what the Erlang VM does; from
+  OTP 28 on it does not. `2>FILE` avoids it.
+- An input as in the second point in non-blocking mode is read slowly, about 7 seconds for 1 MB. `cat |` helps
+  here, too.
 
 #### SIGTERM while a one-shot call starts
 
 SIGTERM (`kill`) should end a call at once, without output and with status 143. While the VM
-of a one-shot call boots, about the first quarter of a second, it can have another effect: the
-signal is ignored and the expression runs to its end, or the call ends with status 0 and
-messages of the VM. This was measured on macOS with OTP 29; other systems and versions were
-not measured. Warm calls are not affected, because the client is a small program of its own.
+of a one-shot call boots, there are two phases in which it does not:
 
-- **How to recognize it:** the call goes on after `kill`, or prints
-  `[notice] SIGTERM received - shutting down`. A status of 0 does not show then that the
-  expression ran.
-- **What to do:** send the signal again. Ctrl+C (SIGINT) works at any time.
+1. The Erlang VM ignores the signal: the expression runs to its end, with its normal status.
+2. The call ends with status 0 and a message of the VM, although nothing was evaluated.
+
+On macOS with OTP 29 the first one began about 80 ms after the call and took about 80 ms, and
+the second one took a few milliseconds; on Linux, in a container, the first one began within
+40 ms and ended about 120 ms after the call. These are no limits: a slow machine, or options
+for the VM that give it more to do, make them longer. What `ERL_AFLAGS` evaluates (`-eval`)
+runs in the second one. Warm calls are not affected, because the client is a small program of
+its own. [The design notes](DESIGN.md#sigterm-during-the-start) explain why this remains, and
+how to reproduce it.
+
+- **How to recognize it:** the call goes on after `kill`, or, rarely, prints
+  `SIGTERM received - shutting down`.
+- **What to do:** if the call is still there after a moment, send the signal again. Ctrl+C
+  (SIGINT) works at any time.
 
 #### A syntax error uses up the input on OTP 26 and 27
 
-On these versions the VM reads stdin from boot on, before expipe has parsed the expression. So
-a one-shot call with a syntax error, which evaluates nothing, can consume input that the next
-program on the same stdin was meant to read, as in `{ expipe 'Enum.map('; cat; } < file`.
-Calls that run one-shot because the runtime cannot be used are affected as well. `--help`,
-`--version` and wrong arguments are not, except an expression that consists only of Unicode
-whitespace.
+This happened in 0.1.0-rc.1, in one-shot calls: these versions of Erlang read stdin from boot
+on, before expipe has parsed the expression. So a call that evaluates nothing consumed input
+that the next program on the same stdin was meant to read, as in
+`{ expipe 'Enum.map('; cat; } < file`. Later versions leave it alone.
 
-- **How to recognize it:** expipe reports a syntax error (status 2), and the next program finds
-  its input empty or incomplete.
-- **What to do:** correct the expression and run the whole command again. Where that is not
-  possible, give each program its own redirection, or use OTP 29, on which the input was
-  untouched.
+- **What to do:** install a later version, or check the expression with other input first.
 
-#### Large input is slow
+#### Large input needs time and memory
 
 expipe reads all of its input into memory before it evaluates the expression. It is meant for
-input up to a few megabytes. In one-shot calls on one machine, 10 MB took 1.8 to 3.4 seconds and
-30 MB 8 to 12 seconds and up to 900 MB of memory; `awk` needed less than a second
-([figures](USAGE.md#larger-input)). The resident runtime was not measured with such input.
+input up to a few megabytes. Reading takes little time; dividing the text into lines and
+fields takes most of it. On one machine,
+one-shot calls with 10 MB took 0.4 to 1.7 seconds and with 30 MB 0.8 to 5.2 seconds and up to
+1 GB of memory; `awk` needed less than a second and 1 MB
+([figures](USAGE.md#larger-input)).
 
 - **How to recognize it:** the time and the memory grow with the size of the input, and
   nothing is printed before the end.

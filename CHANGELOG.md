@@ -28,6 +28,18 @@ have no dates: the date of a release is the date of its tag, listed on the
   not on `PATH`, and after `| COMMAND` the compiler's long explanation no longer stands in
   front of it ([details](docs/TROUBLESHOOTING.md#troubleshooting)).
 - `dbg()` shows the input as `input` instead of an internal name.
+- One-shot calls, which scripts use, read large input much faster: a call with 21 MB took 0.29
+  seconds instead of 4.2 (median, Apple M1 Pro, macOS, OTP 29), and calls with small input as
+  long as before
+  ([#10](https://github.com/patsch1/expipe/issues/10),
+  [figures](docs/USAGE.md#larger-input)). While an expression runs, the standard input of
+  the VM is now empty, as in the resident runtime.
+- A launcher and compiled code of different versions, for example with an old `EXPIPE_EBIN`,
+  are refused with status 127 if the code would not find the input.
+- In a build without the native client, a one-shot call that needs input is refused if the
+  caller has all of the descriptors 3 to 9 open. Some inputs in non-blocking mode (a socket on
+  Linux, a named pipe on macOS) are read slowly, or cannot be read if the mode changes during
+  the call ([details](docs/TROUBLESHOOTING.md#one-shot-calls-and-large-input)).
 
 ### Fixed
 
@@ -39,6 +51,19 @@ have no dates: the date of a release is the date of its tag, listed on the
   ([#11](https://github.com/patsch1/expipe/issues/11)).
 - `dbg()` no longer writes color codes into a file or a pipe
   ([details](docs/USAGE.md#look-at-intermediate-values)).
+- On OTP 26 and 27, a one-shot call with a syntax error, or with an expression of Unicode
+  whitespace only, no longer consumes the input that the next program was meant to read
+  ([#1](https://github.com/patsch1/expipe/issues/1)).
+- On OTP 26 and 27, a one-shot call whose stdin is open but not readable reports this
+  instead of hanging. A pipe that is open only for writing is reported on every release.
+- A one-shot call with an expression of Unicode whitespace only, or with a syntax error, ends
+  with status 2 also if stdin is a directory.
+- SIGTERM shortly before a one-shot call evaluates its expression ends the call with status
+  143 and without output, and no longer with status 0 and a message of the Erlang VM. This
+  is a part of the start only: earlier, while the VM boots, it still ignores the signal, or,
+  for a few milliseconds, ends with status 0
+  ([#2](https://github.com/patsch1/expipe/issues/2),
+  [details](docs/TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts)).
 
 ## [0.1.0-rc.1]
 

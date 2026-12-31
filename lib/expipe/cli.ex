@@ -10,7 +10,7 @@ defmodule Expipe.CLI do
   expression.
 
   `run/2` is the pure core, used by tests and by the resident runtime
-  (`Expipe.Runtime`); `main/1` wires it to the real standard streams and
+  (`Expipe.Runtime`); `one_shot/1` wires it to the real standard streams and
   halts the VM with the exit code.
 
   Exit codes: 0 success; 1 input, compile, evaluation or output error;
@@ -77,9 +77,23 @@ defmodule Expipe.CLI do
   @spec version() :: String.t()
   def version, do: @version
 
-  @doc "Runs the CLI on the real standard streams and halts with the exit code."
+  @doc """
+  Runs the CLI on the real standard streams and halts with the exit code.
+
+  The input is on the descriptor that `__EXPIPE_STDIN` tells. The launcher starts
+  only code that has this function, because the standard input of the VM is empty.
+  """
+  @spec one_shot([String.t()]) :: no_return()
+  def one_shot(argv), do: start(argv, &passed_input/0)
+
+  @doc """
+  The same with the input as the VM's standard input. Launchers of 0.1.0-rc.1
+  call this. `make install` replaces the launchers after the code.
+  """
   @spec main([String.t()]) :: no_return()
-  def main(argv) do
+  def main(argv), do: start(argv, &standard_input/0)
+
+  defp start(argv, input) do
     # The launcher starts the VM in the trusted ebin directory, because the
     # code path contains "." (see libexec/expipe-oneshot). Remove "." before
     # changing to the caller's directory so no module can be loaded from there.
@@ -91,25 +105,54 @@ defmodule Expipe.CLI do
     # stand in front of this code while expipe is being installed.
     check? = System.get_env("__EXPIPE_CHECK") == "1"
     System.delete_env("__EXPIPE_CHECK")
-    # Diagnostics are UTF-8 regardless of locale. Standard output shares its
-    # encoding with standard input, so it must stay latin1 (raw bytes, see the
-    # launcher) until Input.read/1 has read everything and switches it. What
-    # is printed there without reading, --help and --version, is ASCII.
+    # Diagnostics are UTF-8 regardless of locale.
     _ = :io.setopts(:standard_error, encoding: :unicode)
+    io = input.()
     # The VM would treat SIGTERM as a request for an orderly shutdown with
     # status 0 and a notice; die from the signal like any Unix command.
+    # The launcher does the same some milliseconds earlier. This one also counts for
+    # a VM that was started in another way.
     _ = :os.set_signal(:sigterm, :default)
 
     code =
       guard(:stderr, fn ->
         # Logger output goes to stderr, bounded like any other diagnostic.
         Log.configure()
-        run(argv, check: check?)
+        run(argv, [check: check?] ++ io)
       end)
 
     # Let the log handler write anything still queued before the VM stops.
     if code != @broken, do: Log.flush()
     System.halt(code)
+  end
+
+  # The options of run/2 for the input, and the encoding of the output.
+  defp passed_input do
+    number = System.get_env("__EXPIPE_STDIN")
+    System.delete_env("__EXPIPE_STDIN")
+    _ = :io.setopts(:standard_io, binary: true, encoding: :unicode)
+
+    # Not documented; Expipe.Input calls it.
+    if not function_exported?(:prim_file, :file_desc_to_ref, 2) do
+      print_line(
+        :standard_error,
+        "Erlang/OTP #{System.otp_release()} cannot pass on standard input " <>
+          "in the way expipe needs; use Erlang/OTP 26 to 29"
+      )
+
+      System.halt(@broken)
+    end
+
+    # Without a number standard input is closed.
+    [stdin: fn -> if number, do: Input.read({:fd, number}), else: {:ok, ""} end]
+  end
+
+  # Standard output shares its encoding with standard input, so it must stay latin1
+  # (raw bytes, set by that launcher) until Input.read/1 has read everything and
+  # switches it. What is printed without reading, --help and --version, is ASCII.
+  defp standard_input do
+    System.delete_env("__EXPIPE_STDIN")
+    []
   end
 
   # JSON came with Elixir 1.18. A look at the file does not load the module.
@@ -138,7 +181,9 @@ defmodule Expipe.CLI do
     # Set on the way here, but not by the caller. Without __EXPIPE_CWD the
     # launcher was not involved.
     if System.get_env("__EXPIPE_CWD") do
-      for name <- ["PATH", "OLDPWD"], not is_map_key(saved, name), do: System.delete_env(name)
+      for name <- ["PATH", "OLDPWD", "ELIXIR_ERL_OPTIONS"], not is_map_key(saved, name) do
+        System.delete_env(name)
+      end
     end
   end
 
@@ -304,12 +349,6 @@ defmodule Expipe.CLI do
       {:parse, {:error, :syntax, diags}} ->
         print_failure(stderr, expression, :syntax, diags)
         2
-
-      {:input, {:error, {:read, reason}}} ->
-        # The IO server only says :terminated; the filter in Expipe.Log
-        # kept the reader's real reason, such as :eisdir.
-        print_line(stderr, Input.format_error({:read, Log.io_error(:stdin) || reason}))
-        1
 
       {:input, {:error, reason}} ->
         print_line(stderr, Input.format_error(reason))

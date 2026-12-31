@@ -30,13 +30,13 @@ esac
 # assigns to one that it got from its environment. So the caller's values of all
 # names that are assigned below (first line; a test compares it with this file)
 # and by the script `elixir` (second line) travel as __EXPIPE_SAVED_NAME, and
-# Expipe.CLI.main/1 puts them back. `erl` also extends PATH, and `cd` sets
+# Expipe.CLI.one_shot/1 puts them back. `erl` also extends PATH, and `cd` sets
 # OLDPWD. Names that start with __EXPIPE_ are reserved for this.
 # SHELLOPTS: bash, as /bin/sh, takes its options from it if it is exported, and
 # writes every `set` back, also that of the script `elixir`. bash always has
-# this variable; main/1 puts it back only if it is exported.
-for __EXPIPE_NAME in SHELLOPTS PATH OLDPWD self link libexecdir fix base ebin elixir_path user_cwd blank \
-  ELIXIR_VERSION ERL ERL_EXEC MODE I E LENGTH S C VAL SELF SCRIPT_PATH ERTS_BIN; do
+# this variable; one_shot/1 puts it back only if it is exported.
+for __EXPIPE_NAME in SHELLOPTS PATH OLDPWD self link libexecdir fix base ebin elixir_path user_cwd blank stdin_fd \
+  ELIXIR_ERL_OPTIONS ELIXIR_VERSION ERL ERL_EXEC MODE I E LENGTH S C VAL SELF SCRIPT_PATH ERTS_BIN; do
   eval "unset __EXPIPE_SAVED_$__EXPIPE_NAME
     [ -z \"\${$__EXPIPE_NAME+x}\" ] ||
       export __EXPIPE_SAVED_$__EXPIPE_NAME=\"\$$__EXPIPE_NAME\""
@@ -92,7 +92,7 @@ command -v elixir >/dev/null 2>&1 ||
 # on OTP 26 and older, last on newer releases. A planted .beam file there
 # could be loaded instead of a module that is not loaded yet, even during VM
 # boot and even for standard library modules. So the VM starts in the
-# trusted ebin directory; Expipe.CLI.main/1 removes "." from the code path
+# trusted ebin directory; Expipe.CLI.one_shot/1 removes "." from the code path
 # and only then changes back to the caller's directory, __EXPIPE_CWD. The
 # shells that start erl reset PWD, so it is passed on as __EXPIPE_PWD. When
 # the current directory is gone (deleted) or cannot be resolved, the
@@ -140,16 +140,42 @@ without_expression() {
   esac
 }
 
-# The VM's terminal driver starts reading stdin during boot, on OTP 26 and 27
-# whether or not the CLI asks for it. A call that needs no input therefore gets
-# /dev/null, whatever stdin is. Syntax errors are found only in the VM.
+# The expression's input does not become the standard input of the VM: the
+# terminal driver of OTP 26 and 27 reads that from boot on, so a call that ends
+# with a syntax error would still consume it, and on every release it reads slowly.
+# The VM gets /dev/null instead and the input on another descriptor, which
+# Expipe.Input reads itself when the expression has been parsed. It is a duplicate,
+# not /dev/stdin opened again: that would start at offset 0 of a file on Linux.
+#
+# __EXPIPE_STDIN tells the VM the number. The native client has already made the
+# duplicate, above 9, and put its process, which is this one, in front of the number.
+# Without the client it is the first of 9 to 3 that is free. Descriptors that the
+# caller has opened stay as they are, because an expression can read them
+# (/dev/fd/3); every sh can redirect 3 to 9 and no higher ones. If all are in use,
+# the VM is not started: with the input as its standard input it could consume it
+# although the expression is wrong. A redirection of true, a regular builtin, fails
+# exactly when the descriptor is not open. With standard input closed (`<&-`) there
+# is no input: the VM opens /dev/null in its place.
+#
+# Whether the input can be read is found out in the VM, after the arguments and the
+# syntax, so that a usage error does not depend on it.
+stdin_fd=''
+case ${__EXPIPE_STDIN-} in
+  "$$:"*) __EXPIPE_STDIN=${__EXPIPE_STDIN#*:} ;;
+  *) unset __EXPIPE_STDIN ;;
+esac
 if without_expression "$@"; then
   exec </dev/null
-# On a directory the reader crashes, and OTP 26 and 27 then hang instead of
-# reporting it.
-elif [ -d /dev/stdin ]; then
-  printf 'expipe: cannot read standard input: illegal operation on a directory\n' >&2
-  exit 1
+  unset __EXPIPE_STDIN
+elif [ -z "${__EXPIPE_STDIN-}" ] && { true 3<&0; } 2>/dev/null; then
+  for stdin_fd in 9 8 7 6 5 4 3 ''; do
+    [ -n "$stdin_fd" ] && { true <&"$stdin_fd"; } 2>/dev/null || break
+  done
+  if [ -z "$stdin_fd" ]; then
+    printf 'expipe: cannot pass on standard input: descriptors 3 to 9 are all in use; close one of them, for example with 9<&-\n' >&2
+    exit 1
+  fi
+  export __EXPIPE_STDIN="$stdin_fd"
 fi
 
 # A crash dump could contain the input; never write one to the current directory.
@@ -160,29 +186,48 @@ export ERL_CRASH_DUMP_SECONDS
 # BREAK menu, which would otherwise read from the terminal.
 # +fnu: treat file names as UTF-8 even in a C/POSIX locale. On Linux Elixir
 # otherwise prints a latin1 "native name encoding" warning on every call.
-# -kernel standard_io_encoding latin1: the terminal driver passes stdin bytes
-# through unchanged. Under a UTF-8 locale OTP 27 otherwise decodes piped
-# input as UTF-8 before Expipe.Input reads it, so valid UTF-8 was rejected
-# or re-encoded. Expipe.Input.read/1 switches output to unicode after the end
-# of the input, not earlier: OTP 26 and 27 read stdin from boot on.
 # Expipe.CLI reports other modules that are missing or that this Erlang cannot
 # load, and an Elixir that is too old. It cannot do so for itself, so the second
 # expression does. The first one means
-#   if Expipe.CLI can be loaded, Expipe.CLI.main(argv), else :erlang.is_list(argv)
-# and main/1 never returns, so the second one is normally not even parsed. The
+#   if Expipe.CLI can be loaded and has one_shot/1, Expipe.CLI.one_shot(argv),
+#   else :erlang.is_list(argv)
+# and one_shot/1 never returns, so the second one is normally not even parsed. Code
+# of a version that reads its standard input has main/1 only. It would compute with
+# the empty input that the VM has there, so it must not run. The
 # first one has only calls of functions because `if`, `case`, `&` and the like
 # make the VM load more of the compiler, 2 to 3 ms in every call.
 # Everything after `--` reaches Expipe.CLI unchanged via System.argv/0; the
 # elixir script passes it behind -extra, so erl does not interpret it either.
+# ELIXIR_ERL_OPTIONS: SIGTERM must end the call with status 143. The VM would shut
+# down in order, with a notice and status 0. Expipe.CLI.one_shot/1 changes this, but only
+# this variable gets a switch in front of those that start Elixir, about 50 ms earlier.
+# The VM ignores a SIGTERM that comes before its kernel application has started, and
+# nothing can change that from here (docs/DESIGN.md). No spaces and no quotes: the
+# script `elixir` splits the value into words. If the caller's value begins with a word
+# that is no switch, that belongs to the switch before it: -expipe, which has no effect.
+ELIXIR_ERL_OPTIONS="-eval os:set_signal(sigterm,default). -expipe ${ELIXIR_ERL_OPTIONS-}"
+export ELIXIR_ERL_OPTIONS
 # +u: with an exported SHELLOPTS the script `elixir` would inherit nounset, and it
 # reads variables that are not set.
 set +u
-exec elixir --erl "+Bd +fnu -kernel standard_io_encoding latin1" \
+start_vm() {
+  exec elixir --erl "+Bd +fnu" \
   -pa "$ebin" \
   -e ':erlang.apply(
-  :proplists.get_value(:module, [:code.ensure_loaded(Expipe.CLI)], :erlang),
-  :proplists.get_value(:erlang.element(1, :code.ensure_loaded(Expipe.CLI)), [module: :main], :is_list),
+  :proplists.get_value({:erlang.element(1, :code.ensure_loaded(Expipe.CLI)), :erlang.function_exported(Expipe.CLI, :one_shot, 1)}, [{{:module, true}, Expipe.CLI}], :erlang),
+  :proplists.get_value(:erlang.function_exported(Expipe.CLI, :one_shot, 1), [true: :one_shot], :is_list),
   [System.argv()])' \
   -e '
 IO.puts(:stderr, "expipe: the compiled code in #{File.cwd!()} is incomplete or was built for a newer Erlang/OTP than #{System.otp_release()}; build and install expipe again")
 System.halt(127)' -- "$@"
+}
+
+# The redirections belong to this command, not to an `exec` of its own, because
+# some shells close descriptors above 2 that `exec` opened when they start a program.
+if [ -n "$stdin_fd" ]; then
+  eval "start_vm \"\$@\" $stdin_fd<&0 </dev/null"
+elif [ -n "${__EXPIPE_STDIN-}" ]; then
+  start_vm "$@" </dev/null
+else
+  start_vm "$@"
+fi

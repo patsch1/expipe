@@ -324,7 +324,7 @@ of the caller, in a warm and in a one-shot call. The exceptions:
 | `SHELLOPTS` | the caller's | the caller's; if `/bin/sh` is bash, with `posix` and bash's default options added |
 | other variables that `/bin/sh` manages itself, see below | the caller's | missing, or the value of `/bin/sh` |
 | `PATH` that is not valid UTF-8 | such a request runs one-shot | the caller's behind the directories that serve to start the VM |
-| `__EXPIPE_CWD`, `__EXPIPE_PWD`, `__EXPIPE_CHECK`, `__EXPIPE_NAME`, `__EXPIPE_SAVED_*` | the caller's | reserved for the launcher and never visible; do not set them (a `__EXPIPE_SAVED_X` of the caller can set `X`) |
+| `__EXPIPE_CWD`, `__EXPIPE_PWD`, `__EXPIPE_CHECK`, `__EXPIPE_NAME`, `__EXPIPE_STDIN`, `__EXPIPE_SAVED_*` | the caller's | reserved for the launcher and the native client and never visible; do not set them (a `__EXPIPE_SAVED_X` of the caller can set `X`) |
 
 The variables that `/bin/sh` manages itself are different only if the caller has
 exported them. They have lost the caller's value before the first line of the
@@ -349,7 +349,9 @@ stderr, and with `allexport` bash 3.2 prints `SHELLOPTS: readonly variable`. Wit
 
 macOS adds `__CF_USER_TEXT_ENCODING` to the environment of some programs.
 Other variables of a one-shot call that are not valid UTF-8 are inherited as
-they are, unless they have a name that the launcher or the script `elixir` uses.
+they are, unless they have a name that the launcher or the script `elixir` uses, among
+them `ELIXIR_ERL_OPTIONS`: the VM takes the bytes for Latin-1, and programs that the
+expression starts get the same characters in UTF-8.
 
 ## Lifecycle
 

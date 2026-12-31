@@ -16,7 +16,7 @@ development version from before the first public one.
 | Resident runtime | `lib/expipe/runtime.ex`, `lib/expipe/runtime/` | Socket, single execution slot, context, output devices, limits |
 | CLI | `lib/expipe/cli.ex` | Arguments, orchestration, exit codes, diagnostics |
 | Evaluation | `lib/expipe/eval.ex` | Parse, validate, evaluate `input \|> EXPRESSION` |
-| Input | `lib/expipe/input.ex` | Read stdin to EOF as bytes, validate UTF-8 |
+| Input | `lib/expipe/input.ex` | Read the input to EOF as bytes, validate UTF-8 |
 | Helpers | `lib/expipe/helpers.ex` | `lines/1`, `json/1`, `to_json/1` |
 | Rendering | `lib/expipe/render.ex` | Result to output text |
 | Logging | `lib/expipe/log.ex` | Logger to stderr with bounded one-line output; IO driver failure reasons |
@@ -257,8 +257,8 @@ resolves its own path through symlinks without `readlink -f`, then looks for
 the compiled code in `$EXPIPE_EBIN`, `<libexec>/../ebin`
 (installed) and `<libexec>/../_build/prod/lib/expipe/ebin` (checkout). It exits
 127 when the code or `elixir` is missing. It runs
-`elixir --erl "+Bd +fnu -kernel standard_io_encoding latin1" -pa EBIN -e
-EXPR -- ARGS`, where EXPR calls `Expipe.CLI.main/1`. Mix is never started, so there is
+`elixir --erl "+Bd +fnu" -pa EBIN -e
+EXPR -- ARGS`, where EXPR calls `Expipe.CLI.one_shot/1`. Mix is never started, so there is
 no project discovery and no dependency resolution per call.
 
 **A broken or unsuitable installation.** The usual cause is a version manager that
@@ -267,19 +267,28 @@ promise to load code compiled for a newer release. One-shot calls report this in
 one line with the remedy and exit 127. There is no check that costs time on every
 call:
 
-- `main/1` looks for the file of the `JSON` module (about 0.02 ms). Without it
+- `one_shot/1` looks for the file of the `JSON` module (about 0.02 ms). Without it
   Elixir is older than 1.18.
 - An undefined function of a module of expipe is caught where all other errors
   are. `Expipe.Helpers` and `Expipe.Render`, which every call needs anyway, are
   loaded before the input is read, so that the call fails before the expression runs.
 - If `Expipe.CLI` itself cannot be loaded, a second `-e` expression in the launcher
-  says so. It is not even parsed otherwise, because `main/1` never returns. The
+  says so. It is not even parsed otherwise, because `one_shot/1` never returns. The
   first one consists of function calls only: `if`, `case` or a capture at this
   place costs 2 to 3 ms per call, because the VM loads more of the compiler for it.
-  A test compares the loaded modules with those of a plain call of `main/1`. Before
+  A test compares the loaded modules with those of a plain call of `one_shot/1`. Before
   Elixir 1.20 it allows one more, the small `elixir_utils`, which Elixir needs to
   compile any call of a function of `:erlang`: every call that evaluates an expression
   loads it anyway, so it only comes earlier.
+
+- The same expression finds out whether the code has `one_shot/1`. Code of 0.1.0-rc.1 has
+  only `main/1`, which reads the VM's standard input. That is empty with this launcher, so
+  such code, for example behind an old `EXPIPE_EBIN`, would compute with empty input and
+  report success. It is refused with the same line. The other way round works: `main/1` is
+  still there for a launcher that passes the input as standard input, because `make
+  install` replaces the code first and the launchers last.
+- `one_shot/1` looks whether Erlang has the function that reads from a descriptor
+  ([below](#input-and-output)), and otherwise says so in one line, with status 127.
 
 The error handler is shared with the resident runtime, but the runtime has loaded
 its modules before the first call and does not look for `JSON`, and a missing
@@ -302,12 +311,12 @@ modes. A shell gets in the way: when a script assigns to a variable that it got
 from its environment, `sh` exports the new value. With `MODE` or `base` exported,
 the expression saw values of the script `elixir` or of the launcher; `erl` extends
 `PATH`. So before its first assignment the launcher copies the caller's values of
-all names that it and `elixir` use to `__EXPIPE_SAVED_NAME`, and `main/1` puts them
+all names that it and `elixir` use to `__EXPIPE_SAVED_NAME`, and `one_shot/1` puts them
 back and removes the copies. That takes no process. The names are a list in the
 launcher; a test compares it with the variables the launcher assigns, but a future
 `elixir` script could use others. A `PATH` that is not UTF-8 is not put back,
 because the VM could only set it re-encoded. To tell it from a `PATH` with
-characters such as `ü`, `main/1` runs one `sh`, only for a `PATH` whose characters
+characters such as `ü`, `one_shot/1` runs one `sh`, only for a `PATH` whose characters
 are all in Latin-1 and not all in ASCII. `SHELLOPTS`, if exported, carries every
 `set` of a script into the next one when `/bin/sh` is bash: `nounset` of the launchers
 made `elixir` fail, and `errexit` of `elixir` reached the programs of the expression.
@@ -315,26 +324,39 @@ So both launchers turn `nounset` off before they start `elixir`, and the one-sho
 launcher saves this variable too. Reserved names instead of `EXPIPE_...`
 keep the launcher's variables apart from those of a user.
 
-Two checks run in the launcher because the VM cannot make them: with
+One check runs in the launcher because the VM cannot make it: with
 descriptor 1 closed, the VM opens `/dev/null` in its place, so every write
 would succeed; `true 3>&1` (a builtin, no extra process) fails exactly when
 descriptor 1 is not open, and the launcher exits 1 with `expipe: cannot write
-to standard output`. A directory on stdin crashes the terminal driver's
-reader during boot, and OTP 26 and 27 then hang; `[ -d /dev/stdin ]` catches
-it before the VM starts. A descriptor that is open but not readable
-(`0>file`) cannot be tested from `sh`; OTP 29 reports it, OTP 26 and 27 hang.
+to standard output`.
 
-For `--help`, `--version` and usage errors the launcher gives the VM `/dev/null`
-as stdin, because OTP 26 and 27 read stdin from boot on, whether or not the CLI
-asks for it. This comes before the check for a directory, so these calls work with
-any stdin. The launcher's function `without_expression` repeats the rules of
-`parse_args/1` in `lib/expipe/cli.ex` for this, and a test compares the two. In
-doubt the VM gets the input: an expression that is blank only by Unicode's rules
-is a usage error that the launcher does not see. Syntax errors are found only by
-the parser in the VM, so on OTP 26 and 27 such a call can consume input that it
-does not need; measured on 26.2.5.21 and 27.3.4.16 with a file and a pipe. On
-29.1.1 it did not. This is a [known
-limitation](TROUBLESHOOTING.md#a-syntax-error-uses-up-the-input-on-otp-26-and-27).
+**The input is not the VM's standard input.** The VM gets `/dev/null` there, and a
+duplicate of the caller's descriptor 0 on another number, which `__EXPIPE_STDIN` tells
+`one_shot/1`. Two reasons:
+
+- OTP 26 and 27 read standard input from boot on, whether or not somebody asks for it.
+  A call with a syntax error, which only the parser in the VM can find, consumed input
+  that the next program was meant to read, and an unreadable stdin made the VM hang.
+- Every release reads standard input at most 1 KiB at a time.
+
+A descriptor that the caller has opened is never replaced, because an expression can
+read it (`File.read!("/dev/fd/3")`). The native client makes the duplicate, on a free
+number above 9. It puts its process number in front, which the launcher has inherited by
+`exec`, so that a value left over from another program is not taken for it. In a build
+without the client the launcher takes the first of 9 to 3 that is free; there is no higher
+number in POSIX `sh`. If all seven are in use it exits 1 and says so, before the VM starts.
+With the input as its standard input the VM would lose it on OTP 26 and 27 whenever the
+expression turns out to be wrong. In the launcher alone the redirections belong to the
+command that starts `elixir`: some shells close descriptors that a separate `exec 9<&0`
+has opened.
+
+For `--help`, `--version` and usage errors the launcher passes no input at all. The
+launcher's function `without_expression` repeats the rules of `parse_args/1` in
+`lib/expipe/cli.ex` for this, and a test compares the two. In doubt the VM gets the
+descriptor, and does not read it: an expression that is blank only by Unicode's rules
+is a usage error that the launcher does not see. For the same reason the launcher does not
+judge the input itself, not even a directory. Whether it can be read is found out last, so
+usage and syntax errors do not depend on it.
 
 So the launcher and the compiled code must agree on what a call without an expression is.
 During an upgrade they can come from two versions. `make install` writes the launchers last,
@@ -348,7 +370,7 @@ CLI refuses a check with status 2 before anything is evaluated.
 - **Current directory.** Erlang's code path contains `.`; on OTP 26 and
   older it comes first, and a planted `.beam` file in the current directory
   could be loaded even during VM boot. The launcher therefore starts the VM
-  in the trusted ebin directory; `Expipe.CLI.main/1` removes `.` from the code
+  in the trusted ebin directory; `Expipe.CLI.one_shot/1` removes `.` from the code
   path and only then changes to the caller's directory (passed as
   `__EXPIPE_CWD`, with the logical `PWD` as `__EXPIPE_PWD`). `~/.erlang` is still
   read, as for any Erlang program. When the caller's directory no longer
@@ -359,14 +381,80 @@ CLI refuses a check with status 2 before anything is evaluated.
 - **Ctrl+C.** `+Bd` makes SIGINT stop the VM at once instead of opening the
   BREAK menu, which would read from the terminal.
 - **SIGTERM.** The VM handles SIGTERM as `init:stop/0`: a notice and exit 0.
-  `Expipe.CLI.main/1` calls `:os.set_signal(:sigterm, :default)`, so the VM
-  dies from the signal (143 in a shell) without output.
+  `:os.set_signal(:sigterm, :default)` restores the default action, so the VM dies from
+  the signal (143 in a shell) without output. The launcher has this evaluated as early
+  as a switch can, and `one_shot/1` does it again; see [SIGTERM during the
+  start](#sigterm-during-the-start).
 - **Encodings.** `+fnu` treats file names as UTF-8 in any locale.
-  `-kernel standard_io_encoding latin1` makes the terminal driver pass stdin
-  bytes through unchanged; without it OTP 27 decodes piped input as UTF-8
-  under a UTF-8 locale and valid input was rejected. Input and output share
-  this setting, and OTP 26 and 27 read stdin from boot on, so the CLI switches
-  output to unicode only after the end of the input.
+  The input does not pass through the VM's terminal driver, which decodes it, so
+  output is switched to unicode at once.
+
+### SIGTERM during the start
+
+One process passes through all of the start: the native client, the launcher, the script
+`elixir`, the script `erl` and the VM replace each other with `exec`, so the caller's `$!`
+stays valid. Who handles a SIGTERM depends on the moment. The times are from macOS with
+OTP 29, in steps of 10 ms with three calls each, for a call that takes about 220 ms:
+
+| Phase | From | SIGTERM |
+| --- | --- | --- |
+| Client, launcher, `elixir`, `erl` | 0 ms | Default action: status 143 |
+| The VM has installed its handler; its process `erl_signal_server` does not exist yet | 70 to 80 ms | The C code of the VM finds no receiver and drops the signal. The expression runs, status 0 |
+| `erl_signal_server` runs, with the standard handler | about 160 ms | `init:stop/0`: a notice on the terminal, status 0, although nothing was evaluated |
+| `os:set_signal(sigterm, default)` | 210 ms before, now 160 to 170 ms | Default action: status 143 |
+
+These are observations and no bounds: each phase lasts as long as the VM needs for what it
+does in it, for example to read a file that a switch names.
+
+The third phase was the worse one, because it reported success for a call that did nothing.
+The launcher now shortens it to a few milliseconds: it puts `-eval
+os:set_signal(sigterm,default).` in front of the caller's `ELIXIR_ERL_OPTIONS`, the only
+place in front of the switches that start Elixir. Only `ERL_AFLAGS` comes before it: what
+that evaluates runs in the third phase. `one_shot/1` puts the variable back. This
+loads two modules earlier that every evaluation loads anyway: the median of 80 calls went
+from 217.9 to 219.1 ms, which is within the spread.
+
+On Linux, in a container with OTP 26 and 29, the same phases follow each other faster: in steps
+of 20 ms with two calls each, the second began within the first 40 ms, and the fourth now
+begins at about 120 to 140 ms instead of 180 to 200 ms.
+
+The second phase remains, and the short rest of the third, as a [known
+limitation](TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts). A dropped signal
+leaves no trace that `one_shot/1` could look for, and no switch of `erl` keeps the VM from
+installing its handler.
+
+Both phases can be held without guessing a delay. In the second one the VM waits here for the
+end of its configuration, which comes after the signal. `exec` returns when the VM has opened
+the FIFO. This prints `ran` and 0:
+
+```sh
+mkfifo boot.config
+ERL_AFLAGS="-config $PWD/boot.config" expipe --one-shot 'then(fn _ -> "ran" end)' </dev/null &
+exec 6>boot.config
+kill -TERM $!
+printf '[].\n' >&6; exec 6>&-
+wait $!; echo $?
+```
+
+In the third one it evaluates a switch that comes before that of the launcher. This prints 0,
+`held` and `SIGTERM received - shutting down`:
+
+```sh
+ERL_AFLAGS='-eval io:write(held),timer:sleep(10000).' \
+  expipe --one-shot 'then(fn _ -> "ran" end)' </dev/null >out &
+until [ -s out ]; do sleep 0.02; done
+kill -TERM $!
+wait $!; echo $?; cat out
+```
+
+With `ELIXIR_ERL_OPTIONS` instead of `ERL_AFLAGS` the second example ends with 143, because
+the switch of the launcher comes first. The other ways were not taken:
+
+| Alternative | Effect | Why not |
+| --- | --- | --- |
+| A boot script of our own that restores the default action as soon as the modules of the kernel are loaded | A prototype shortened the second phase to about 40 ms and removed the third | It contains the versions of the installed Erlang, so it must be made for each and be replaced with it; an old one keeps the VM from starting. It does not close the window |
+| The launcher stays as the parent, takes the signal and ends the VM | Closes the window | Two processes for every call. `$!` is no longer the VM: SIGKILL or a resource limit for it leaves the VM running |
+| The native client blocks the signal until the VM can take it | None | The VM has no function to unblock it, so it would never arrive. There is a build without the client, too |
 
 ## Resident runtime
 
@@ -758,10 +846,58 @@ version of the protocol. That is not worth it for the colors of a debugging aid.
 
 ## Input and output
 
-`Expipe.Input` reads stdin to EOF in latin1 binary mode, which on the BEAM
-means "bytes unchanged", then switches the device to unicode for the output,
-and validates UTF-8, reporting the offset of the first invalid byte instead of
-echoing data.
+`Expipe.Input` reads the input to EOF as bytes and validates UTF-8, reporting the
+offset of the first invalid byte instead of echoing data. In a one-shot call it reads
+the [descriptor of the launcher](#one-shot-launcher), after the arguments and the
+syntax have been checked. These ways to read were compared on macOS with OTP 29, for
+21 MB, without the start of the VM:
+
+| Way | 21 MB | Correct for every kind of input? |
+| --- | --- | --- |
+| Standard IO server (`IO.binread(:stdio, :eof)`), as before | 3.9 s | Yes, but OTP 26 and 27 read too early |
+| Raw file opened as `/dev/fd/N` | 8 to 26 ms | No. On Linux this opens a file again: it starts at offset 0 instead of where the caller has stopped, and needs the permission to open it |
+| Port on the descriptor (`{:fd, N, N}`) | 15 ms (pipe) | No. On macOS it never sees the end of a file or a FIFO, and stops within a FIFO; on both systems it waits forever on a descriptor that is not open for reading |
+| Raw file made from the descriptor (`:prim_file.file_desc_to_ref/2`) | 6 to 30 ms | Yes, if the descriptor is in blocking mode, or no more is read than is there |
+| `cat` as a helper process | not measured | One more process per call, and the VM closes the descriptor in its child processes |
+
+So the last but one is used. The function is not documented. It has been the same in the
+sources of OTP 26 to 29; the tests of the one-shot input fail if a release changes it, and
+without it every one-shot call ends with a message and status 127.
+
+A file is read from the current position in one piece of what is left, at most 256 MiB. A
+read returns less than it was asked for only at the end, so nothing is read after that: at
+a terminal it would take a second Ctrl+D.
+
+**Streams that are shared.** Non-blocking mode (`O_NONBLOCK`) belongs to the pipe, socket or
+terminal that is open, not to the descriptor. Another program that has it open can have set
+it, or do so during the call. In this mode `:file.read/2` fails when it does not get all it
+was asked for, and drops the part that it has read. To change the mode, as a port on the
+descriptor does, would change it for the other program, too, and nothing could put it back
+if a signal ends the call. So expipe never changes it, and reads in a way that depends on
+the kind of input:
+
+| Input | Linux | macOS |
+| --- | --- | --- |
+| Pipe | Opened again as `/proc/self/fd/N`: this gives an open file of its own, in blocking mode | Its size (`fstat`) is what there is to read: just that is read, or one byte to wait for more |
+| Terminal | as a pipe | Opened again as `/dev/ttysNNN` or `/dev/tty` |
+| Socket | cannot be opened again: in pieces of 64 KiB in blocking mode, which `/proc/self/fdinfo/N` tells, else byte by byte | as a pipe |
+| FIFO | as a pipe | neither is possible: in pieces of 64 KiB in blocking mode, else byte by byte. Only the native client can ask for the mode, and marks it with a `+` in `__EXPIPE_STDIN` |
+
+This is about the input. On OTP 26 and 27 the VM puts its standard error into blocking mode,
+so a terminal that is both ends up in this mode, as in 0.1.0-rc.1.
+
+A read of one byte loses nothing if it fails; expipe then asks again every 10 ms. Byte by
+byte takes about 7 seconds for 1 MB. What remains are a socket on Linux and a FIFO on macOS
+that become non-blocking while they are read, and on macOS a FIFO in this mode in a build
+without the client: there the call can fail with `resource temporarily unavailable`
+([known limitation](TROUBLESHOOTING.md#one-shot-calls-and-large-input)). It never computes
+with a part of the input. On Linux a FIFO is opened for writing as well for a moment, because
+to open it for reading waits for a writer if there is none any more.
+
+A launcher of 0.1.0-rc.1 passes the input as standard input. For it `Expipe.Input` still reads
+the standard IO server in latin1 binary mode, which on the BEAM means "bytes unchanged", and
+then switches the device to unicode for the output.
+
 `Expipe.Render` prints valid UTF-8 strings as plain text (newline appended
 only when missing) and everything else with `inspect/2` (pretty, width 80, no
 limits, no colors, integer lists as lists, `safe: false`). With `safe: false`

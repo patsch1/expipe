@@ -30,6 +30,9 @@ defmodule Expipe.Input do
   # A stream in non-blocking mode that is empty is asked again after this time (ms).
   @wait 10
 
+  # More than a message of a socket can have.
+  @message 8_388_608
+
   # Not documented. Erlang/OTP 26 to 29 have it; Expipe.CLI.one_shot/1 looks.
   @compile {:no_warn_undefined, {:prim_file, :file_desc_to_ref, 2}}
 
@@ -39,12 +42,14 @@ defmodule Expipe.Input do
   # :stdio is an Elixir alias; the Erlang :io functions need the real name.
   def read(:stdio), do: read(:standard_io)
 
-  # A "+" after the number: the native client saw that it is in non-blocking mode.
+  # After the number the native client tells what it saw: "+" non-blocking mode, "s" a
+  # stream socket.
   def read({:fd, number}) do
-    [fd | plus] = :binary.split(number, "+")
+    [fd | _] = :binary.split(number, ["+", "s"])
     fd = :erlang.binary_to_integer(fd)
+    seen = {:binary.match(number, "+") != :nomatch, :binary.match(number, "s") != :nomatch}
 
-    with {:error, reason} <- read_fd(fd, plus != []), do: {:error, {:read, reason}}
+    with {:error, reason} <- read_fd(fd, seen), do: {:error, {:read, reason}}
   end
 
   def read(device) do
@@ -66,7 +71,7 @@ defmodule Expipe.Input do
   # The descriptor itself is read, at its current position. Opening /dev/fd/N does
   # the same on macOS, but on Linux it opens a file again, at offset 0. The file made
   # here owns the descriptor and closes it.
-  defp read_fd(fd, nonblocking?) do
+  defp read_fd(fd, seen) do
     with {:ok, file} <- :prim_file.file_desc_to_ref(fd, [:binary]),
          {:ok, info} <- :file.read_file_info(file) do
       # The record #file_info{}: size, type, ...
@@ -74,7 +79,7 @@ defmodule Expipe.Input do
         case elem(info, 2) do
           :directory -> {:error, :eisdir}
           :regular -> read_file(file, elem(info, 1))
-          _ -> read_stream(file, fd, info, nonblocking?)
+          _ -> read_stream(file, fd, info, seen)
         end
 
       :file.close(file)
@@ -108,10 +113,112 @@ defmodule Expipe.Input do
   # for more than there is fails, and drops what it has. So either the stream is opened
   # again, which gives an open file with a mode of its own, or no more is read than
   # is there.
-  defp read_stream(file, fd, info, nonblocking?) do
-    case :os.type() do
-      {:unix, :linux} -> read_linux(file, fd)
+  defp read_stream(file, fd, info, {nonblocking?, stream?}) do
+    linux? = :os.type() == {:unix, :linux}
+
+    case {Bitwise.band(elem(info, 7), 0o170000) == 0o140000, linux?} do
+      {true, _} -> read_socket(file, fd, linux?, nonblocking?, stream?)
+      {_, true} -> read_linux(file, fd)
       _ -> read_bsd(file, info, nonblocking?)
+    end
+  end
+
+  # A socket cannot be opened again, and one that is not a stream has messages: a read
+  # that asks for less than the next message drops the rest of it. So nothing small may be
+  # read to wait for more. The type is known only if the native client has seen a stream.
+  # An empty message is the end, as for every program that calls read(2).
+  defp read_socket(file, _, false, _, true), do: read_available(file, [])
+
+  defp read_socket(file, fd, linux?, nonblocking?, stream?) do
+    cond do
+      socket_nonblocking?(fd, linux?, nonblocking?) -> receive_all(fd, linux?)
+      stream? -> read_all(file, @chunk, [])
+      true -> read_messages(file)
+    end
+  end
+
+  # The client's descriptors are above 9. For those of the launcher there is no other way
+  # on macOS than to ask lsof, which is a part of the system; -b -w keep it from looking at
+  # file systems. A wrong "no" gives an error later, not a part of the input.
+  defp socket_nonblocking?(fd, true, seen?) do
+    case open_flags(fd) do
+      {:ok, flags} -> Bitwise.band(flags, 0o4000) != 0
+      _ -> seen?
+    end
+  end
+
+  defp socket_nonblocking?(fd, false, seen?) when fd > 9, do: seen?
+
+  defp socket_nonblocking?(fd, false, _) do
+    command = "/usr/sbin/lsof -b -w -a -p #{:os.getpid()} -d #{fd} +fg -F G 2>/dev/null"
+
+    with [_, flags] <- :binary.split(:erlang.list_to_binary(:os.cmd(~c"#{command}")), "G0x"),
+         {flags, _} <- Integer.parse(flags, 16) do
+      Bitwise.band(flags, 4) != 0
+    else
+      _ -> false
+    end
+  end
+
+  # In blocking mode one read takes message after message until the end. If it comes back
+  # full, the last message may have been cut.
+  defp read_messages(file) do
+    case :file.read(file, @large) do
+      {:ok, data} when byte_size(data) < @large -> {:ok, data}
+      {:ok, _} -> {:error, :emsgsize}
+      :eof -> {:ok, ""}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # In non-blocking mode :file.read/2 cannot take a whole message without the danger of
+  # losing it. The module :socket can, and it can wait. It puts a socket into non-blocking
+  # mode when it takes it over, which changes nothing here, and into blocking mode when it
+  # closes it. So the process that owns it stays until the VM ends.
+  defp receive_all(fd, linux?) do
+    reader = self()
+
+    {pid, monitor} =
+      spawn_monitor(fn ->
+        send(reader, {self(), receive_from(fd, linux?)})
+        Process.sleep(:infinity)
+      end)
+
+    receive do
+      {^pid, result} ->
+        Process.demonitor(monitor, [:flush])
+        result
+
+      {:DOWN, ^monitor, _, _, _} ->
+        {:error, :enotsup}
+    end
+  end
+
+  # macOS cannot tell the domain of a socket. It matters for addresses only.
+  defp receive_from(fd, linux?) do
+    options = if linux?, do: %{}, else: %{domain: :local, protocol: :default}
+
+    with {:ok, socket} <- :socket.open(fd, Map.put(options, :dup, true)),
+         do: receive_messages(socket, [])
+  end
+
+  # The copy frees the rest of the large buffer.
+  defp receive_messages(socket, chunks) do
+    case :socket.recvmsg(socket, @message, 0, [], :infinity) do
+      {:ok, %{iov: iov, flags: flags}} ->
+        data = :erlang.iolist_to_binary(iov)
+
+        cond do
+          :trunc in flags -> {:error, :emsgsize}
+          data == "" -> {:ok, join(chunks)}
+          true -> receive_messages(socket, [:binary.copy(data) | chunks])
+        end
+
+      {:error, :closed} ->
+        {:ok, join(chunks)}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -133,7 +240,7 @@ defmodule Expipe.Input do
       result
     else
       {:readable, false} -> {:error, :ebadf}
-      # A socket, /dev/null, a terminal or pipe of another user.
+      # /dev/null, a terminal or pipe of another user.
       {:opened, flags, _} when Bitwise.band(flags, 0o4000) != 0 -> read_bytes(file, [])
       # Blocking, or no /proc.
       _ -> read_all(file, @chunk, [])
@@ -149,13 +256,13 @@ defmodule Expipe.Input do
     end
   end
 
-  # macOS tells as the size of a pipe or socket how much there is to read. Of a FIFO
+  # macOS tells as the size of a pipe or stream socket how much there is to read. Of a FIFO
   # it does not, and a terminal can be opened again. #file_info{}: device numbers.
   defp read_bsd(file, info, nonblocking?) do
     case {elem(info, 2), elem(info, 9)} do
       {:device, _} -> read_device(file, elem(info, 10), nonblocking?)
-      # A pipe has no device, a socket -1.
-      {_, device} when device in [0, 0xFFFFFFFF] -> read_available(file, [])
+      # A pipe has no device.
+      {_, 0} -> read_available(file, [])
       _ when nonblocking? -> read_bytes(file, [])
       _ -> read_all(file, @chunk, [])
     end

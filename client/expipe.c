@@ -262,20 +262,25 @@ static bool find_launcher(const char *argv0, const char *name,
  * descriptor of its own. sh can only name 3 to 9, and the caller can have opened all
  * of them, so the client makes the duplicate, above 9. __EXPIPE_STDIN tells its
  * number and the process, which stays the same: so the launcher can tell it from a
- * value that somebody has inherited. "+" says that the input is in non-blocking
- * mode, which the VM cannot find out everywhere. Without a duplicate (stdin closed,
- * no number left) the launcher does what it does without a client. */
+ * value that somebody has inherited. Two things that the VM cannot find out
+ * everywhere follow: "+" if the input is in non-blocking mode, "s" if it is a stream
+ * socket, which has no messages. Without a duplicate (stdin closed, no number left)
+ * the launcher does what it does without a client. */
 static void pass_stdin(void)
 {
     char value[64];
+    int type = 0;
+    socklen_t size = sizeof type;
     int flags = fcntl(STDIN_FILENO, F_GETFL);
     int fd = fcntl(STDIN_FILENO, F_DUPFD, 10);
 
     (void)unsetenv("__EXPIPE_STDIN");
     if (fd == -1)
         return;
-    (void)snprintf(value, sizeof value, "%ld:%d%s", (long)getpid(), fd,
-                   flags != -1 && (flags & O_NONBLOCK) != 0 ? "+" : "");
+    (void)snprintf(value, sizeof value, "%ld:%d%s%s", (long)getpid(), fd,
+                   flags != -1 && (flags & O_NONBLOCK) != 0 ? "+" : "",
+                   getsockopt(STDIN_FILENO, SOL_SOCKET, SO_TYPE, &type, &size) == 0 &&
+                   type == SOCK_STREAM ? "s" : "");
     if (setenv("__EXPIPE_STDIN", value, 1) != 0)
         (void)close(fd);
 }

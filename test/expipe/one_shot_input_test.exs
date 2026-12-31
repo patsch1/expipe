@@ -194,6 +194,93 @@ defmodule Expipe.OneShotInputTest do
     end
   end
 
+  # A socket that keeps the borders of messages: a read that asks for less than a
+  # message drops the rest of it. MODE as above; WHEN: `before` sends everything at
+  # once, `later` when the call is waiting, and then each message when the one before
+  # has been taken. SIZES: of the messages, the first is made of a, the second of b.
+  # The socket stays open, except with `close` as the last of SIZES.
+  @messages ~S"""
+  use strict; use Fcntl; use Socket;
+  my ($kind, $mode, $when, $sizes, @call) = @ARGV;
+  my $type = $kind eq 'dgram' ? SOCK_DGRAM : SOCK_SEQPACKET;
+  socketpair(my $r, my $w, AF_UNIX, $type, PF_UNSPEC) or die "socketpair: $!";
+  sub mode { fcntl($r, F_GETFL, 0) & O_NONBLOCK ? 'non-blocking' : 'blocking' }
+  if ($mode eq 'non-blocking') { fcntl($r, F_SETFL, fcntl($r, F_GETFL, 0) | O_NONBLOCK) or die }
+  my $pid = fork; defined $pid or die;
+  if (!$pid) { close $w; open STDIN, '<&', $r or die; close $r; exec @call or die }
+  my $letter = 'a';
+  select undef, undef, undef, 0.6 if $when eq 'later';
+  for (split /,/, $sizes) {
+    if ($_ eq 'close') { close $w; last }
+    defined send($w, $letter++ x $_, 0) or die "send: $!";
+    next if $when eq 'before';
+    while (1) {
+      my $v = ''; vec($v, fileno($r), 1) = 1;
+      last if !select($v, undef, undef, 0);
+      select undef, undef, undef, 0.01;
+    }
+    select undef, undef, undef, 0.05;
+  }
+  waitpid $pid, 0;
+  printf "status=%d signal=%d %s\n", $? >> 8, $? & 127, mode();
+  """
+
+  defp messages(d, exe, args) do
+    script = ~S(expr=$1 sender=$2; shift 2; perl -e "$sender" "$@" ) <> exe <> ~S( "$expr")
+    sh(script, ["then(&{byte_size(&1), :erlang.crc32(&1)})", @messages | args], dir: d)
+  end
+
+  defp received(sizes) do
+    data = for {n, i} <- Enum.with_index(sizes), into: "", do: String.duplicate(<<?a + i>>, n)
+    inspect({byte_size(data), :erlang.crc32(data)})
+  end
+
+  # macOS has no SOCK_SEQPACKET for local sockets, and no messages above 2048 bytes.
+  @linux :os.type() == {:unix, :linux}
+  @kinds if(@linux, do: ~w(dgram seqpacket), else: ~w(dgram))
+  @long if(@linux, do: 100_000, else: 1500)
+
+  describe "A15 · messages" do
+    for kind <- @kinds, mode <- ~w(blocking non-blocking), time <- ~w(before later) do
+      test "a #{mode} #{kind} socket, messages #{time}: every byte", %{tmp_dir: d} do
+        for exe <- [~S("$L" --one-shot), Path.join(root(), "libexec/expipe-oneshot")],
+            # An empty message is the end, as for every program that calls read(2).
+            {sizes, all} <- [{[3, 3, 0], [3, 3]}, {[@long, @long, 0], [@long, @long]}] do
+          args = [unquote(kind), unquote(mode), unquote(time), Enum.join(sizes, ",")]
+          r = messages(d, exe, args)
+
+          assert {exe, sizes, r} ==
+                   {exe, sizes,
+                    %{
+                      status: 0,
+                      out: "#{received(all)}\nstatus=0 signal=0 #{unquote(mode)}\n",
+                      err: ""
+                    }}
+        end
+      end
+    end
+
+    test "an empty message ends the input", %{tmp_dir: d} do
+      for kind <- @kinds,
+          mode <- ~w(blocking non-blocking),
+          {sizes, all} <- [{"0,3", []}, {"3,0,3", [3]}] do
+        r = messages(d, ~S("$L" --one-shot), [kind, mode, "before", sizes])
+
+        assert {mode, sizes, r.out} ==
+                 {mode, sizes, "#{received(all)}\nstatus=0 signal=0 #{mode}\n"}
+      end
+    end
+
+    if @linux do
+      test "the other end of a seqpacket socket closes", %{tmp_dir: d} do
+        for mode <- ~w(blocking non-blocking), time <- ~w(before later) do
+          r = messages(d, ~S("$L" --one-shot), ["seqpacket", mode, time, "3,3,close"])
+          assert r.out == "#{received([3, 3])}\nstatus=0 signal=0 #{mode}\n"
+        end
+      end
+    end
+  end
+
   describe "A15 · kinds of input" do
     test "A03 nothing: an empty file, an empty pipe, /dev/null and a closed descriptor",
          %{tmp_dir: d} do

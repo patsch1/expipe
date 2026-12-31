@@ -105,18 +105,20 @@ a README that was changed by hand: without the option only its formula changes.
 
 **No change is lost.** Each of the files must be exactly what the script writes for the
 values in it, or the same as in the last commit of the tap; a deletion must be committed, too.
-This also holds with `--update-texts`. If the script refuses a tap for this reason, commit the changes or drop them, and run it again. Without a git repository, use
-a new directory. This also happens to a local test tap after a change of the template; delete
-that tap then. The script cannot tell a formula in which only the address, the checksum, the
-version or the revision was edited by hand from one of its own, and replaces it.
+This also holds with `--update-texts`. If the script refuses a tap for this reason, commit the
+changes or drop them, and run it again. Without a git repository, use a new directory. This also
+happens to a local test tap after a change of the template; delete that tap then. The script
+cannot tell a formula in which only the address, the checksum, the version or the revision was
+edited by hand from one of its own, and replaces it.
 
 **Release and test stay apart.** A local tap is never written into a git repository or into a
 release tap, and a release never into a local test tap.
 
 **Links and the checkout.** The target, `Formula`, `.github`, its two directories and the
 files that the script writes must not be symbolic links. The target must not be in the
-checkout of expipe that the script belongs to, except below its `tmp/`, which git ignores. A `..` after a symbolic link means what it means to `ls`
-and `cp`: the directory above the one that the link leads to.
+checkout of expipe that the script belongs to, except below its `tmp/`, which git ignores. A
+`..` after a symbolic link means what it means to `ls` and `cp`: the directory above the one that
+the link leads to.
 
 **One run at a time.** While the script runs, a lock is next to the target: the empty directory
 `.NAME.make-tap-lock` for a target `NAME`. So the directory above the target must be writable. A
@@ -451,12 +453,12 @@ tap, which has only been tried on a copy.
    gh run watch "$run" -R patsch1/homebrew-expipe --exit-status
    ```
 
-   [RELEASING.md](../../docs/RELEASING.md#if-the-tap-cannot-be-published) says what to do if
-   one fails.
    The loop is there because GitHub lists the run only some time after the push. If it does not
    end within a few minutes, stop it with Ctrl+C: the push has started no run, and the page
    "Actions" of the tap may say why.
 
+   [RELEASING.md](../../docs/RELEASING.md#if-the-tap-cannot-be-published) says what to do if
+   one fails.
 8. On a machine of your own: `brew install patsch1/expipe/expipe`, add the line from the
    caveats, open a shell, press §. The workflow sends keys through a pseudo-terminal, which
    is no test of a real keyboard. Then correct the status at the top of this file.

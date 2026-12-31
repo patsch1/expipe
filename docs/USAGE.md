@@ -495,7 +495,9 @@ EXPIPE_KEY='^[p'
 `bindkey`: `^X` is Ctrl+X. The name of a key, such as `F5`, is refused with a message:
 `expipe-zsh key` then keeps the previous key, and with `EXPIPE_KEY` no key is bound.
 To see what a key sends, press `Ctrl+V` and then the key at an empty prompt, or run `cat -v`,
-press the key and Enter, and end it with Ctrl+C. These were tested:
+press the key and Enter, and end it with Ctrl+C. If your keyboard has no §, Ctrl+X and then p is a
+good choice, unless you use Ctrl+X for something else. expipe does not bind it by itself, because
+it [changes what Ctrl+X does](DESIGN.md#why-there-is-no-second-default-key). These were tested:
 
 | Key | Setting |
 | --- | --- |

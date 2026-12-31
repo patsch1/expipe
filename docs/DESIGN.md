@@ -251,6 +251,28 @@ The arrow keys, Home and End are refused for a second reason: many configuration
 the terminal to application mode while a line is edited, and these keys send something else then
 (`^[OA`) than while a command runs (`^[[A`). The chosen key would not work.
 
+### Why there is no second default key
+
+Many keyboards have no §, so Ctrl+X followed by p (`^Xp`) was tried as a second default during the
+development after 0.1.0-rc.1. It was bound only in those of `emacs` and `viins` where neither
+`^Xp` nor `^X` was in use when the plugin was loaded. In Zsh 5.9 and 5.9.3, after `compinit`,
+and in the plugins of the compatibility suite nothing uses `^Xp`; the bindings of Prezto, fzf and
+Atuin were only read. All the same it changed what other keys do:
+
+| Case | Without the second key | With it |
+| --- | --- | --- |
+| `^X` is bound in `isearch`, a keymap that Zsh asks first during an incremental search; Ctrl+X, then p in a search | the action of `^X`, then p | inserts the operator |
+| `^X` is bound to a macro after the plugin was loaded; Ctrl+X, then p | the macro, then p | inserts the operator; `^X` alone waits for `KEYTIMEOUT` |
+| A longer shortcut such as `^Xpa` exists; `bindkey` calls `^Xp` undefined | Zsh waits for the a | `^Xp` is a shortcut itself, so a slow a can come too late |
+| `viins`, where no sequence begins with `^X`; Ctrl+X, then y | y is inserted | y is swallowed |
+
+It also made loading slower: the check needs one more fork.
+
+The first three could be checked at load time only in part, because bindings can come later, and
+the last one follows from every new prefix. A default must not take or delay a key that somebody
+uses, so there is none. Whoever wants Ctrl+X, then p, chooses it: `expipe-zsh key`, then the two keys, or
+`EXPIPE_KEY='^Xp'` above the `source` line. The effects in the table are then a choice.
+
 ## Loading
 
 Sourcing parses one command at a time, so the plugin first saves the user's

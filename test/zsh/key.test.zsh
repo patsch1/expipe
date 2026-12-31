@@ -325,3 +325,23 @@ test_U12_status_shows_a_raw_key() {
   t_run "expipe-zsh key \$'\\e[15~'; expipe-zsh status > st"
   t_file st; t_eq "${${(f)REPLY}[1]}" 'key: ^[[15~' "status"
 }
+
+# --- What loading binds ---
+
+# Loading binds the one key in emacs and viins, nothing else in any keymap.
+test_U11_loading_binds_only_the_key() {
+  t_session -n
+  local dump='for m in ${(o)keymaps}; do print -r -- "[$m]"; bindkey -L -M $m; done'
+  t_run "{ $dump } > b0"
+  t_run "source ${(qq)T_PLUGIN}; { $dump } > b1"
+  t_file b1
+  local -a ours=(${(M)${(f)REPLY}:#*expipe-*})
+  t_eq "${(F)ours}" $'bindkey -M emacs "\\M-B\\M-\'" expipe-insert-boundary\nbindkey "\\M-B\\M-\'" expipe-insert-boundary\nbindkey -M viins "\\M-B\\M-\'" expipe-insert-boundary' "only § in emacs, main (emacs) and viins"
+  # Without the key all keymaps are as before the plugin was loaded.
+  t_run "expipe-zsh key off; { $dump } > b2"; _t_same b0 b2 "the other bindings"
+  t_run 'for m in emacs viins; do bindkey -M $m "^X"; bindkey -M $m "^Xp"; done > x'
+  t_file x; t_eq "$REPLY" $'"^X" undefined-key\n"^Xp" undefined-key\n"^X" undefined-key\n"^Xp" undefined-key\n' "Ctrl+X"
+  # A key that can be pressed on every keyboard is one command away.
+  t_run "expipe-zsh key '^Xp'"; _t_inserts $_t_ctrl_xp
+  t_run "expipe-zsh unload; { $dump } > b2"; _t_same b0 b2 "after unload"
+}

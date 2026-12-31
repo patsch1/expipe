@@ -56,6 +56,15 @@ defmodule Expipe.RuntimeBuildTest do
     prefix
   end
 
+  defp protocol_2(prefix) do
+    file = Path.join(prefix, "protocol.ex")
+    File.write!(file, protocol_2())
+    options = [env: [{"ERL_LIBS", nil}], cd: prefix, stderr_to_stdout: true]
+    ebin = Path.join(prefix, "lib/expipe/ebin")
+    assert {_, 0} = System.cmd("elixirc", ["-o", ebin, file], options)
+    prefix
+  end
+
   defp other_version(prefix, changes \\ []) do
     version = {"@version Mix.Project.config()[:version]", ~s(@version "#{@other}")}
     prefix |> build() |> rebuild("lib/expipe/cli.ex", [version | changes])
@@ -276,7 +285,7 @@ defmodule Expipe.RuntimeBuildTest do
   test "W24 so does one of another protocol version", %{tmp_dir: d} = c do
     a = build(Path.join(d, "a"))
     b = build(Path.join(d, "b"))
-    rebuild(b, "lib/expipe/runtime/protocol.ex", [{"@version 3\n", "@version 2\n"}])
+    protocol_2(b)
     pid = start_runtime(c.socket, [{"EXPIPE_EBIN", Path.dirname(beam(b))}])
     assert %{"protocol" => "2"} = status(c.socket)
 
@@ -483,6 +492,106 @@ defmodule Expipe.RuntimeBuildTest do
     assert %{"os_pid" => ^third} = says.()
     ready.()
     assert gone?(third)
+  end
+
+  # A client of another build looks at the runtime through this proxy. After it was told
+  # "idle", and before it learns that, another call begins.
+  defp begins_after_the_look(c, script, client, request) do
+    d = c.tmp_dir
+    test = self()
+    path = Path.join(c.dir, "p.sock")
+    options = [:binary, packet: 4, active: false, ifaddr: {:local, path}]
+    {:ok, listener} = :gen_tcp.listen(0, options)
+    File.chmod!(path, 0o600)
+    {_, 0} = System.cmd("mkfifo", [Path.join(d, "gate")])
+
+    expr = ~S"""
+    then(fn x ->
+      File.write!("runs", "x", [:append])
+      x <> File.read!("gate")
+    end)
+    """
+
+    begin = fn ->
+      {:ok, conn} = connect(c.socket)
+      :ok = :gen_tcp.send(conn, request(["--", expr], [cwd: d] ++ request))
+      {:ok, "A"} = :gen_tcp.recv(conn, 0, 30_000)
+      send_input(conn, "one")
+      true = wait(fn -> File.exists?(Path.join(d, "runs")) end)
+      # Now the expression reads from the pipe.
+      Process.sleep(100)
+      :ok = :gen_tcp.controlling_process(conn, test)
+      send(test, {:conn, conn})
+    end
+
+    proxy =
+      spawn_link(fn ->
+        Enum.reduce_while(Stream.cycle([0]), false, fn _, begun ->
+          with {:ok, peer} <- :gen_tcp.accept(listener),
+               {:ok, frame} <- :gen_tcp.recv(peer, 0) do
+            {:ok, own} = connect(c.socket)
+            :ok = :gen_tcp.send(own, frame)
+            {:ok, reply} = :gen_tcp.recv(own, 0, 10_000)
+            look = match?(<<"S", _::binary>>, frame) and not begun
+            if look, do: begin.()
+            _ = :gen_tcp.send(peer, reply)
+            _ = :gen_tcp.shutdown(peer, :write)
+            {:cont, begun or look}
+          else
+            _ -> {:halt, nil}
+          end
+        end)
+      end)
+
+    pid = status(c.socket)["os_pid"]
+    result = sh(c, script, [A: client], [{"EXPIPE_SOCKET", path}])
+    assert_receive {:conn, conn}, 5_000
+    # A runtime that was told to stop would end this call after 3 seconds.
+    Process.sleep(4_000)
+    System.cmd("/bin/sh", ["-c", @release], cd: d)
+    assert %{status: 0, out: "onetwo\n"} = result(conn)
+    assert runs(c) == 1
+    assert alive?(pid)
+    Process.unlink(proxy)
+    :gen_tcp.close(listener)
+    result
+  end
+
+  @begun %{
+    status: 1,
+    out: "",
+    err: "expipe: cannot start the resident runtime: one of another build is evaluating a call\n"
+  }
+
+  test "W24 start does not end a call that begins after it has looked", %{tmp_dir: d} = c do
+    [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
+    assert sh(c, ~S("$A" --runtime start), A: a).status == 0
+    build = [build: status(c.socket)["build"]]
+    assert begins_after_the_look(c, ~S("$A" --runtime start), b, build) == @begun
+  end
+
+  test "W24 nor one of another protocol version, which does not know that request",
+       %{tmp_dir: d} = c do
+    a = build(Path.join(d, "a"))
+    b = protocol_2(build(Path.join(d, "b")))
+    pid = start_runtime(c.socket, [{"EXPIPE_EBIN", Path.dirname(beam(b))}])
+    assert begins_after_the_look(c, ~S("$A" --runtime start), a, version: 2) == @begun
+
+    # Now it is idle.
+    assert sh(c, ~S("$A" --runtime start), A: a) == %{status: 0, out: "", err: ""}
+    assert gone?(pid)
+    assert %{"protocol" => "3"} = status(c.socket)
+  end
+
+  test "W24 nor does a call that such a runtime refuses", %{tmp_dir: d} = c do
+    a = build(Path.join(d, "a"))
+    b = protocol_2(build(Path.join(d, "b")))
+    start_runtime(c.socket, [{"EXPIPE_EBIN", Path.dirname(beam(b))}])
+    # Warm, so that the call begins within the time that the client waits.
+    assert %{status: 0} = eval(c.socket, "String.upcase()", "x", version: 2)
+
+    assert %{status: 0, out: "2\n"} =
+             begins_after_the_look(c, ~S[printf in | "$A" 'String.length()'], a, version: 2)
   end
 
   test "W24 0.1.0-rc.1 can divide each line of the status at every =", %{tmp_dir: d} = c do

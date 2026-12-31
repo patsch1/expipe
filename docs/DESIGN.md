@@ -971,6 +971,12 @@ that has only begun), reacting only to a failure (the first call after each upgr
 be lost), and following `PATH` to a new version whose files lie next to the old ones (the
 old one works, and the search would have to run for each call).
 
+**Waiting for standard input.** The client waits with `poll` for its input and for the runtime at
+the same time. On macOS `poll` does not report that all writers of a named pipe have gone, so
+the end of the input would never come; `select` does report it. So on macOS, and only if stdin
+is a named pipe, that one wait uses `select`. A pipe of the shell and every other input keep
+`poll`, which has no limit for the number of a descriptor.
+
 **When another build is selected.** `EXPIPE_BIN`, `PATH` or a stable link of a package manager
 can lead to another build while the runtime of the old one is there. Until 0.1.0-rc.1 the old
 one went on answering, also `expipe --version`. Now the client says in its request which build it

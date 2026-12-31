@@ -842,7 +842,8 @@ _expipe_show_end() {
   emulate -L zsh
   local typed=$_expipe_showing text=${_expipe_text#1}
   _expipe_showing=
-  if [[ -z $_expipe_text || $text == "$typed" ]]; then
+  # `zle undo` in a hook leads back to the blank of _expipe_hold: not a change either.
+  if [[ -z $_expipe_text || $text == ("$typed"|' ') ]]; then
     () {
       local BUFFER=$typed
       # After a `zle reset-prompt` in a hook the next drawing starts anew, and Zsh then

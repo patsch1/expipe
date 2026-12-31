@@ -904,6 +904,7 @@ for f in _expipe_lower _expipe_finish; do functions[_t$f]=$functions[$f]; functi
 typeset -ga _d_last_word=(
   # A line-finish hook that runs after that of expipe; the same hook before it.
   'hook() { [[ $BUFFER != *abc* ]] || BUFFER=$_t_l }; add-zle-hook-widget line-finish hook'      R 1
+  'hook() { [[ $BUFFER != *abc* ]] || zle undo }; add-zle-hook-widget line-finish hook'           R 1
   'hook() { [[ $BUFFER != *abc* ]] || BUFFER=$_t_l }; add-zle-hook-widget -d line-finish _expipe_finish; add-zle-hook-widget line-finish hook; add-zle-hook-widget line-finish _expipe_finish'  1 1
   # A wrapper of accept-line that writes the line and takes zle-line-finish away; and the redraw hook, too.
   'zle -A accept-line old; wrap() { zle old; BUFFER=$_t_l; zle -N zle-line-finish noop }; zle -N accept-line wrap'  R 1
@@ -969,6 +970,22 @@ test_D15_says_not_run_only_if_so() {
   # What would tell is gone: it says that, shows the line, and offers nothing.
   _d_told "BUFFER=\$save; preexec_functions=(); $_d_both" 'setopt histignorespace; zshaddhistory() { return 1 }'
   t_eq "$D_RUNS [$D_NEXT] $D_SAID" '1 1 [] unknown' "nobody can tell"
+}
+
+# A hook that undoes: the blank below the line is not a change, so the command runs. An empty
+# buffer is one; a line-finish hook may drop the line, with either display and without a message.
+test_D11_hook_that_undoes() {
+  local w u
+  for w in -r -a; do
+    for u in 'zle undo' 'zle undo; zle undo' 'BUFFER=" "'; do
+      T=; t_tmp; print keep > $T/work/f
+      _d_session $w "autoload -Uz add-zle-hook-widget; _t_f() { [[ \$BUFFER != *abc* ]] || { $u; print x >> \$T/work/did } }; add-zle-hook-widget line-finish _t_f"
+      t_run 'printf abc |> f'
+      t_spy_calls; t_eq "$REPLY $(<$T/work/f) $(<$T/work/did)" '1 keep x' "$w $u"
+      t_expect_buffer ''; t_screen; [[ $REPLY != *'not run'* ]] || t_fail "a message: $u"
+      t_exit
+    done
+  done
 }
 
 # A hook that takes the line away, or parks it, has the last word.

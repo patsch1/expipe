@@ -786,7 +786,7 @@ test_D11_refusal_keeps_pushed_lines() {
     t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2; t_expect_buffer 'printf abc |> f'
     t_run ''; t_spy_calls; t_eq $REPLY 1 "$x: run by the next Enter"
     t_expect_buffer $'  print \\two\n  lines  '
-    t_exit
+    t_cancel; t_exit
   done
 }
 

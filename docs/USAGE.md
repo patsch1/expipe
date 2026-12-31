@@ -726,6 +726,6 @@ awk '{s[$3]+=$4} END{for(k in s) print k, s[k]}' < FILE
 
 Reading alone, with the expression `byte_size()`, took 0.29 seconds for 21 MB and 0.54 seconds
 for 100 MB in a one-shot call, the start of the VM included, and 0.10 and 0.49 seconds in a warm
-call ([all sizes](ACCEPTANCE.md#time-to-read-the-input-of-a-one-shot-call-2026-12-31)).
+call ([all sizes](ACCEPTANCE.md#time-to-read-the-input-of-a-one-shot-call-2026-12-30)).
 
 To make large input smaller, filter it first, for example with `grep` or `jq`.

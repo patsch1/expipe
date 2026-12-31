@@ -228,22 +228,23 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
-### Input of a one-shot call (2026-12-30)
+### Input of a one-shot call (2026-12-31)
 
 The change of the way a one-shot call reads its input, and of its handling of SIGTERM during
 the start. Complete local runs on the changed tree:
 
 | Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
 | --- | --- | --- | --- | --- |
-| macOS 27.2 arm64 (Apple M1 Pro), `make ci` | 5.9.3 | 1.20.5 / 29 | 612 passed | 265 passed, 0 failed, 0 skipped |
-| macOS 27.2 arm64 (Apple M1 Pro), build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 553 passed, 59 excluded | 232 passed, 0 failed, 0 skipped |
-| Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |
-| Linux, Debian 13 aarch64, container, OTP 28 | 5.9 | 1.19.5 / 28.5.0.5 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |
-| Linux, Debian 13 aarch64, container, OTP 27 | 5.9 | 1.18.4 / 27.3.4.16 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |
-| Linux, Debian 13 aarch64, container, OTP 26 | 5.9 | 1.18.4 / 26.2.5.21 | 611 passed, 1 skipped | 265 passed, 0 failed, 0 skipped |
+| macOS 27.2 arm64 (Apple M1 Pro), `make ci` | 5.9.3 | 1.20.5 / 29 | 630 passed | 266 passed, 0 failed, 0 skipped |
+| macOS 27.2 arm64 (Apple M1 Pro), build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 570 passed, 60 excluded | 233 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 629 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 28 | 5.9 | 1.19.5 / 28.5.0.5 | 629 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 27 | 5.9 | 1.18.4 / 27.3.4.16 | 629 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 26 | 5.9 | 1.18.4 / 26.2.5.21 | 629 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
 
-Each container ran `make build && make test`. The compatibility suite and the sanitizer runs of
-the client were not repeated, because the plugin and the client are unchanged.
+Each container ran `make build && make test`. `make ci` includes the smoke test. The client
+under ASan and UBSan (`make test-client-sanitize`) passed its 48 tests on macOS and was not run
+in the containers. The compatibility suite was not repeated, because the plugin is unchanged.
 
 ### Release preparation (2026-12-30)
 
@@ -1211,7 +1212,7 @@ of CPU time per minute, 0.2 % of one core.
 
 Not measured: Linux, and more than five shells.
 
-#### Time to read the input of a one-shot call (2026-12-31)
+#### Time to read the input of a one-shot call (2026-12-30)
 
 macOS, the same machine (Apple M1 Pro, macOS 27.2, Elixir 1.20.5 / OTP 29), not idle. Before is
 0.1.0-rc.1, after is the build that reads the input from a descriptor of its own
@@ -1278,6 +1279,25 @@ Warm calls, one resident runtime for each build. This path has not changed:
 The differences up to 64 KiB lie within the spread. In a separate run, 80 calls in turn with
 empty input, the medians were 217.4 ms before, 217.9 ms with the new input alone, and 219.1 ms
 with the earlier handling of SIGTERM as well.
+
+The way to read was changed again after these measurements, so that it does not touch the mode
+of a shared input. Repeated on 2026-12-31 with that build, on the same machine with the native
+client (load average 5 to 23):
+
+| Input | From | n | Before | After | Difference | Memory before / after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| empty | file | 30 | 226.9 / 246.7 | 228.4 / 246.1 | +1.5 (+0.7 %) | 83 / 84 MB |
+| empty | pipe | 30 | 224.2 / 262.8 | 228.4 / 304.8 | +4.2 (+1.9 %) | 83 / 84 MB |
+| 100 bytes | file | 30 | 221.6 / 262.6 | 221.1 / 239.0 | -0.5 (-0.2 %) | 83 / 84 MB |
+| 100 bytes | pipe | 30 | 220.8 / 239.4 | 224.2 / 250.3 | +3.3 (+1.5 %) | 84 / 84 MB |
+| 64 KiB | file | 30 | 222.9 / 234.5 | 224.0 / 246.0 | +1.1 (+0.5 %) | 84 / 84 MB |
+| 64 KiB | pipe | 30 | 224.8 / 248.6 | 222.8 / 254.6 | -2.0 (-0.9 %) | 84 / 84 MB |
+| 21 MB | file | 8 | 4143.4 / 4573.1 | 281.5 / 286.9 | -3861.9 (-93.2 %) | 169 / 105 MB |
+| 21 MB | pipe | 8 | 4141.2 / 4375.7 | 290.8 / 304.9 | -3850.3 (-93.0 %) | 166 / 125 MB |
+| 100 MB | file | 1 | 66852.8 / 66852.8 | 531.3 / 531.3 | -66321.4 (-99.2 %) | 245 / 184 MB |
+| 100 MB | pipe | 1 | 65325.6 / 65325.6 | 596.7 / 596.7 | -64728.9 (-99.1 %) | 232 / 284 MB |
+
+The tables for the build without the client, for warm calls and for Linux were not repeated.
 
 Linux, Debian 13 aarch64 in a container with 3 CPUs on the same machine, the same two builds
 called in turn. Medians of 12 calls, for 21 MB of 4. Memory is the peak that the VM reports

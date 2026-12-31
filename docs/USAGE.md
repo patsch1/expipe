@@ -414,7 +414,7 @@ For anything longer, an `.exs` script or `mix run` in your project is the better
 | `EXPIPE_BIN` | on every Enter | CLI to run, a path or a command name. |
 | `expipe-zsh key <KEY>` | now | Bind a different key, e.g. `'^Xp'`. `expipe-zsh key off` removes the binding. |
 | `expipe-zsh display typed` | now | Change what the screen shows after Enter; the other value is `command`. |
-| `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, the state of the resident runtime, and the display. |
+| `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, the display, and the state of the resident runtime. |
 | `expipe-zsh unload` | now | Restore the previous widgets and bindings, remove the line editor hooks, stop the resident runtime. [Limits](COMPATIBILITY.md#limitations) |
 | `EXPIPE_ONESHOT` | on every call, and when the plugin is sourced | Not empty and not `0`: no resident runtime. Must be exported. |
 | `EXPIPE_IDLE_TIMEOUT` | when the runtime starts | Seconds without a call until it ends. Default 600. Must be exported. |

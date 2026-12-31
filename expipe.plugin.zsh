@@ -1162,8 +1162,8 @@ expipe-zsh() {
       if _expipe_which elixir; then print -r -- "elixir: $REPLY"
       else print -r -- "elixir: not found"; fi
       print -r -- "accept-line: ${widgets[accept-line]}"
-      _expipe_status
-      print -r -- "display: $_expipe_display" ;;
+      print -r -- "display: $_expipe_display"
+      _expipe_status ;;
     (unload) _expipe_unload ;;
     (*) print -u2 "usage: expipe-zsh key <KEY>|off | display typed|command | status | unload"; return 2 ;;
   esac

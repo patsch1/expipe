@@ -348,7 +348,7 @@ test_D09_setting() {
   t_type "$l"; t_run ''; t_rows 200 "PROMPT% $low" SPY-OUT-1
   t_type $'\e[A'; t_expect_buffer "$l"; t_type $'\C-U'
   t_run 'expipe-zsh status > st; expipe-zsh display 2> e1; expipe-zsh display x 2>> e1; expipe-zsh display typed'
-  t_file st; [[ $REPLY == *$'\ndisplay: command\n' ]] || t_fail "status: $REPLY"
+  t_file st; [[ $REPLY == *$'\ndisplay: command\n'* ]] || t_fail "status: $REPLY"
   t_file e1; t_eq "$REPLY" $'usage: expipe-zsh display typed|command\nusage: expipe-zsh display typed|command\n' "usage"
   T_OUT=; t_run ''; _d_line "$l" 2
   t_run 'expipe-zsh display command'

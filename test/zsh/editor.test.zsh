@@ -1907,3 +1907,17 @@ test_U08_without_multibyte() {
   t_run '[[ -o multibyte ]]; print $? > o'
   t_file o; t_eq "$REPLY" $'1\n' "the option of the user"
 }
+
+# Zsh keeps a widget that was deleted while a key is bound to it, and reads memory that it
+# has freed when $widgets is searched by value. The two variables make that visible: they
+# overwrite freed memory, on macOS and with glibc.
+test_X_deleted_widget_with_a_key() {
+  t_session -e MallocScribble=1 -e MALLOC_PERTURB_=85 \
+    -a 'my-widget() { : }
+for i in {10..49}; do zle -N my-$i my-widget; bindkey "^Xq$i" my-$i; done; for i in {10..49}; do zle -D my-$i; done'
+  t_run ': one'; t_run 'printf abc |> f()'; t_run ': two'
+  t_run 'my-paste() { : }; zle -N bracketed-paste my-paste'       # the names are the same
+  t_spy_calls; t_eq "$REPLY" 1 "calls"
+  t_run 'expipe-zsh unload'; t_run 'print -r -- $+functions[_expipe_accept] > gone'
+  t_file gone; t_eq "$REPLY" $'0\n' "unloaded, and the shell is alive"
+}

@@ -752,7 +752,7 @@ ran on macOS only.
 | Next to other plugins, without their code | editor: X_all_widgets_wrapped_by_a_highlighter, X_line_finish_replaced_by_a_framework, X_hooks_saved_by_two_repairs, X_hook_dispatcher_wrapped, X_paste_magic_keeps_the_key, X_paste_magic_twice_without_finish, X_paste_magic_pattern_style, X_paste_magic_and_first_use_rules, X_paste_magic_without_a_key, X_paste_style_* (10 tests), X_paste_interrupted, X_paste_url_quote_magic, X_paste_widget_replaced_or_wrapped, X_paste_name_kept_by_a_user_widget, X_paste_in_a_paste_hook, X_key_twice_around_an_async_widget |
 | A user's `ERR` trap, `ERR_RETURN` and `ERR_EXIT` | editor: X_err_trap_not_run, X_err_function_not_run, X_err_trap_hook_repaired, X_err_return_set, X_err_exit_set |
 | Another version of the plugin already loaded | editor: X_new_file_over_old_version, X_new_version_after_unloading_the_old |
-| Keymaps | editor: X_vi_keymaps (viins key, Enter in vicmd, recall in vicmd), X_vared_untouched, X_unload_copied_keymaps, X_unload_other_keys, X_unload_key_in_copied_keymap |
+| Keymaps | editor: X_vi_keymaps (viins key, Enter in vicmd, recall in vicmd), X_vared_untouched, X_unload_copied_keymaps, X_unload_other_keys, X_unload_key_in_copied_keymap, X_deleted_widget_with_a_key |
 | History options and hooks | editor: X_history_options_and_parameters, X_history_inc_append, X_history_share |
 | Display after Enter | editor: X_display_after_enter, X_display_with_line_finish_reset_prompt |
 | CLI lookup and generated line | editor: X_cli_resolution_and_empty_key, X_cli_resolution_order, X_cli_installed_layout, X_generated_line_bare_word, X_generated_line_shadowed_word, X_global_alias_double_dash, X_status_and_usage · install.zsh: X_install_* |

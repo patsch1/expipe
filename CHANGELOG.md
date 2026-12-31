@@ -43,6 +43,9 @@ have no dates: the date of a release is the date of its tag, listed on the
 - A key that was bound to a widget whose name needs quotes, such as `custom widget`, gets that
   widget back when the key of expipe is changed, switched off or unloaded. Before, it was bound to
   a name with the quotes in it, which does not exist.
+- Zsh could crash at the next prompt if a widget had been deleted (`zle -D`) that still had a key.
+  This is an error in Zsh, which expipe set off by the way in which it searched the list of
+  widgets.
 
 ## [0.1.0-rc.1]
 

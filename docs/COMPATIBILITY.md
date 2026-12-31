@@ -234,6 +234,7 @@ typed them on a keyboard in a terminal program.
 | After unload, a pasted line ran without Enter | a user's widget that had saved the function name of `bracketed-paste` while expipe was loaded |
 | A paste started by a paste hook switched the key off for the rest of the session | `bracketed-paste-magic` with such a `paste-init` style |
 | After unload, `§` could not be typed in a keymap copied while expipe was loaded, and Zsh could crash when something read `$widgets` | any keymap in which a key was still bound to a deleted widget |
+| Zsh could crash at a prompt, because expipe searched `$widgets` by value | a widget that was deleted while a key was bound to it |
 | A user's `ERR` trap ran for expipe's own commands: at load, on Enter, and on every key after unload | `trap ... ERR` or `TRAPZERR`, no plugin |
 | `§` pressed twice gave `\|> §` instead of a literal `§` when a suggestion had arrived between the two presses; Zsh 5.9 only, not 5.9.3 | zsh-autosuggestions |
 

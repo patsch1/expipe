@@ -75,6 +75,7 @@ typeset -g _expipe_ins= _expipe_ins_at=     # last ` |> ` inserted by the key
 typeset -g _expipe_last=                    # widget of the last key since then
 typeset -g _expipe_checked=    # line that Enter has just checked
 typeset -g _expipe_display=typed    # what stays on the screen: typed or command
+typeset -g _expipe_names=           # of all widgets, at the last prompt
 typeset -g _expipe_display_env=     # EXPIPE_DISPLAY at load time: 1VALUE, or 0 if unset
 typeset -g _expipe_typed= _expipe_line=     # accepted line: as shown, as run
 typeset -g _expipe_before=     # PREDISPLAY without the typed line
@@ -613,7 +614,9 @@ _expipe_hold() {  # typed-line cursor [region_highlight...]
   local w=${widgets[zle-line-finish]-}
   if [[ $w != user:_expipe_show ]]; then
     # If another plugin has wrapped _expipe_show, saving that would make a loop.
-    [[ -n $w && -z ${(M)widgets:#user:_expipe_show} ]] || return 0
+    local -a reply
+    _expipe_running _expipe_show
+    [[ -n $w && -z $reply ]] || return 0
     zle -A zle-line-finish ._expipe_finish_next && zle -N zle-line-finish _expipe_show || return 0
   fi
   bindkey -M main -- $_expipe_signal ._expipe_unread 2>/dev/null || return 0
@@ -1446,7 +1449,25 @@ _expipe_paste_widgets() {  # [off]
   emulate -L zsh
   local from=bracketed-paste-magic to=_expipe_paste w
   [[ $1 != off ]] || { to=$from from=_expipe_paste }
-  for w in ${(k)widgets[(R)user:$from]}; do zle -N -- $w $to; done
+  local -a reply near
+  # All widgets take about a millisecond, so do that only if there are new names. Every
+  # known copy of the widget for pasting has `paste` in its name.
+  local names="${(pj:\0:k)widgets}"
+  [[ -n $1 || $names != "$_expipe_names" ]] || near=(bracketed-paste ${(Mk)widgets:#*paste*})
+  _expipe_names=$names
+  _expipe_running $from $near
+  for w in $reply; do zle -N -- $w $to; done
+}
+
+# The widgets that run the function $1 -> reply; only those named in the other arguments,
+# if there are any. One by one: Zsh crashes when it searches $widgets by value and a widget
+# was deleted that still has a key, as in _expipe_delete.
+_expipe_running() {
+  local from=user:$1 w
+  shift
+  (( $# )) || set -- ${(k)widgets}
+  reply=()
+  for w; do [[ ${widgets[$w]-} != $from ]] || reply+=($w); done
 }
 
 # Install the hooks of the line editor: when the plugin is loaded, and once more before
@@ -1533,7 +1554,9 @@ _expipe_unload() {
   done
   _expipe_delete $gone
   _expipe_release
-  if [[ -n ${(M)widgets:#user:_expipe_show} ]]; then
+  local -a reply
+  _expipe_running _expipe_show
+  if [[ -n $reply ]]; then
     # Another plugin has wrapped it (see _expipe_hold): a pass-through stays.
     _expipe_show() { zle ._expipe_finish_next -- "$@" }
   else
@@ -1555,7 +1578,7 @@ _expipe_unload() {
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete \
     _expipe_bind_in _expipe_bound _expipe_replaced _expipe_more _expipe_byte _expipe_press \
     _expipe_read_key _expipe_drop _expipe_interrupted _expipe_plain_form _expipe_brackets _expipe_tty_back _expipe_notation _expipe_unsuitable _expipe_ask _expipe_key_status \
-    _expipe_display_status 2>/dev/null
+    _expipe_display_status _expipe_running 2>/dev/null
   # The only function that stays. A user's widget can have taken its name from
   # $widgets[bracketed-paste]; if the call failed, Zsh would read the paste as
   # typed keys and run its lines. Loading the plugin replaces it.
@@ -1565,7 +1588,7 @@ _expipe_unload() {
     _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting \
     _expipe_display _expipe_typed _expipe_line _expipe_before _expipe_cursor _expipe_colors _expipe_signal \
     _expipe_found _expipe_needle \
-    _expipe_key_env _expipe_display_env _expipe_tty
+    _expipe_key_env _expipe_display_env _expipe_names _expipe_tty
   if [[ -n $neutral ]]; then
     # Another plugin wrapped our widget after us; removing it would break
     # Enter. It stays in the chain as a pure pass-through.

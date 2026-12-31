@@ -194,17 +194,27 @@ defmodule Expipe.RuntimeBuildTest do
 
   # The expression reads a FIFO without a writer, which blocks Erlang's file server.
   # A runtime that was told to stop would end after 3 seconds.
+  # Writes to the FIFO. If nobody reads it, because the runtime has ended, the writer
+  # would wait for good, and with it whoever reads the output of the tests.
+  @release ~S"""
+  { echo two >gate; : >written; } & w=$!
+  n=0; until [ -e written ] || [ $n -ge 100 ]; do n=$((n + 1)); sleep 0.1; done
+  kill $w 2>/dev/null; wait $w 2>/dev/null
+  """
+
   defp keeps_running(c, a, b, reason) do
     script = ~S"""
     mkfifo gate
-    printf one | "$A" 'then(fn x -> File.write!("began", ""); x <> File.read!("gate") end)' >first 2>&1 &
-    until [ -e began ]; do sleep 0.05; done
+    printf one | "$A" 'then(fn x -> File.write!("began", ""); x <> File.read!("gate") end)' >first 2>&1 & first=$!
+    n=0; until [ -e began ] || [ $n -ge 600 ]; do n=$((n + 1)); sleep 0.05; done
     printf in | EXPIPE_DEBUG=1 "$B" "$W"
     sleep 4
-    echo two >gate
-    wait $!
+    #{release}
+    wait $first
     cat first
     """
+
+    script = String.replace(script, "\#{release}", @release)
 
     assert sh(c, script, A: a, B: b) ==
              %{status: 0, out: "in #{beam(b)}\nonetwo\n", err: reason}
@@ -245,7 +255,7 @@ defmodule Expipe.RuntimeBuildTest do
     assert out == answer(a).out
     assert err =~ "(code 1): unsupported protocol version"
     Process.sleep(4_000)
-    {_, 0} = System.cmd("/bin/sh", ["-c", "echo two >gate"], cd: d)
+    System.cmd("/bin/sh", ["-c", @release], cd: d)
     assert %{status: 0, out: "onetwo\n"} = result(conn)
     assert alive?(pid)
     for _ <- 1..2, do: assert(through(c, a) == answer(a))

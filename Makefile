@@ -358,12 +358,12 @@ test-compat: build
 
 # At most about four minutes, for a change of the plugin: the core cases in every
 # configuration with expipe loaded last; the K02 cases that exist for Oh My Zsh with
-# both plugins (omz_full); and, because these do not include them, the prompt of
-# Powerlevel10k, a highlighter loaded late, Enter in vi command mode, a change of
-# directory and Oh My Zsh's space key. Only the complete suite has the other
-# configurations and load orders.
-COMPAT_QUICK = 'K01*__after' 'K02*_omz_full' K02_p10k_screen K02_highlighter \
-	K02_vicmd_vi__after K02_real_cd_plain__after K02_magic_space
+# both plugins (omz_full); and, because these do not include them, the instant prompt of
+# Powerlevel10k and the screen after Enter with its transient prompt, a highlighter
+# loaded late, Enter in vi command mode, a change of directory and Oh My Zsh's space key.
+# Only the complete suite has the other configurations and load orders.
+COMPAT_QUICK = 'K01*__after' 'K02*_omz_full' 'K02_p10k_instant_p10k*' 'K02_display_p10k*' \
+	K02_highlighter K02_vicmd_vi__after K02_real_cd_plain__after K02_magic_space
 .PHONY: test-compat-quick
 test-compat-quick:
 	$(MAKE) test-compat COMPAT_TESTS="$(COMPAT_QUICK)"

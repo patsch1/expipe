@@ -637,7 +637,7 @@ each of these runs.
 | U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
 
 U09 to U12 came later than the runs of the matrix. "Pass" means that the complete Zsh
-suite, 283 tests with these among them, passed on 2026-12-30: on macOS 27.2 (arm64) with Zsh 5.9.3
+suite, 289 tests with these among them, passed on 2026-12-31: on macOS 27.2 (arm64) with Zsh 5.9.3
 and with 5.9, and in a Linux arm64 container (Debian 13, OTP 29) with Zsh 5.9. The cases of the
 compatibility suite ran on macOS only, with both versions.
 

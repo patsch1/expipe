@@ -165,7 +165,7 @@ configurations, versions, results and limits are in
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
 | K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, two shells, suggestions, reading the startup file again, instant and transient prompt, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
-| K03 | The first start of Powerlevel10k, without any file that it writes for later starts; then a Powerlevel10k that hangs in its first prompt, with further tests after it; then one that hangs in its second start, and a plain shell that hangs | The § key and Enter work at the first prompt, and the files for the next start are there. The shell that hangs fails its test within the limit for a first start; the next tests with the same configuration and load order fail at once and name that test, and others run. The second start and the plain shell have the usual limit. |
+| K07 | The first start of Powerlevel10k, without any file that it writes for later starts; then a Powerlevel10k that hangs in its first prompt, with further tests after it; then one that hangs in its second start, and a plain shell that hangs | The § key and Enter work at the first prompt, and the files for the next start are there. The shell that hangs fails its test within the limit for a first start; the next tests with the same configuration and load order fail at once and name that test, and others run. The second start and the plain shell have the usual limit. |
 
 ## U · First use
 
@@ -650,7 +650,7 @@ each of these runs.
 | W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (4 tests) | pass | pass |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
-| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K03_start_that_hangs_fails, K03_other_starts_keep_the_usual_limit | pass | pass |
+| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K07_start_that_hangs_fails, K07_other_starts_keep_the_usual_limit | pass | pass |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
 | U02 | cli: U02 (4 tests) · runtime_parity: U02 suggestions show no argument and no stack trace, one-shot and warm; the one-shot launcher and the runtime agree | pass | pass |
 | U03 | cli: U03 (4 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |

@@ -524,7 +524,7 @@ location relative to the expression. They never include a stacktrace. Each
 line is capped at 300 characters and at most 20 lines are printed, so an
 exception message can quote up to 300 characters of a value, which may come
 from the input. An error of `json()` quotes nothing of it, also if the expression raises, throws
-or exits with it again: it has the position, and at most the code of one byte. The value that
+or exits with it again: it has the position or the number of digits, and at most the code of one byte. The value that
 `JSON.decode/1` returns for wrong input is an ordinary value and can be quoted. Log output of processes the expression starts, such as crash
 reports, follows the same bound: one line per event
 (`expipe: [error] Task #PID<0.100.0> started from #PID<0.99.0> terminating: ** (ArgumentError) ...`),

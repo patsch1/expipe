@@ -735,6 +735,10 @@ defmodule Expipe.CLITest do
             "{}\n[1e999]",
             "1\n2e+",
             "1\n2e9999",
+            # The decoder has a limit for integers, too.
+            "1\n#{String.duplicate("9", 311)}\n",
+            "1\n-#{String.duplicate("9", 201)}\n",
+            "{}\n[#{String.duplicate("9", 311)}]\n",
             "1\n-",
             "1\n2x",
             "\"a\"\n\"b",
@@ -779,7 +783,16 @@ defmodule Expipe.CLITest do
 
     # What the hint recommends works for the input.
     test "U13 the command for one document per line decodes the input" do
-      for input <- ["1e2\n2e3\n", "{}\n  {}", " [1]\n [2] \r\n", "true\nnull"] do
+      long = String.duplicate("9", 200)
+
+      for input <- [
+            "1e2\n2e3\n",
+            "{}\n  {}",
+            " [1]\n [2] \r\n",
+            "true\nnull",
+            "1\n-#{long}\n",
+            "[1]\n[#{long}.5e99]\n"
+          ] do
         assert {1, "", err} = cli(["json()"], input)
         assert [_, command] = Regex.run(~r/; use (lines.*)\n$/, err)
         assert {0, _, ""} = cli([command], input)

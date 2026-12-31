@@ -523,8 +523,10 @@ defmodule Expipe.Eval do
 
     cond do
       digits == 0 or decimals == 0 or exponent == 0 -> :error
-      # It could be too large for a float.
-      {decimals, exponent} != {nil, nil} and (digits > 200 or (exponent || 0) > 2) -> :error
+      # The decoder could refuse it. The largest float has 309 digits, and some versions
+      # of Elixir have a limit of about that many for integers. This is far below both, so
+      # it does not depend on the version: at most 200 digits and an exponent of two.
+      digits > 200 or (exponent || 0) > 2 -> :error
       true -> {:ok, rest}
     end
   end
@@ -743,7 +745,7 @@ defmodule Expipe.Eval do
   # The value with every JSON.DecodeError in it, at any depth, as it may be shown. The
   # decoder quotes a wrong escape sequence and a number that is too large, whatever their
   # length, and `data` is all that was decoded. The other messages have a byte as a number,
-  # or only a position. The frames of a stack trace can hold arguments, so none stays.
+  # a number of digits, or only a position. The frames of a stack trace can hold arguments, so none stays.
   #
   # A part of the value that is not reached within @max_elements is not shown either. That
   # is far behind the 300 characters of a message, unless a map has so many entries.

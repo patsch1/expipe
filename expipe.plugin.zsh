@@ -79,7 +79,6 @@ typeset -g _expipe_display=command   # the default of EXPIPE_DISPLAY
 typeset -g _expipe_display_env=     # EXPIPE_DISPLAY at load time: 1VALUE, or 0 if unset
 typeset -g _expipe_typed= _expipe_line=     # pending line: as shown, as run (_expipe_hold)
 typeset -g _expipe_phase=0     # how far it has come
-typeset -g _expipe_event=0     # number of the next history entry at Enter
 typeset -g _expipe_undo=0 _expipe_cursor=0  # undo state and cursor at Enter
 typeset -ga _expipe_colors     # region_highlight at Enter
 typeset -g _expipe_key_seq=    # a key that no keyboard has
@@ -679,7 +678,7 @@ _expipe_hold() {  # typed-line cursor undo-state [region_highlight...]
   [[ ${ZLE_LINE_ABORTED-} != ' ' ]] || ZLE_LINE_ABORTED=     # see _expipe_late
   # First, since Zsh skips the rest if one of these hooks fails with an error.
   [[ ${preexec_functions[1]-} == _expipe_ran ]] || typeset -ga preexec_functions=(_expipe_ran ${preexec_functions:#_expipe_ran})
-  _expipe_event=$HISTCMD _expipe_phase=1 _expipe_undo=$3 _expipe_cursor=$2 _expipe_line=$BUFFER _expipe_typed=$1
+  _expipe_phase=1 _expipe_undo=$3 _expipe_cursor=$2 _expipe_line=$BUFFER _expipe_typed=$1
   shift 3
   _expipe_colors=("$@")
   local e
@@ -739,15 +738,16 @@ _expipe_ran() {
 }
 
 # A new prompt, or another key, and the line is still pending: it was cancelled (Ctrl+C) or
-# refused, or Zsh has read the blank, because _expipe_show was not called. If other code has
-# taken _expipe_ran away or made it fail, or Zsh has stored a line, nobody knows.
+# refused, or Zsh has read the blank, because _expipe_show was not called. Nobody knows if
+# _expipe_ran was taken away, or if there is a function `preexec`: Zsh calls that before
+# the list of hooks, and skips the list if it fails with an error.
 _expipe_late() {  # [changed]
   emulate -L zsh
   local typed=$_expipe_typed
   _expipe_typed= _expipe_line=
   if [[ ${ZLE_LINE_ABORTED-} == ' ' ]]; then ZLE_LINE_ABORTED=$typed; return 0; fi
   ! zle || zle -I || :
-  if (( HISTCMD != _expipe_event || ! ${preexec_functions[(Ie)_expipe_ran]} )); then
+  if (( ${+functions[preexec]} || ! ${preexec_functions[(Ie)_expipe_ran]} )); then
     print -ru2 -- "expipe: cannot tell whether this line ran: ${(V)typed}"
     return 0
   fi
@@ -1778,7 +1778,7 @@ _expipe_unload() {
   unset _expipe_enabled _expipe_key _expipe_saved_keys _expipe_hooks \
     _expipe_moved _expipe_ins _expipe_ins_at _expipe_last _expipe_checked \
     _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting \
-    _expipe_display _expipe_typed _expipe_line _expipe_phase _expipe_event _expipe_undo _expipe_cursor _expipe_colors \
+    _expipe_display _expipe_typed _expipe_line _expipe_phase _expipe_undo _expipe_cursor _expipe_colors \
     _expipe_key_seq _expipe_key_maps _expipe_key_below \
     _expipe_found _expipe_needle _expipe_from \
     _expipe_key_env _expipe_display_env _expipe_tty

@@ -183,8 +183,8 @@ being accepted, and a trap function of yours returned a failure, which ends expi
 editor again; press Enter. Only with `EXPIPE_DISPLAY=typed`.
 
 **`expipe: cannot tell whether this line ran: ...`.** Another plugin or a trap interfered with Enter
-and also with the hook by which expipe sees that a command runs, or a second shell added to a shared
-history at that moment. Look whether the command had its effect before you enter it again; Up shows it
+and also with the hook by which expipe sees that a command runs; or you have a function named `preexec`,
+with which expipe cannot be sure (one in `preexec_functions` is no problem). Look whether the command had its effect before you enter it again; Up shows it
 if it is in the history. Only with `EXPIPE_DISPLAY=typed`.
 
 **The typed line is there twice, or the prompt looks wrong after Enter.** With

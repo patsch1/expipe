@@ -639,6 +639,15 @@ test_D07_refused_and_changed() {
     t_exit
   done
 }
+# The same with zle-line-finish replaced, so that there is no key that gives the line back: at the
+# next key the message comes, and the line at the next prompt.
+test_D07_refused_and_the_editor_goes_on() {
+  _d_session -r "$_d_no" -a '_t_n() { : }; zle -A accept-line _t_o; _t_w() { local save=$BUFFER; zle _t_o; [[ $save != *abc* ]] || { zle -N zle-line-finish _t_n; BUFFER="print OK" } }; zle -N accept-line _t_w'
+  t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2; t_type 'xy'; t_expect_buffer 'xy'
+  t_visible 'expipe: this line was not run: another widget changed it after Enter'
+  t_cancel; t_expect_buffer 'printf abc |> f'
+  t_type $'\C-U'; t_run 'print x'; t_spy_calls; t_eq $REPLY 0 "nothing ran"
+}
 # The hook for the redraw is gone, and the line was not accepted: there is no key that could
 # give it back. Enter again runs it; Ctrl+C drops it, or the next prompt has it.
 test_D07_refused_without_the_redraw_hook() {
@@ -942,6 +951,7 @@ _d_told() {  # what-the-wrapper-does [startup code] -> D_RUNS, D_NEXT, D_SAID af
   T=; t_tmp; print keep > $T/work/f
   _d_session -r "${2-}" -a 'noop() { : }; prod() { print x >> $T/work/runs; print abc }; zle -A accept-line old
 wrap() { local save=$BUFFER; zle old; [[ $save != *prod* || -n $_t_done ]] || { _t_done=1; '"$1"' } }; zle -N accept-line wrap'
+  t_run 'true'; t_run 'true'     # one that is not stored still counts until the next one
   t_type 'prod |> f'; t_ready_count; local -i r=$REPLY
   t_type $'\r'; t_wait_ready $(( r + 1 )); t_settle 0.1
   D_RUNS=$(cat $T/work/runs 2>/dev/null | grep -c x); t_buffer; D_NEXT=$T_BUF
@@ -954,7 +964,8 @@ wrap() { local save=$BUFFER; zle old; [[ $save != *prod* || -n $_t_done ]] || { 
 test_D15_says_not_run_only_if_so() {
   local D_RUNS D_NEXT D_SAID x
   # Zsh ran the typed line: the known limit. A user's hook before preexec may fail; the line may not be stored.
-  for x in '' 'preexec() { return 1 }' 'preexec() { : $(( 1 / 0 )) }' '_t_p() { : $(( 1 / 0 )) }; preexec_functions=(_t_p); setopt histignorespace' 'zshaddhistory() { return 1 }'; do
+  for x in '' 'preexec() { return 1 }' 'preexec() { : $(( 1 / 0 )) }'  \
+           'zshaddhistory() { return 1 }' 'zshaddhistory() { return 1 }; preexec() { : $(( 1 / 0 )) }' 'zshaddhistory() { return 1 }; _t_p() { : $(( 1 / 0 )) }; preexec_functions=(_t_p)'; do
     _d_told "BUFFER=\$save; $_d_both" "$x"
     t_eq "$D_RUNS [$D_NEXT]" '1 1 []' "ran once: $x"
     [[ $D_SAID != not-run ]] || t_fail "said not to have run: $x"
@@ -967,6 +978,9 @@ test_D15_says_not_run_only_if_so() {
   t_eq "$D_RUNS [$D_NEXT] $D_SAID" '0 1 [prod |> f] not-run' "nothing ran"
   _d_told 'BUFFER="print OK"'
   t_eq "$D_RUNS [$D_NEXT] $D_SAID" '0 1 [prod |> f] not-run' "refused"
+  # With a user's function preexec that could have failed, nobody knows that.
+  _d_told "$_d_both" 'preexec() { : }'
+  t_eq "$D_RUNS [$D_NEXT] $D_SAID" '0 0 [] unknown' "nothing ran, but it cannot be told"
   # What would tell is gone: it says that, shows the line, and offers nothing.
   _d_told "BUFFER=\$save; preexec_functions=(); $_d_both" 'setopt histignorespace; zshaddhistory() { return 1 }'
   t_eq "$D_RUNS [$D_NEXT] $D_SAID" '1 1 [] unknown' "nobody can tell"

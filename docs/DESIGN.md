@@ -418,8 +418,9 @@ into the buffer. An earlier version said so at once, or because the line was sti
 prompt, and put the line back; when Zsh had run it after all, Enter ran the producer again.
 Now the line stays pending until the next prompt, and a `preexec` hook clears it as soon as Zsh runs anything.
 It is the first in the list, because Zsh skips the others if one fails with an error. The function `preexec`
-of the user runs before the list, so the number of the next history entry is looked at as well.
-If the two do not agree, the message says that expipe does not know.
+of the user runs before the list, and expipe cannot see whether it failed. So if there is one and the
+line is still pending, or if the hook is gone, the message says that expipe does not know. The
+number of the next history entry does not help: a line need not be stored, and other shells add to a shared history.
 
 If a `zle-line-finish` hook has changed the line, shell code that it has put before or after it is
 kept as shell code around the command. Any other change is checked and lowered like a line from a

@@ -203,6 +203,7 @@ skips the end-to-end tests even when a CLI exists.
 | `make fetch-compat` | Downloads the pinned archives, checks them, and puts them into `_build/compat` |
 | `make test-compat` | The complete suite; no network, fails if something is missing |
 | `make test-compat COMPAT_TESTS=K01` | The core cases only |
+| `make test-compat COMPAT_TESTS='K03 K04 K05 K06'` | Plugin managers, fzf, Atuin and other history tools only |
 | `make test-compat-quick` | A part of the suite, for a change of the plugin |
 | `zsh scripts/bench-compat.zsh` | Enter to next prompt, with and without expipe |
 | `zsh scripts/bench-compat.zsh 50 omz` | 50 samples, one setup: `plain`, `omz` or `p10k_full` |
@@ -213,6 +214,12 @@ shell does not get to its first prompt, the message lists the phases of its star
 times, and the processes that were alive then. The later tests with the same configuration
 and load order then fail at once, with `not started` and the name of that test: look there.
 The line `# slowest start of a shell` at the end of a run shows how near the limit it came.
+
+fzf and Atuin run as real programs, which are 19 MB of the download on macOS and up to 26 MB on
+Linux. fzf asks the terminal for the cursor position, and `c_tool` in
+`test/compat/lib.zsh` answers; use it, and `c_tool_end`, in a new test with such a program.
+Say in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#what-the-results-mean) what of a new test
+is real and what is simulated.
 
 `make test` needs neither the network nor this cache. A defect found here also
 gets a regression test in `test/zsh/` that reproduces it without the plugin.

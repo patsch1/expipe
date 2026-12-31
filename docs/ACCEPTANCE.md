@@ -137,7 +137,7 @@ content as a sentinel; it must stay byte-identical.
 | ID | Action | Acceptance condition |
 | --- | --- | --- |
 | H2 | On a continuation line (`true &&`), enter a history event that expands to an entry with a raw `\|>` | Refused, the line stays, nothing runs, Ctrl+C returns a prompt. An event that expands to an entry written by the plugin runs it. Other events behave as in a stock shell. |
-| H4 | Run expipe lines under each history option and with a `zshaddhistory` hook that returns 1 or 2, registered before or after the plugin | In-memory list, history file and hook calls equal those of a stock shell in which the generated command is typed. A vetoed line is not persisted and no copy is kept. |
+| H4 | Run expipe lines under each history option and with a `zshaddhistory` hook that returns 1 or 2, registered before or after the plugin | In-memory list, history file and hook calls equal those of a stock shell in which the generated command is typed. A vetoed line is not persisted and no copy is kept, also not after a search for it that found nothing or was left in any way. |
 | H6 | Replay an expipe entry with `r`, `fc -s`, `fc -e -`, `fc` with an editor and `!!`, after unload, and in a shell without the plugin | The CLI gets the same expression and input again. No file is created or changed. Recall in the plugin's shell shows every line byte for byte and runs nothing. |
 
 H6, recall of other commands: enter `printf abc | 'printf' '|>' 'String.upcase()'`,
@@ -146,6 +146,43 @@ another CLI (other `EXPIPE_BIN`, prefix or session, shared history). Up shows
 each one byte for byte as stored, and Enter runs the program it names with the
 same arguments. An entry with the CLI that this shell would write now is shown as
 the typed line.
+
+## D · What the screen shows
+
+Added 2026-12-30. The tests follow the cursor through the output of the session with a small
+terminal emulator, `test/zsh/vt.zsh`, so that a line drawn twice or left over is seen. It is no
+test in a real terminal program. Since 2026-12-31 the screen shows the generated command by default,
+so every case but D09 asks for the typed line with `EXPIPE_DISPLAY=typed`.
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| D01 | Run ` \|> ` lines, also with quotes and special characters, after a recall in six ways, among them Enter in an incremental search, with a failing expression, and typed ahead | The typed line stays on the screen, once, directly above the output. The generated command is never drawn. Zsh runs and records the generated command, once. |
+| D02 | Lines over several rows, with wide and combining characters, one at the edge, and one exactly as wide as the screen | The same |
+| D03 | A prompt of two rows, `RPS1`, `TRANSIENT_RPROMPT` | The same, with the prompt that an ordinary line leaves |
+| D04 | A theme that redraws the prompt in `zle-line-finish`: three ways to do it, as a hook and in place of the widget, loaded before and after expipe, and wrapped at the first prompt | The line stays once, with the short prompt |
+| D05 | Enter below a message, after a refused line, Ctrl+L and Ctrl+C, in vi command mode, and after the terminal has changed its size | The same as D01 |
+| D06 | A `zle-line-finish` hook that fails, is interrupted, changes the line, or is replaced, removed or wrapped between Enter and its call; unload in the last case | A file named like the first Elixir word is not written. The command runs once, or not at all after an interrupt or if the changed line is refused. The hook is given back. |
+| D07 | An `accept-line` widget of the user that does not accept the line, also one that changes it, and without the redraw hook; undo and redo after that, also for a recalled line and in vi mode; an incremental search left without Enter, then an edited line, another line, Ctrl+C or unload | The line stays in the editor. The next Enter works, nothing is left behind after Ctrl+C, and undo and redo do what they do without expipe. |
+| D08 | The same lines with `EXPIPE_DISPLAY=typed` and `command`, and ordinary lines also without the plugin | History file, `fc -l` and executed commands are the same. For ordinary lines the terminal gets the same bytes in all three. |
+| D09 | `EXPIPE_DISPLAY`, also set too late, `expipe-zsh display`, `status`, `unload` | Without the variable, and with an empty one, the screen shows the generated command, and Enter prepares nothing: no key, no saved widget, no text on the screen. Both values work, `expipe-zsh display` prints the one in use, a wrong one is reported, `status` says that a late one has no effect, nothing is left after unload. |
+| D10 | Choose a key with `expipe-zsh key`, be refused, cancel, paste, or send SIGINT at its question; then write a line with the chosen key and press Enter at once. End an incremental search with the chosen key | The question, the answer and the line are on the screen once. The same as D01 for the line. |
+| D11 | Between Enter and the end of `zle-line-finish`: unload or reload expipe in a hook, in a wrapper of `accept-line` or in a signal trap; replace or delete the hooks; let a trap fail in each function of expipe that runs then; interrupt; edit, extend or empty the line; `recursive-edit`; read a key in a wrapper; a text that the user has pushed for the next prompt; bindings of the user on the sequence that expipe uses internally | Zsh runs the generated command once or not at all. No file is written, and no raw line is in the history. A line that was not run comes back. The next line works and looks right. A trap that fails twice, also during Enter, has the same result with both displays. |
+| D12 | A DEBUG trap: a function, a list, with `DEBUG_BEFORE_CMD` off, and one like that of a `preexec` emulation; set before and after loading; also after Up, after an incremental search, and with a transient prompt | The line is on the screen once. The trap is still there. |
+| D13 | A widget that was on `accept-line` before expipe draws the line itself, stores it, adds shell code, fails, or unloads expipe | The generated command is not drawn, not even for a moment. The widget sees the typed line. Zsh runs the generated command once or not at all, with the added code outside the expression. |
+| D14 | A wrapper of `accept-line` that does one of 33 things after calling expipe's: change, clear or restore `BUFFER`, `PREDISPLAY` and `POSTDISPLAY`, `zle undo`, `push-line`, `accept-line` again, queue keys with `zle -U`, replace or delete the hooks, and combinations; with both displays | With `typed`: the checked command runs once, or nothing runs, the typed line comes back and a message says why. The file is never written, the queued keys arrive in order, and no widget, key or text of expipe is left. With `command`: the same as in 0.1.0-rc.1; three of the actions make Zsh run the typed line there, which is a [known limitation](SPEC.md#5-editor-quality). |
+
+## S · Search by the typed line
+
+Added 2026-12-30.
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| S01 | Bind the search widgets. Search for parts of typed lines with and without `\|>`, with quotes and pattern characters, forward and backward, beyond the last match, in vi mode, under unusual options, on a continuation line, and for an entry of another CLI | The nearest line that contains the text as shown appears, byte for byte. Without a match the line stays and a message says so. Nothing runs before Enter, which runs a hit once, also an edited one. |
+| S02 | Compare all key bindings with a shell without the plugin, the history list before and after a search, and press Ctrl+R; unload | No key is bound and the list is unchanged. Ctrl+R searches the stored command as before. Nothing is left after unload. |
+| S03 | Ask the strategy for zsh-autosuggestions for the start of a typed line, of an ordinary line and of none, and with an ignore pattern | The newest line that begins so, as typed, or nothing |
+| S04 | Choose a key, then search for a text that it completed, and add a stage to a hit with it; choose the key of a search widget | The search and the key do not disturb each other. `expipe-zsh key` names the search widget and `expipe-zsh key off` gives it the key back. |
+| S05 | 3,000 and 20,200 entries from expipe; a text that every stored entry contains and no typed line does; the same line 300 times; a text that begins or ends inside ` \|> ` | The number of entries that are converted stays small (counted, not timed). A suggestion looks at the newest 20,000 entries, also if the texts at that distance come again later, and never suggests an ignored entry; a search looks at all. |
+| S06 | 230 entries that look like a match and are none, before a real one; every kind of entry that recall shows as stored although it has the shape of one of expipe, with 34 search texts, compared with a look at each entry | The search stops after 100, says that it can go on, and does so at the next press. Search and suggestions find exactly what the comparison finds. |
 
 ## N · Nested markers
 
@@ -196,7 +233,11 @@ configurations, versions, results and limits are in
 | ID | Exercise | Acceptance |
 | --- | --- | --- |
 | K01 | In every configuration, with expipe loaded first and last, run B01, B03, B11, C04, H6, the statuses, Ctrl+C, `expipe-zsh status` and `unload`, load again and `exit`, with the real client and runtime | As in a plain shell. After unload the other plugins still work. The runtime is warm on the second call and gone after unload and after `exit`. |
-| K02 | Line editor hooks, key, vi command mode, paste, continuation lines, history, two shells, suggestions, reading the startup file again, instant and transient prompt, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K02 | Line editor hooks, key, choosing a key, vi command mode, paste, continuation lines, history, search by the typed line, a chosen key together with the typed line in suggestions, search and on the screen, two shells, suggestions, reading the startup file again, instant prompt, the screen after Enter, colours, directories, the space key, each where the configuration makes it relevant | As described in COMPATIBILITY.md |
+| K03 | antidote and zinit load the other plugins after the first prompt, and expipe either at once or in the same way. Run K01 and the K02 cases for hooks, keys, paste, history, suggestions, search, the screen and a chosen key; read the startup file again. The configurations of K04 to K06 run K01 and most of these K02 cases, too | As in K01 and K02 once the plugins are loaded. expipe prints nothing. Reading the startup file again leaves one call per Enter |
+| K04 | fzf: Ctrl+R with a part of the entry and with the whole line as typed, Enter, Esc; Ctrl+T, `**` with Tab, Alt+C with an unfinished ` \|> ` line | The entry comes into the line as the stored command and runs once; Up then shows it as typed. Esc and Alt+C keep the typed line. A chosen file is the input of the expression |
+| K05 | Atuin: Ctrl+R, Tab, Enter, Esc; Up in its default configuration; its suggestions, and those of expipe after it | The chosen entry is the stored command and runs once, with Enter at once. Esc keeps the typed line |
+| K06 | zsh-history-substring-search and zsh-autocomplete on the arrow keys, and the Ctrl+R of the latter | The entry is the stored command and runs once |
 | K03 | The first start of Powerlevel10k, without any file that it writes for later starts; then a Powerlevel10k that hangs in its first prompt, with further tests after it; then one that hangs in its second start, and a plain shell that hangs | The § key and Enter work at the first prompt, and the files for the next start are there. The shell that hangs fails its test within the limit for a first start; the next tests with the same configuration and load order fail at once and name that test, and others run. The second start and the plain shell have the usual limit. |
 
 ## U · First use
@@ -221,6 +262,19 @@ after the shell command. U13 was added after 0.1.0-rc.1
 | U14 | `expipe --check` with results that are `false`, `nil`, `0`, `""`, `[]`, `%{}`; with errors, warnings and an output that cannot be written; before `--`, `'\|>'`, `--help`; after `--one-shot`; with the native client, the launcher alone and a resident runtime; behind a launcher that does not know the option; while the resident runtime of a build without the option is there, idle and evaluating | 3 for `false` and `nil`, 0 for every other result, which is printed as without the option. Errors keep their status and message. Calls without an expression and calls with a syntax error read no input, also if it is a directory (A15). Behind such a launcher a check is refused with 2 and not evaluated, also one that is true for empty input. That runtime does not answer a check, which runs one-shot with its own build and has its own status (W24). Without the option nothing changes. |
 | U15 | Misspell a helper: `line()`, `jsn()`, `tojson()`, `json!()` | The same error, then one hint with the right name. No hint for other names, such as `join()`, and for another number of arguments. |
 | U16 | `String.upcase() \|> dbg()` with standard output in a pipe and in a file, one-shot and warm; `dbg` without parentheses at the end and in the middle of a pipe; `dbg/2` with options, in captures, and with colors switched on and off; a module that the expression compiles | The input is shown as `input`. No color codes, unless `syntax_colors` asks for them. Color codes that the expression writes itself stay. The settings of the VM are the same after the call, and the module does not refer to expipe. |
+
+U09 to U12 were added 2026-12-30 and extended 2026-12-31 for keyboards without § ([#7](https://github.com/patsch1/expipe/issues/7)).
+All keys in these cases are synthetic: the bytes that a terminal sends for a key are written to
+a pseudo-terminal, for a German and a British layout (§), for a US layout (no §, so control,
+function and Alt keys), and in the different forms that terminals use for one key. Typing on a
+real keyboard in a real terminal program was not tested.
+
+| ID | Action | Acceptance condition |
+| --- | --- | --- |
+| U09 | `expipe-zsh key`, then press §, other characters of two to four bytes, control characters, function keys, Alt combinations, Ctrl+X and a second key; the bytes of a key one after the other; Ctrl+C in every encoding, alone and right after a key; SIGINT; SIGHUP while the terminal lives on; unsuitable keys, also in their other encodings; unfinished sequences; several keys; a paste, longer than the buffer of the terminal, with pauses, also in its markers, with Ctrl+C and SIGINT in it, and without markers; SIGINT at every byte of the markers and after several keys; a trap that returns; Ctrl+C in a marker; no terminal; `ttyctl -f`; a paste that contains the chosen key | The key inserts ` \|> ` at once. The last line of the output, sourced before the plugin, gives the same bindings. After Ctrl+C (130), a signal and a refused key (1) the bindings are unchanged, nothing pasted runs and the editor is empty. The settings of the terminal are always restored, and bracketed paste is off again. Without a terminal: a message and status 2, no waiting. The key in a paste stays text. |
+| U10 | Choose a key that is bound to a widget or a macro, in `emacs`, `viins` or both, with and without an argument; choose it again; a widget whose name needs quotes; `expipe-zsh key off`; load, unload, load again; choose one in a startup file; choose one while a keymap of the user is in use | One line names the widget or macro and the keymap; none for a free key. Unload restores all bindings of `emacs`, `viins` and `vicmd` exactly. Loading and startup files print nothing. The message does not claim that the key works in a keymap that was not changed. |
+| U11 | Load without `EXPIPE_KEY`; compare all keymaps; then choose `^Xp` by name | Only § is bound, in `emacs` and `viins`. `^X` and `^Xp` stay unbound until they are chosen. |
+| U12 | Set `EXPIPE_KEY` after the plugin was loaded; to the key in use, also in another notation; to `off`; read the startup file again | One line of `expipe-zsh status` says that it has no effect and what to do; none if it names the key in use, or if it was set in time. |
 
 ## R · Test runner
 
@@ -308,6 +362,119 @@ this record:
 Not run on either tree: the complete Linux suite, x86_64, the complete compatibility suite and
 GitHub Actions. An upgrade by Homebrew and the hard links of Nix were imitated with
 directories and links.
+
+### Display off by default, and wrappers that change the line (2026-12-31)
+
+The tree of the next section after more corrections to the [display](#d--what-the-screen-shows), the
+[search](#s--search-by-the-typed-line) and pasting. The generated command is the default again; D14, S06
+and a paste widget that is changed in place are new. All keys went through a pseudo-terminal; no real
+terminal program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 365 Zsh tests passed, 0 failed, 0 skipped |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 365 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat`, complete | 513 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | the Zsh suite | 365 passed, 0 failed, 0 skipped |
+
+Not run on this tree: OTP 26 to 28, Linux x86_64, the compatibility suite on Linux and with `/bin/zsh`.
+
+An earlier `make ci` had one failure, W15: the hook before each prompt printed warnings under
+`WARN_NESTED_VAR`. It was corrected before the runs above. An earlier complete compatibility run had 20
+failures, one case in 20 configurations: it checked the typed line on the screen but relied on the
+former default. It now asks for `typed`; the plugin did not change between that run and the one above.
+
+### Plugin managers and history tools (2026-12-31)
+
+The tree of the next section with the cases K03 to K06 and the correction for
+zsh-history-substring-search. The keys and the terminal's answer to fzf were simulated.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 341 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 341 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat`, complete | 513 passed, 0 failed, 0 skipped |
+| the same, `/bin/zsh` 5.9 | `make test-compat`, complete | 513 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat-quick` | 61 passed, 0 failed, 0 skipped; 5 minutes 37 seconds |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | the Zsh suite; `make test-compat`, K03 to K06 | 341 and 178 passed, 0 failed, 0 skipped |
+
+Before the changes to the display, the search and the key, `make test-compat-quick` had 45 tests and took
+3 minutes 42 seconds on the same Mac (one run each). Not run: OTP 26 to 28, Linux x86_64, and K01
+and K02 on Linux.
+
+While the new cases were written, two of them failed because of the defect with
+zsh-history-substring-search. Those with expipe loaded last and deferred showed that the generated
+command was drawn for a moment; it no longer is, and they fail with the plugin as it was then.
+
+### Other code that runs after Enter (2026-12-31)
+
+The tree after the corrections to the [display](#d--what-the-screen-shows) and the
+[search](#s--search-by-the-typed-line): D11 to D13, S05 and the display with expipe loaded at a
+prompt are new. All keys went through a pseudo-terminal; no real terminal program and no
+keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 340 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 340 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat-quick` | 58 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat`, complete | 335 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29) | `make build`, the Zsh suite | 340 passed, 0 failed, 0 skipped |
+
+Not run: OTP 26 to 28, Linux x86_64, the compatibility suite on Linux and with `/bin/zsh`.
+
+An earlier run of the same day had three failures with Zsh 5.9, on macOS and on Linux: a copy of
+the last line stayed in a parameter of the shell (H4), and `${#widgets}` made Zsh crash after a
+widget that has a key was deleted. Both were corrected before the runs above.
+
+### Display, search and choosing a key together (2026-12-31)
+
+The tree with the [display](#d--what-the-screen-shows), the
+[search](#s--search-by-the-typed-line) and the [choice of a key](#u--first-use), after 0.1.0-rc.1;
+the cases D10, S04 and the comparison before loading and after unloading (B08) are new in it. All keys went
+through a pseudo-terminal; no real terminal program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 320 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 320 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat`, complete | 330 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29) | `make build`, the Zsh suite | 320 passed, 0 failed, 0 skipped |
+
+Not run: OTP 26 to 28, Linux x86_64, the compatibility suite on Linux and with `/bin/zsh`.
+
+In the same tree, compared with the plugin of 0.1.0-rc.1, the samples alternating: the median time to source the
+plugin in a fresh shell was 11.2 instead of 10.5 ms with Zsh 5.9, and 12.1 instead of 11.4 ms with 5.9.3
+(100 shells each). From Enter to the next prompt (60 samples each, Zsh 5.9.3), median / p95 in milliseconds:
+
+| Setup, line | 0.1.0-rc.1 | this tree |
+| --- | ---: | ---: |
+| plain, `:` | 4.35 / 7.11 | 3.77 / 6.49 |
+| plain, a pipeline | 11.69 / 18.67 | 11.10 / 16.74 |
+| plain, a ` \|> ` line, warm | 18.99 / 23.67 | 19.04 / 21.87 |
+| Oh My Zsh, Powerlevel10k, both plugins, `:` | 44.63 / 52.53 | 43.56 / 52.22 |
+| the same, a pipeline | 41.39 / 47.32 | 41.65 / 45.83 |
+| the same, a ` \|> ` line, warm | 44.90 / 52.23 | 42.71 / 51.56 |
+
+The differences on Enter are inside the spread.
+
+### Display and search (2026-12-31)
+
+The first part of the work above, before the choice of a key was added. The tree with the [display](#d--what-the-screen-shows) and the
+[search](#s--search-by-the-typed-line), after 0.1.0-rc.1. All keys went through a
+pseudo-terminal; no real terminal program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 288 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 288 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian, Zsh 5.9, OTP 29) | `make build`, the Zsh suite | 288 passed, 0 failed, 0 skipped |
+| macOS, Zsh 5.9.3 | `make test-compat` | 290 passed, 0 failed, 0 skipped |
+| macOS, `/bin/zsh` 5.9 | the cases for display, history, hooks, suggestions, search, instant prompt, vi command mode, colours and two shells | 167 passed. The run itself ended with an error, because the selection held no end-to-end case, which the suite demands |
+
+A first `make ci` had five failures: a new line in `expipe-zsh status` stood after the lines of
+the runtime. It was moved. Not run: OTP 26 to 28, Linux x86_64, the compatibility suite on
+Linux.
 
 ### Public runs of 0.1.0-rc.1 (2026-12-30)
 
@@ -680,11 +847,11 @@ Test files: `ci`, `cli`, `dbg`, `doc_commands`, `doc_links`, `eval`, `helpers`, 
 `client_runtime`, `makefile`, `runtime`, `runtime_blocked`, `runtime_build`, `runtime_cleanup`, `runtime_client`,
 `runtime_context`, `runtime_endpoint`, `runtime_parity`, `runtime_session`,
 `runtime_slow_reader`, `runtime_stop`, `runtime_toolchain`, `runtime_unload`,
-`runtime_warm_up`, `upgrade` and `version`; `editor`, `history`, `e2e`, `scan`, `runner`,
-`cookbook`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
+`runtime_warm_up`, `upgrade` and `version`; `editor`, `history`, `e2e`, `key`, `scan`, `runner`,
+`cookbook`, `display`, `search`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
 (`runtime.zsh` is `test/zsh/runtime.test.zsh`, `install.zsh` is
 `test/zsh/install.test.zsh`). The compatibility suite, `test/compat/core.test.zsh`,
-`test/compat/editor.test.zsh` and `test/compat/start.test.zsh`, is separate and run by `make test-compat`. Zsh
+`test/compat/editor.test.zsh`, `test/compat/start.test.zsh` and `test/compat/tools.test.zsh`, is separate and run by `make test-compat`. Zsh
 test functions are named `test_<ID>_...`.
 
 Status columns: the runs on the
@@ -719,7 +886,7 @@ runners.
 | B05 | editor: B05_marker_in_substitution, B05_nested_data_like_stock · e2e: B05_real_marker_in_substitution | pass | pass |
 | B06 | editor: B06_interactive_comments · scan: SCAN_boundary_table, SCAN_lexer_follows_user_options | pass | pass |
 | B07 | editor: B07_key_contexts, B07_key_after_nested_data, X_multibyte_typing, X_multibyte_split_bytes | pass | pass |
-| B08 | editor: B08_load_twice_change_key_unload, B08_user_accept_line_restored, B08_key_restored_user_bindings, B08_key_restored_default_bindings, X_unload_when_wrapped_by_another_widget | pass | pass |
+| B08 | editor: B08_load_twice_change_key_unload, B08_user_accept_line_restored, B08_key_restored_user_bindings, B08_key_restored_default_bindings, X_unload_when_wrapped_by_another_widget · display: B08_nothing_left_after_both_features | pass | pass |
 | B09 | editor: B09_hist_ignore_space · history: H4_hist_ignore_space | pass | pass |
 | B10 | editor: B10_alias_producer_runs_once | pass | pass |
 | B11 | editor: B11_quoting_regression, B11_suffix_bytes_rcquotes_off, B11_suffix_bytes_rcquotes_on, B11_history_expansion_in_producer, B11_history_event_expands_to_boundary, B11_history_expansion_without_boundary_like_stock, B11_history_expansion_hist_verify, B11_history_expansion_options · e2e: B11_real_quoting_regression | pass | pass |
@@ -734,8 +901,10 @@ runners.
 | H2 | history: H2_event_after_expipe_line, H2_legacy_entry_plain_format, H2_legacy_entry_extended_format, H2_legacy_event_after_comment, H2_legacy_event_no_bang_hist, H2_continuations_like_stock · editor: C04_continuation_refusal_names_ctrl_c | pass | pass |
 | H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass | pass |
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
-| H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept | pass | pass |
+| H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept · editor: H6_recall_history_substring_search · compatibility suite: K06_history_hss | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
+| D01 to D14 | display: D01_... to D14_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
+| S01 to S06 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_..., S06_... | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |
@@ -780,6 +949,18 @@ runners.
 | U15 | cli: U15 · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
 | U16 | dbg: U16 (7 tests) · process: U16 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
 
+U09 to U12 came later than the runs of the matrix. "Pass" means that the complete Zsh
+suite, 320 tests with these among them, passed on 2026-12-31: on macOS 27.2 (arm64) with Zsh 5.9.3
+and with 5.9, and in a Linux arm64 container (Debian 13, OTP 29) with Zsh 5.9. The cases of the
+compatibility suite ran on macOS only.
+
+| Case | Tests | macOS | Linux |
+| --- | --- | --- | --- |
+| U09 | key: U09_key_press_is_bound, U09_printed_line_reproduces_the_key, U09_sequence_of_two_keys, U09_cancel_changes_nothing, U09_interrupt_signal_restores_the_terminal, U09_unsuitable_keys_are_refused, U09_key_in_several_parts, U09_no_terminal_no_hang, U09_frozen_terminal, U09_unusual_session, U09_paste_is_consumed_to_its_end, U09_paste_with_a_split_marker, U09_unframed_burst_is_dropped, U09_ctrl_c_in_every_form, U09_interrupt_signal_in_a_paste, U09_signal_in_a_split_opening_marker, U09_signals_in_a_row, U09_signal_in_a_split_closing_marker, U09_signal_after_several_keys, U09_ctrl_c_in_a_split_marker, U09_trap_that_returns_in_a_paste, U09_hangup_restores_the_terminal, U09_traps_of_the_user_stay, U09_paste_with_a_chosen_key · compatibility suite: K02_choose_* | pass | pass |
+| U10 | key: U10_replaced_binding_is_named, U10_startup_is_silent, U10_emacs_and_vi, U10_quoted_widget_name_comes_back, U10_keymap_of_the_user_in_use · compatibility suite: K02_choose_* | pass | pass |
+| U11 | key: U11_loading_binds_only_the_key | pass | pass |
+| U12 | key: U12_expipe_key_set_too_late, U12_status_shows_a_raw_key | pass | pass |
+
 ### Further tests beyond the listed cases
 
 All of these passed in the runs on the
@@ -800,10 +981,10 @@ ran on macOS only.
 | Cookbook | cookbook: K01_cookbook_format, K02_cookbook_format_errors, W_cookbook_real_examples (every example of [COOKBOOK.md](COOKBOOK.md), typed at the prompt with a warm runtime) |
 | History expansion | editor: B11_history_event_expands_to_boundary (raw entries from a history file: `!!`, `!-3`, `^old^new`, Ctrl+O; sentinel byte-identical), B11_history_expansion_without_boundary_like_stock (same files, commands, statuses and history as a shell without the plugin), B11_history_expansion_hist_verify, B11_history_expansion_options (`NO_BANG_HIST`, custom `histchars`), C04_continuation_refusal_names_ctrl_c (`!-2` in continuation lines) |
 | Other accept widgets | editor: X_ctrl_o_and_accept_and_hold_guarded, X_accept_and_infer_next_history_guarded |
-| Next to other plugins, without their code | editor: X_all_widgets_wrapped_by_a_highlighter, X_line_finish_replaced_by_a_framework, X_hooks_saved_by_two_repairs, X_hook_dispatcher_wrapped, X_paste_magic_keeps_the_key, X_paste_magic_twice_without_finish, X_paste_magic_pattern_style, X_paste_magic_and_first_use_rules, X_paste_magic_without_a_key, X_paste_style_* (10 tests), X_paste_interrupted, X_paste_url_quote_magic, X_paste_widget_replaced_or_wrapped, X_paste_name_kept_by_a_user_widget, X_paste_in_a_paste_hook, X_key_twice_around_an_async_widget |
+| Next to other plugins, without their code | editor: X_all_widgets_wrapped_by_a_highlighter, X_line_finish_replaced_by_a_framework, X_hooks_saved_by_two_repairs, X_hook_dispatcher_wrapped, X_paste_magic_keeps_the_key, X_paste_magic_twice_without_finish, X_paste_widget_changed_in_place, X_paste_magic_pattern_style, X_paste_magic_and_first_use_rules, X_paste_magic_without_a_key, X_paste_style_* (10 tests), X_paste_interrupted, X_paste_url_quote_magic, X_paste_widget_replaced_or_wrapped, X_paste_name_kept_by_a_user_widget, X_paste_in_a_paste_hook, X_key_twice_around_an_async_widget |
 | A user's `ERR` trap, `ERR_RETURN` and `ERR_EXIT` | editor: X_err_trap_not_run, X_err_function_not_run, X_err_trap_hook_repaired, X_err_return_set, X_err_exit_set |
 | Another version of the plugin already loaded | editor: X_new_file_over_old_version, X_new_version_after_unloading_the_old |
-| Keymaps | editor: X_vi_keymaps (viins key, Enter in vicmd, recall in vicmd), X_vared_untouched, X_unload_copied_keymaps, X_unload_other_keys, X_unload_key_in_copied_keymap |
+| Keymaps | editor: X_vi_keymaps (viins key, Enter in vicmd, recall in vicmd), X_vared_untouched, X_unload_copied_keymaps, X_unload_other_keys, X_unload_key_in_copied_keymap, X_deleted_widget_with_a_key |
 | History options and hooks | editor: X_history_options_and_parameters, X_history_inc_append, X_history_share |
 | Display after Enter | editor: X_display_after_enter, X_display_with_line_finish_reset_prompt |
 | CLI lookup and generated line | editor: X_cli_resolution_and_empty_key, X_cli_resolution_order, X_cli_installed_layout, X_generated_line_bare_word, X_generated_line_shadowed_word, X_global_alias_double_dash, X_status_and_usage, X_status_shows_control_characters, X_status_ends_as_in_rc1 · install.zsh: X_install_* |
@@ -1505,6 +1686,67 @@ about itself (`VmHWM`):
 | 21 MB | pipe | 3169 ms, 133 MB | 284 ms, 110 MB | 4564 ms, 136 MB | 388 ms, 120 MB |
 
 Not measured on Linux: 1 MiB, 100 MB, warm calls, and OTP 27 and 28.
+
+#### Cost of the search (2026-12-31)
+
+A history in which every seventh entry is from expipe. Milliseconds, median / p95; n is 30 for
+each search, and 30 to 55 for each suggestion. The strategy for zsh-autosuggestions was called
+directly, without that plugin, once for every one to four letters of a line that is being
+typed or 30 times with the same text. For comparison, the pattern of that plugin's own
+strategy, `history`, in the same shell. Apple M1 Pro, macOS, Zsh 5.9.3.
+
+| What | 20,000 entries | 100,000 entries |
+| --- | ---: | ---: |
+| suggestion, a ` \|> ` line that is near the end of the history | 1.1 / 1.1 | 4.9 / 5.1 |
+| suggestion, an ordinary line that is near the end | 0.9 / 1.1 | 4.8 / 5.2 |
+| suggestion, no match (six texts) | 4.3 to 4.5 / 4.4 to 4.8 | 8.7 to 8.9 / 8.9 to 9.7 |
+| `history`, the same ` \|> ` line, which it does not find | 3.4 / 3.5 | 17.1 / 18.0 |
+| `history`, the same ordinary line | 0.8 / 0.8 | 4.2 / 4.3 |
+| `history`, no match (six texts) | 3.2 to 3.3 / 3.3 to 3.5 | 16.4 to 16.6 / 16.6 to 17.0 |
+| search widget, a text that is not in the history | 21.7 / 22.7 | 109.2 / 117.3 |
+| search widget, `\|> lines` | 33.0 / 34.2 | 163.9 / 170.4 |
+| search widget, `e`, which is in every entry from expipe | 46.4 / 47.3 | 225.2 / 229.1 |
+
+One suggestion with the first version of this search, which was never released, took 747 ms at
+20,000 entries and 17.9 s at 100,000 for the text `e` (single measurements).
+
+#### Cost of the display (2026-12-31)
+
+These are the figures of the current version, median / p95 in milliseconds, otherwise measured as those of
+the earlier version below: 60 samples each, and for the two rows marked with * 150 samples each in a
+second run, in which the order of the three shells changed with every sample.
+
+| Setup, line | 0.1.0-rc.1 | `typed` | `command` (default) |
+| --- | ---: | ---: | ---: |
+| plain, `:` * | 4.92 / 7.60 | 4.97 / 8.49 | 4.69 / 7.82 |
+| plain, a pipeline | 15.60 / 23.19 | 14.53 / 19.05 | 14.64 / 17.37 |
+| plain, a ` \|> ` line, warm * | 19.32 / 26.03 | 22.51 / 29.24 | 18.68 / 25.41 |
+| Oh My Zsh, Powerlevel10k, both plugins, `:` | 44.77 / 58.08 | 44.93 / 55.09 | 45.98 / 58.75 |
+| the same, a pipeline | 42.06 / 49.95 | 43.60 / 49.67 | 43.57 / 51.26 |
+| the same, a ` \|> ` line, warm | 46.64 / 55.69 | 46.17 / 54.79 | 46.80 / 54.20 |
+
+In plain Zsh a ` |> ` line takes about 3 ms longer with `typed`. The first run, with 60 samples, showed
+13.04 / 26.34, 18.32 / 29.67 and 15.30 / 22.00 for that row (same columns), so the difference is probably real. With the
+default no difference was seen in the second run. With the frameworks all differences are inside the spread.
+
+The earlier version, before it was made safe against other code that runs after Enter:
+
+Enter to the next prompt, in milliseconds, median / p95 of 60 samples after 5 discarded ones.
+Three shells ran side by side, 0.1.0-rc.1's plugin and the new one with either setting, and
+took turns with every sample. Apple M1 Pro, macOS, Zsh 5.9.3; the method is that of
+`scripts/bench-compat.zsh`, the variant with three shells is not in the repository.
+
+| Setup, line | 0.1.0-rc.1 | `typed` | `command` |
+| --- | ---: | ---: | ---: |
+| plain, `:` | 4.66 / 8.15 | 4.54 / 6.98 | 4.54 / 12.65 |
+| plain, a pipeline | 14.72 / 19.06 | 14.72 / 24.36 | 15.05 / 21.57 |
+| plain, a ` \|> ` line, warm | 19.63 / 23.13 | 19.28 / 24.33 | 19.66 / 23.34 |
+| Oh My Zsh, Powerlevel10k, both plugins, `:` | 46.47 / 56.19 | 47.71 / 56.82 | 47.54 / 60.75 |
+| the same, a pipeline | 41.99 / 46.03 | 42.25 / 49.34 | 42.34 / 54.56 |
+| the same, a ` \|> ` line, warm | 44.87 / 50.85 | 43.09 / 48.89 | 45.25 / 51.93 |
+
+The medians differ by at most 2.2 ms, in both directions, which is inside the spread. No cost
+of the display can be seen.
 
 ### Cold start of the first implementation (2026-12-27)
 

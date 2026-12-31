@@ -10,6 +10,29 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ### Added
 
+- `EXPIPE_DISPLAY=typed`, above the line that loads the plugin, keeps the line on the screen after
+  Enter as it was typed, with ` |> `, also with transient prompts; `expipe-zsh display typed`
+  does it for the current shell ([details](docs/USAGE.md#what-the-screen-shows),
+  [#6](https://github.com/patsch1/expipe/issues/6)). The default stays: the screen shows the
+  generated command. The history and the command that runs are the same with both. With `typed`,
+  other plugins' `zle-line-finish` hooks see the typed line
+  ([details](docs/COMPATIBILITY.md#limitations)). `expipe-zsh display` and `expipe-zsh status`
+  say which one is in use.
+- Two widgets, `expipe-history-search-backward` and `expipe-history-search-forward`, search the
+  history for a part of the line as it was typed, such as `|> lines`. They are not bound to a
+  key; `Ctrl+R` is left alone ([how to use them](docs/USAGE.md#search-for-a-typed-line)).
+- A strategy for zsh-autosuggestions, `ZSH_AUTOSUGGEST_STRATEGY=(expipe history)`, suggests
+  ` |> ` lines as they were typed.
+- `expipe-zsh key` without an argument lets you choose the key by pressing it. It works at
+  once, and the command prints the line for `~/.zshrc`. Ctrl+C changes nothing, and no pasted
+  line runs
+  ([details](docs/USAGE.md#another-key), [#7](https://github.com/patsch1/expipe/issues/7)).
+- `expipe-zsh status` says so when `EXPIPE_KEY` or `EXPIPE_DISPLAY` was set too late to have an
+  effect.
+- The compatibility tests now cover the plugin managers antidote and zinit with deferred
+  loading, fzf, Atuin, zsh-history-substring-search and zsh-autocomplete. What to expect with
+  them, and why expipe itself should not be deferred, is in
+  [COMPATIBILITY.md](docs/COMPATIBILITY.md#plugin-managers-and-history-tools).
 - `expipe --check EXPRESSION` for scripts and CI: the exit status is 3 if the result is `false`
   or `nil`. The result is printed as before, and errors keep their statuses
   ([#8](https://github.com/patsch1/expipe/issues/8),
@@ -28,6 +51,10 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ### Changed
 
+- `expipe-zsh unload` waits for the next prompt if a hook or a trap calls it while a line is
+  being accepted.
+- `expipe-zsh key KEY` names the widget or macro that the key was bound to. Loading the plugin
+  still prints nothing.
 - The hint that everything after `|>` is Elixir also comes after `&& COMMAND`, `|| COMMAND`,
   `; COMMAND`, `> out &` and `> README.md`. It names the path of the command if `expipe` is
   not on `PATH`, and after `| COMMAND` the compiler's long explanation no longer stands in
@@ -51,6 +78,13 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ### Fixed
 
+- A key that was bound to a widget whose name needs quotes, such as `custom widget`, gets that
+  widget back when the key of expipe is changed, switched off or unloaded. Before, it was bound to
+  a name with the quotes in it, which does not exist.
+- Zsh could crash at the next prompt if a widget had been deleted (`zle -D`) that still had a key.
+  This is an error in Zsh, which expipe set off by the way in which it searched the list of
+  widgets.
+- With zsh-history-substring-search, Up no longer stops at a ` |> ` line.
 - An error of `json()` no longer shows a part of the input. For a wrong escape sequence or a
   number that is too large, 0.1.0-rc.1 quoted up to 300 characters of it, which could end up
   in the log of a CI job. The message is now `unexpected sequence at position (byte offset) N`.

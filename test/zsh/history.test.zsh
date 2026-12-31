@@ -653,12 +653,26 @@ test_H6_recall_off_with_sh_glob() {
 }
 
 # Nothing but the history itself keeps a line: no variable, no other file.
-test_H4_no_copy_of_the_line() {
-  t_session -r 'zshaddhistory() { [[ $1 != *SENSITIVE_MARKER* ]] }'
-  t_run 'printf SENSITIVE_MARKER |> f()'
-  t_run 'echo x'
+_h_no_copy() {
   t_run 'typeset > $T/ctl/vars; functions >> $T/ctl/vars'
-  grep -v zshaddhistory $T/ctl/vars | grep -n 'printf SENSITIVE_MARKER' && t_fail "a copy is kept in the shell"
+  ! grep -v 'zshaddhistory\|ZLE_LINE_ABORTED' $T/ctl/vars | grep 'SENSITIVE_MARKER' | grep 'printf\|expipe' || t_fail "a copy is kept in the shell: $1"
+}
+test_H4_no_copy_of_the_line() {
+  local d end
+  for d in command typed; do
+    T=; t_session -e EXPIPE_DISPLAY=$d -r 'zshaddhistory() { [[ $1 != *SENSITIVE_MARKER* ]] }' -a 'bindkey "^Xp" expipe-history-search-backward; bindkey "^Xn" expipe-history-search-forward'
+    # A search that finds nothing, or is left in different ways; and a line cancelled.
+    for end in $'\r' $'\C-C' $'\C-U\r' $'\C-Xn\e>\C-U\r'; do
+      t_ready_count; local -i n=$REPLY
+      t_type 'printf SENSITIVE_MARKER |> f()'; t_type $'\C-Xp'; t_settle 0.1; t_type $end; t_wait_ready $(( n + 1 ))
+      _h_no_copy "$d, a search ended with ${(V)end}"
+    done
+    t_run 'printf SENSITIVE_MARKER |> f()'
+    t_run 'echo x'
+    _h_no_copy "$d, Enter"
+    [[ $d == command ]] || break
+    t_exit
+  done
   t_exit
   local -a hits=(${(f)"$(grep -rl SENSITIVE_MARKER $T --exclude-dir=spy --exclude-dir=ctl)"})
   t_eq "$hits" "$T/home/.zshrc" "files that hold the marker"

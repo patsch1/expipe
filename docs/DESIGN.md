@@ -183,7 +183,7 @@ Four hooks are installed with `add-zle-hook-widget`:
 | Hook | Purpose |
 | --- | --- |
 | `zle-history-line-set` | Marks that the editor moved to a history entry |
-| `zle-line-pre-redraw` | Converts a marked, unmodified entry; keeps the name of the last key's widget |
+| `zle-line-pre-redraw` | Converts a marked, unmodified entry; keeps the name of the last key's widget; after Enter, checks that the [display](#why-the-typed-line-on-the-screen-is-optional) works |
 | `zle-isearch-update` | Only shows that an incremental search is active; no conversion then |
 | `zle-line-finish` | Lowers a valid `\|>` line that bypassed `accept-line` and withholds one that Enter would not run; marks the next line, which may start as a history entry |
 
@@ -200,13 +200,18 @@ repair keeps the first saved hook. It then runs last and sees that name in
 `$WIDGET`, and it stays after unload, because it is not expipe's. Passing a
 wrapped dispatcher to `add-zle-hook-widget` instead would make it call itself.
 
-One `precmd` hook stays, for pasting. `bracketed-paste-magic` replays pasted text
+One `precmd` hook stays, mainly for pasting. `bracketed-paste-magic` replays pasted text
 as keys, and with a multibyte key bound that loses or blocks characters, so the key
 has its previous binding while the function runs. For that, `_expipe_paste` replaces
 it in every widget whose function it is, also in the copy that another plugin has
-wrapped, and calls it. The widgets are looked up before each prompt (about 0.05 ms
-with 800 widgets), because a framework can define them at any time, and `unload`
-puts the original back. A user's widget can still have saved the function name, so
+wrapped, and calls it. The widgets are looked up before each prompt,
+because a framework can define them at any time, and `unload`
+puts the original back. All widgets are looked at, whatever their names are: an earlier version
+took only those with `paste` in the name unless the number of widgets had changed, and missed one that
+got the function later. That takes about 0.5 to 1.2 ms, depending on the number of
+widgets, and nothing if `bracketed-paste-magic` is not defined. A
+search of `$widgets` by value would be faster, but Zsh can crash there after a widget with a key
+was deleted. A user's widget can still have saved the function name, so
 `unload` leaves a function `_expipe_paste` that only calls `bracketed-paste-magic`.
 The rejected alternatives:
 
@@ -231,6 +236,103 @@ If a hook is still missing, for example because a widget was replaced later or b
 `SH_GLOB` disabled the dispatcher, recall shows the stored command, which is
 safe to run.
 
+### Search
+
+Zsh's incremental search and its prefix searches compare with the stored text, in C. A hook
+is told about a match, but cannot change what is compared. Ways to make `Ctrl+R` itself find
+`|> lines` were considered and rejected:
+
+- Storing the typed line, or both lines: the entry must stay safe to run with `r` and `fc`,
+  and additional entries are not wanted.
+- Loading a changed copy of the history for the search (`fc -p`): the search then stands in
+  another list, and leaving it, sharing the history and an interrupt in between would all
+  need care for a small gain.
+- Replacing the widget behind `Ctrl+R`: it often belongs to a tool such as fzf or Atuin. These
+  read the history list or a database of their own, with the stored command.
+
+So there are two widgets that the user can bind, `expipe-history-search-backward` and
+`-forward`. `_expipe_find` compares with the line that recall would show, using the same
+function `_expipe_view`. Converting an entry is the expensive part, and so is looking up one entry by
+its number, for which Zsh walks along the list. Therefore `_expipe_pattern` makes one pattern
+for the stored forms in which the searched text can occur: in an ordinary entry, before the
+boundary, in the quoted expression, or across a boundary. Zsh compares the whole list with it in
+one step. Only what matches is converted, to be sure. An ordinary entry can look like one of
+expipe, for example with `true &&` in front; recall shows it as stored, so the search has to find
+it as stored. Where the pattern cannot tell, the conversion does. After 100 different entries that turned
+out to be something else the search stops, says so, and goes on from there at the next
+press of the key. A test compares the results with a look at every single entry. The time grows with the number
+of entries, not with its square ([figures](ACCEPTANCE.md#cost-of-the-search-2026-12-31)).
+
+`_zsh_autosuggest_strategy_expipe` uses the same pattern for zsh-autosuggestions. That plugin
+calls it only if the user names it in `ZSH_AUTOSUGGEST_STRATEGY`, but then at every key. So it
+takes the newest match, for which Zsh stops reading, and looks at the newest 20,000
+entries only: the pattern also matches the text of one entry just beyond that distance. The number of the
+match tells whether it is near enough. If the same text comes again later and hides
+other matches, another entry is taken, and after three the whole list is read. A cache was not used,
+because the plugin usually calls a strategy in a process of its own, which then ends.
+
+## Choosing a key
+
+`expipe-zsh key` runs as a command at the prompt, not in a widget. The terminal treats some
+keys itself then: Ctrl+C and Ctrl+Z send signals, and on macOS Ctrl+O and Ctrl+V are
+swallowed. So `stty` switches that off while the key is read, and the old settings come back in
+an `always` block. Under `ttyctl -f` Zsh undoes what a command does to the terminal, so the
+freeze is lifted for that time. The bytes are read with `sysread`,
+which returns what has arrived, takes a time limit and does not touch the terminal. Rejected: `vared` with a widget that
+reads the key. The line editor sets up the terminal as needed, but also runs the hooks of every
+prompt theme and plugin.
+
+**What must not reach the line editor.** Whatever the command leaves unread, Zsh takes for typing
+at the next prompt, and runs its lines. A time limit cannot prevent that, because a paste can pause
+for any time. So the command switches bracketed paste on, and reads a paste to its closing marker.
+SIGINT from outside does not come with the input, so it says nothing about where the input ends,
+unlike a Ctrl+C character: half a marker can have arrived. By default it also ends the running
+function. An `always` block could read on then, but a second SIGINT can end that one, too. So a
+trap that is local to the question only notes the signal. When the input is over, expipe sends it
+to the shell again, for the trap of the user or to end the command line. Without
+markers, text that pauses looks like typing. If more than one key came, or an unfinished
+sequence, which can be half of the opening marker, the command therefore stays and drops
+everything until Ctrl+C. One pressed key that is refused gives the prompt back at once: the rest of a
+paste could follow there, too, but it cannot be told from what the user types next. Rejected:
+a longer time limit, and Ctrl+C after every refusal, which would be a second key press after each
+common mistake.
+
+A hangup does not run `always` blocks, but Zsh runs its exit hooks. The one of expipe gives the terminal its
+settings back first. No trap for SIGHUP is set, so that of the user stays.
+
+Half a second is the limit for the next byte of a sequence, a little more than Zsh's own
+`KEYTIMEOUT` of 0.4 seconds. The final byte of a sequence is recognized, so a normal key does
+not wait for it; only Esc alone and incomplete sequences do. Then 0.05 seconds without a further
+byte show that it was a single key.
+
+The arrow keys, Home and End are refused for a second reason: many configurations switch
+the terminal to application mode while a line is edited, and these keys send something else then
+(`^[OA`) than while a command runs (`^[[A`). The chosen key would not work.
+
+### Why there is no second default key
+
+Many keyboards have no §, so Ctrl+X followed by p (`^Xp`) was tried as a second default during the
+development after 0.1.0-rc.1. It was bound only in those of `emacs` and `viins` where neither
+`^Xp` nor `^X` was in use when the plugin was loaded. In Zsh 5.9 and 5.9.3, after `compinit`,
+and in the plugins of the compatibility suite nothing uses `^Xp`; the bindings of Prezto, fzf and
+Atuin were only read. All the same it changed what other keys do:
+
+| Case | Without the second key | With it |
+| --- | --- | --- |
+| `^X` is bound in `isearch`, a keymap that Zsh asks first during an incremental search; Ctrl+X, then p in a search | the action of `^X`, then p | inserts the operator |
+| `^X` is bound to a macro after the plugin was loaded; Ctrl+X, then p | the macro, then p | inserts the operator; `^X` alone waits for `KEYTIMEOUT` |
+| A longer shortcut such as `^Xpa` exists; `bindkey` calls `^Xp` undefined | Zsh waits for the a | `^Xp` is a shortcut itself, so a slow a can come too late |
+| `viins`, where no sequence begins with `^X`; Ctrl+X, then y | y is inserted | y is swallowed |
+
+It also made loading slower: the check needs one more fork. The median time to source the plugin
+in a fresh shell was 1.0 ms longer with it than without it in Zsh 5.9, and 1.2 ms in 5.9.3 (100 shells
+each, alternating, one Apple silicon Mac, 2026-12-31).
+
+The first three could be checked at load time only in part, because bindings can come later, and
+the last one follows from every new prefix. A default must not take or delay a key that somebody
+uses, so there is none. Whoever wants Ctrl+X, then p, chooses it: `expipe-zsh key`, then the two keys, or
+`EXPIPE_KEY='^Xp'` above the `source` line. The effects in the table are then a choice.
+
 ## Loading
 
 Sourcing parses one command at a time, so the plugin first saves the user's
@@ -241,13 +343,120 @@ until aliases are off. The result is a silent load that leaves options and
 aliases as they were, tested with `KSH_ARRAYS` and the other options and
 aliases listed in SPEC section 1.
 
-## Why the screen shows the generated line
+## Why the typed line on the screen is optional
 
-After Enter, ZLE redraws the accepted buffer, so the scrollback shows
-`printf abc | expipe '|>' 'String.upcase()'`. Showing the typed line instead
-needs a redraw after acceptance. A prototype did that, and broke with prompt
-themes that redraw the prompt in `zle-line-finish` (for example transient
-prompts). v0.1 keeps the honest, predictable display; Up shows the typed line.
+Zsh reads the buffer after `accept-line`, so it must then hold the generated command.
+But Zsh also draws the buffer after that, twice: once when the widget has returned, and
+once more after the hook `zle-line-finish`, when it leaves the editor. So the screen shows the
+generated command, and that is the default.
+
+With `EXPIPE_DISPLAY=typed` the screen keeps the line as it was typed. This was the default for a
+while during development. Reviews then found wrappers of `accept-line`, written for the purpose,
+under which only this display let Zsh run the typed line, with `|> word` as a redirection, or lose
+it. The plugins that are tested here do nothing of that kind, and the cases found are corrected.
+But a display is a convenience, and running the wrong line is not a price for it. Until it has
+been used in practice for some time, it is the user's choice.
+The default takes the shortest way: the command replaces the line in the buffer, and nothing
+else is prepared, saved or taken back.
+
+The rest of this section is about `typed`. The plugin separates what is drawn from what is read,
+with means of the line editor only. It counts no rows and sends no escape sequences:
+
+1. The generated command goes into the buffer. The widget that was on `accept-line` before
+   runs in a function with a `local BUFFER` that has the typed line, because it can draw:
+   zsh-autosuggestions does, if expipe was loaded after its start. When the function ends,
+   the buffer has the command again. Then `_expipe_hold` notes the line as pending, puts one
+   blank into the buffer, shows the typed line as `PREDISPLAY`, with its colors, and puts
+   `_expipe_show` in the place of the widget `zle-line-finish`, for this one line.
+2. Zsh draws the line, which looks the same, and calls `zle-line-finish`. `_expipe_show`
+   gives the widget back to its owner, puts the command into the buffer, and calls the widget.
+   All other hooks run, find the typed line in `BUFFER`, and may redraw the prompt.
+3. Then `zle -R` and `zle -I` make Zsh draw the line and leave it *now*. Zsh notes that this
+   is done and does not repeat it.
+4. The buffer has the generated command again. Zsh reads it.
+
+An earlier prototype that redrew the line broke with transient prompts. The failure comes back
+if step 3 is `zle -I` alone: the line is on the screen twice, typed and generated. The reason
+is in the source of Zsh 5.9: `zle reset-prompt` only notes that
+the next drawing has to start anew, and starting anew clears the note of `zle -I` that the
+line has been left. So Zsh drew once more, with the new buffer. That is what the `zle -R` is
+for: it uses up the first note before `zle -I` sets the second. It helps only if no hook
+redraws the prompt afterwards, and the order of hooks is not under expipe's control. Hence
+step 1 takes the whole widget and not a place in the list of hooks.
+
+The typed line must not reach Zsh, which would run `|> word` as a redirection. Between Enter
+and the moment when Zsh reads the buffer, other code runs: wrappers of `accept-line`, hooks,
+signal traps. Any of it can unload expipe, replace its hooks, write into the buffer, or fail.
+An earlier version recognized its own pending line by the bytes in `BUFFER` and `PREDISPLAY`.
+But these belong to everybody: a wrapper that only cleared `PREDISPLAY` made the line disappear,
+and one that filled an empty buffer got its text run. So there is one rule now, and one function
+that applies it (`_expipe_settle`): **Zsh gets the checked command, once, or nothing, and then the
+typed line comes back with a message.**
+
+- That a line is pending, the line and its command are in variables of expipe. The
+  buffer is only compared with what it may contain: the blank, the typed line (`zle undo`, or
+  a wrapper that restores what it saved) or the command. Then the command takes its place.
+  Everything else is a change that was meant to have an effect, so running the old line would be
+  as wrong as running the new text.
+- The blank is there instead of an empty buffer for two reasons. Code that fills an *empty* buffer
+  leaves it alone, and a buffer that somebody has emptied can be told from it. Zsh
+  runs and records nothing for a blank line, so it is also what remains if every hook is gone.
+- The buffer is looked at three times: in the first redraw after Enter, when all wrappers have
+  ended; in `_expipe_show`; and in the `zle-line-finish` hook, if something has bypassed
+  `_expipe_show`. If `zle-line-finish` is not expipe's at the first redraw, this is the
+  last chance, and the command goes into the buffer then. If the redraw hook is gone, too, the
+  next prompt finds the line still pending and gives it back.
+- In the last steps the buffer has the command. The widgets of others and the drawing run in
+  functions with a `local BUFFER` for the typed line. When such a function ends, Zsh itself brings the value
+  from outside back, also if an error, Ctrl+C or a failing trap has ended it. An `always`
+  block, which was here first, can be ended like any other code of the plugin.
+- `expipe-zsh unload` waits for the next prompt if a line is being accepted, so no function
+  disappears in the middle.
+
+If a `zle-line-finish` hook has changed the line, shell code that it has put before or after it is
+kept as shell code around the command. Any other change is checked and lowered like a line from a
+widget that calls `.accept-line`.
+
+An `accept-line` below expipe's may decide not to accept the line, and Zsh does not tell. The
+buffer must not stay blank then. So the first redraw after Enter puts a key into the input that
+no keyboard has, and binds it for that time to a sequence that is free in the keymaps in use.
+`_expipe_show` takes both away. If the editor goes on instead, it reads this key first, and its
+widget gives the line back, with the undo list as it was: it undoes what Enter did and one change more, and does
+that one again, so that no step leads to the blank. The key comes in the redraw and not in
+the widget because wrappers of `accept-line` can read keys and queue some with `zle -U`. When it
+is taken out, everything that lies above and below it stays, in its order.
+
+The boundary is in [SPEC section 5](SPEC.md#5-editor-quality): code that writes the typed line
+into the buffer after the last of these looks cannot be stopped, because there is no later point
+in Zsh where a plugin could look.
+
+If another plugin has wrapped `_expipe_show`, which needs a line that was held but not
+accepted, expipe stops showing typed lines in this shell rather than make a loop.
+
+One gap is left, which 0.1.0-rc.1 has as well and which does not depend on the display. If a
+function of the user such as `TRAPUSR1` returns a failure, Zsh ends the function that is
+running. If that is expipe's Enter, before the line has been lowered, Zsh runs its own
+`accept-line` with the typed line; and if a second signal ends the hook that would lower it
+then, Zsh reads a raw `|>`. A plugin cannot prevent that, because any of its functions can be
+ended before its first command.
+
+A trap that runs after `zle -I` makes Zsh draw once more, in the end the generated command.
+For signals this is a matter of microseconds, but a DEBUG trap runs before every command. So
+`_expipe_show` removes it for its last steps, with `localtraps`.
+
+Enter during an incremental search does not call `accept-line`: Zsh accepts the match itself.
+The redraw hook runs once more before that line is drawn. If the key that ended the search is
+bound to `accept-line`, the hook takes step 1, with the entry as the command. For the other
+widgets that accept in a search it leaves the entry as it is stored. After any other key it
+shows the typed line, as after any recall.
+
+Rejected:
+
+- Printing over the generated line with cursor movements. That needs the number of
+  rows, which depends on wrapping, wide characters, prompts and the size of the terminal.
+- Hiding the command with `region_highlight` or `POSTDISPLAY`. The buffer is always drawn.
+- Leaving the typed line in the history and lowering it later, for example in `preexec`:
+  Zsh has parsed the line by then.
 
 ## One-shot launcher
 

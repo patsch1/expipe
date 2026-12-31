@@ -224,7 +224,20 @@ this record:
   `runtime*` and `install` with 299 passed, 1 skipped, and the W tests and `X_status*` with
   41 passed, 0 failed, 0 skipped.
 
-Not run on either tree: the complete Linux suite, x86_64, the complete compatibility suite and
+The last change of that day: `--runtime start` ends a runtime only if the runtime itself finds
+that nothing uses it, and on macOS the client sees the end of a named pipe (W17). The runs on
+that tree, before this record:
+
+- the same macOS: `make ci` with ExUnit 613 passed, Zsh suite 269 passed, 0 failed, 0 skipped,
+  smoke passed; `make test-client-sanitize` 52 passed; `make test-compat-quick` 45 passed,
+  0 failed, 0 skipped.
+- Linux, the same selection with 1.18.4 / 26.2.5.21: 305 passed, 1 skipped, and 41 passed,
+  0 failed, 0 skipped.
+- Named pipes as input of warm calls, by a script outside the test suite: six orders of writing
+  and closing, 20 calls each. macOS: all 120 right, while with 0.1.0-rc.1 all 120 hung. Linux:
+  all 120 right with either.
+
+Not run on any of these trees: the complete Linux suite, x86_64, the complete compatibility suite and
 GitHub Actions. An upgrade by Homebrew and the hard links of Nix were imitated with
 directories and links.
 

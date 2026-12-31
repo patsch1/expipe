@@ -552,7 +552,7 @@ defmodule Expipe.RuntimeBuildTest do
     assert %{status: 0} = eval(c.socket, "String.upcase()", "x", version: 2)
 
     assert %{status: 0, out: "2\n"} =
-             begins_after_the_look(c, ~S|printf in \| "$A" 'String.length()'|, a, version: 2)
+             begins_after_the_look(c, ~S[printf in | "$A" 'String.length()'], a, version: 2)
   end
 
   test "W24 0.1.0-rc.1 can divide each line of the status at every =", %{tmp_dir: d} = c do

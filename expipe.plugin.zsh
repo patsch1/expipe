@@ -1900,7 +1900,7 @@ _expipe_unload() {
     print -r -- "expipe: another widget wraps accept-line; expipe stays loaded as a pass-through"
   else
     unfunction _expipe_accept _expipe_plain _expipe_guard _expipe_bang _expipe_expand \
-      _expipe_lex _expipe_scan _expipe_data _expipe_math _expipe_word ${(k)functions[(I)_expipe_guard_*]}
+      _expipe_lex _expipe_scan _expipe_producer _expipe_data _expipe_math _expipe_word ${(k)functions[(I)_expipe_guard_*]}
     unset _expipe_dir _expipe_src _expipe_widgets
   fi
 }

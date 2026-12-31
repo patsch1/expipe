@@ -212,6 +212,11 @@ test_W04_real_first_use_and_one_shot() {
   t_file st
   [[ $REPLY == *$'\nsession: '$W_SOCKET$'\nruntime: running, process '${W_INFO[os_pid]}$', 1 calls\n' ]] ||
     t_fail "status: $REPLY"
+  # Those two are the last lines, whatever else there is to say.
+  t_run 'EXPIPE_KEY=x; EXPIPE_DISPLAY=typed; expipe-zsh status > st'
+  t_file st
+  [[ $REPLY == $'key: §\nEXPIPE_KEY: '*$'\nEXPIPE_DISPLAY: '*$'\nsession: '$W_SOCKET$'\nruntime: running, process '${W_INFO[os_pid]}$', 1 calls\n' ]] ||
+    t_fail "status with warnings: $REPLY"
 }
 
 # Two terminals at the same time share nothing.

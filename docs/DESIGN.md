@@ -183,7 +183,7 @@ Four hooks are installed with `add-zle-hook-widget`:
 | Hook | Purpose |
 | --- | --- |
 | `zle-history-line-set` | Marks that the editor moved to a history entry |
-| `zle-line-pre-redraw` | Converts a marked, unmodified entry; keeps the name of the last key's widget; after Enter, checks that the [display](#why-the-screen-shows-the-typed-line) works |
+| `zle-line-pre-redraw` | Converts a marked, unmodified entry; keeps the name of the last key's widget; after Enter, checks that the [display](#why-the-typed-line-on-the-screen-is-optional) works |
 | `zle-isearch-update` | Only shows that an incremental search is active; no conversion then |
 | `zle-line-finish` | Lowers a valid `\|>` line that bypassed `accept-line` and withholds one that Enter would not run; marks the next line, which may start as a history entry |
 
@@ -333,15 +333,24 @@ until aliases are off. The result is a silent load that leaves options and
 aliases as they were, tested with `KSH_ARRAYS` and the other options and
 aliases listed in SPEC section 1.
 
-## Why the screen shows the typed line
+## Why the typed line on the screen is optional
 
 Zsh reads the buffer after `accept-line`, so it must then hold the generated command.
 But Zsh also draws the buffer after that, twice: once when the widget has returned, and
-once more after the hook `zle-line-finish`, when it leaves the editor. Up to 0.1.0-rc.1 the
-screen therefore showed the generated command.
+once more after the hook `zle-line-finish`, when it leaves the editor. So the screen shows the
+generated command, and that is the default.
 
-The plugin now separates what is drawn from what is read, with means of the line editor
-only. It counts no rows and sends no escape sequences:
+With `EXPIPE_DISPLAY=typed` the screen keeps the line as it was typed. This was the default for a
+while during development. Reviews then found wrappers of `accept-line`, written for the purpose,
+under which only this display let Zsh run the typed line, with `|> word` as a redirection, or lose
+it. The plugins that are tested here do nothing of that kind, and the cases found are corrected.
+But a display is a convenience, and running the wrong line is not a price for it. Until it has
+been used in practice for some time, it is the user's choice.
+The default takes the shortest way: the command replaces the line in the buffer, and nothing
+else is prepared, saved or taken back.
+
+The rest of this section is about `typed`. The plugin separates what is drawn from what is read,
+with means of the line editor only. It counts no rows and sends no escape sequences:
 
 1. The generated command goes into the buffer. The widget that was on `accept-line` before
    runs in a function with a `local BUFFER` that has the typed line, because it can draw:

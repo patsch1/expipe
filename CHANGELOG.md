@@ -10,8 +10,14 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ### Added
 
-- `EXPIPE_DISPLAY=command` and `expipe-zsh display command` show the generated command on the
-  screen after Enter, as 0.1.0-rc.1 did. `expipe-zsh status` has a line for it.
+- `EXPIPE_DISPLAY=typed`, above the line that loads the plugin, keeps the line on the screen after
+  Enter as it was typed, with ` |> `, also with transient prompts; `expipe-zsh display typed`
+  does it for the current shell ([details](docs/USAGE.md#what-the-screen-shows),
+  [#6](https://github.com/patsch1/expipe/issues/6)). The default stays: the screen shows the
+  generated command. The history and the command that runs are the same with both. With `typed`,
+  other plugins' `zle-line-finish` hooks see the typed line
+  ([details](docs/COMPATIBILITY.md#limitations)). `expipe-zsh display` and `expipe-zsh status`
+  say which one is in use.
 - Two widgets, `expipe-history-search-backward` and `expipe-history-search-forward`, search the
   history for a part of the line as it was typed, such as `|> lines`. They are not bound to a
   key; `Ctrl+R` is left alone ([how to use them](docs/USAGE.md#search-for-a-typed-line)).
@@ -30,13 +36,6 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ### Changed
 
-- After Enter the screen keeps the line as it was typed, with ` |> `, instead of showing the
-  generated command; also with transient prompts
-  ([details](docs/USAGE.md#what-the-screen-shows),
-  [#6](https://github.com/patsch1/expipe/issues/6)). The history and the command that runs are
-  the same as before. Other plugins' `zle-line-finish` hooks now see the typed line, and a
-  wrapper of `accept-line` finds an empty buffer after the call
-  ([details](docs/COMPATIBILITY.md#limitations)).
 - `expipe-zsh unload` waits for the next prompt if a hook or a trap calls it while a line is
   being accepted.
 - `expipe-zsh key KEY` names the widget or macro that the key was bound to. Loading the plugin

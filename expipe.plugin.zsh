@@ -13,7 +13,7 @@
 # path. Zsh itself records this command in its history, under the user's
 # history options and hooks, so replaying an entry is safe in any shell. When
 # the line editor recalls an entry that the plugin would write in the same way
-# now, it shows the line as typed, and so does the screen after Enter. Lines
+# now, it shows the line as typed; the screen after Enter does if asked to. Lines
 # without a top-level `|>` are passed to the previous accept-line widget
 # untouched, unless a history event in them expands to such a line (an entry of
 # an older version; then the expansion is shown first) or they hold a `|>` that
@@ -29,8 +29,9 @@
 #   EXPIPE_ONESHOT  not empty and not 0: no resident runtime. Checked when the
 #                plugin is loaded and before it starts a runtime early; the
 #                native client checks it on every call, so export it.
-#   EXPIPE_DISPLAY  what the screen shows after Enter: typed (default) or command.
-#                Read only when the plugin is loaded.
+#   EXPIPE_DISPLAY  what the screen shows after Enter: command (default), the
+#                command that Zsh runs, or typed, the line as typed. Read only when
+#                the plugin is loaded.
 #
 # With the native client as CLI, calls of this shell share one resident Elixir
 # VM. The plugin exports EXPIPE_SOCKET and EXPIPE_SESSION_PID, by which the
@@ -74,7 +75,7 @@ typeset -g _expipe_moved=      # a history entry was put into the buffer
 typeset -g _expipe_ins= _expipe_ins_at=     # last ` |> ` inserted by the key
 typeset -g _expipe_last=                    # widget of the last key since then
 typeset -g _expipe_checked=    # line that Enter has just checked
-typeset -g _expipe_display=typed    # what stays on the screen: typed or command
+typeset -g _expipe_display=command   # the default of EXPIPE_DISPLAY
 typeset -g _expipe_count=           # of the widgets, at the last prompt
 typeset -g _expipe_display_env=     # EXPIPE_DISPLAY at load time: 1VALUE, or 0 if unset
 typeset -g _expipe_typed= _expipe_line=     # accepted line: as shown, as run
@@ -580,16 +581,17 @@ _expipe_accept() {
   # The CLI may have been installed after the plugin was loaded.
   [[ -n $_expipe_socket ]] || { _expipe_cli; _expipe_warm "$REPLY" || : }
   local typed=$BUFFER
+  _expipe_lower "$BUFFER" $cli
+  if [[ $_expipe_display != typed ]] || (( ! ${+_expipe_hooks[line-finish]} || ZLE_RECURSIVE )); then
+    BUFFER=$REPLY
+    _expipe_checked=$BUFFER
+    zle ._expipe_orig_accept-line -- "$@"; return
+  fi
   local -a colors=("${(@)region_highlight}")
   local -i cur=$CURSOR rc
-  _expipe_lower "$BUFFER" $cli
   BUFFER=$REPLY
   _expipe_checked=$BUFFER
-  if [[ $_expipe_display == typed ]] && (( ${+_expipe_hooks[line-finish]} && ! ZLE_RECURSIVE )); then
-    _expipe_below "$typed" $cur "$@"
-  else
-    zle ._expipe_orig_accept-line -- "$@"
-  fi
+  _expipe_below "$typed" $cur "$@"
   rc=$?
   _expipe_hold "$typed" $cur "${(@)colors}"
   return rc
@@ -1658,7 +1660,7 @@ _expipe_display_status() {
   print -r -- "display: $_expipe_display"
   # Set after the plugin was loaded, and to something else than what is in use?
   [[ ${+EXPIPE_DISPLAY} == 1 && 1$EXPIPE_DISPLAY != "$_expipe_display_env" &&
-     ${EXPIPE_DISPLAY:-typed} != "$_expipe_display" ]] || return 0
+     -n $EXPIPE_DISPLAY && $EXPIPE_DISPLAY != "$_expipe_display" ]] || return 0
   print -r -- "EXPIPE_DISPLAY: ${(q+)EXPIPE_DISPLAY} has no effect: it was set after the plugin was loaded. For this shell: expipe-zsh display typed|command. For new ones: put it above the source line in ~/.zshrc"
 }
 
@@ -1696,8 +1698,9 @@ expipe-zsh() {
       elif [[ $2 == off ]]; then _expipe_unbind
       else _expipe_bind $2; fi ;;
     (display)
-      if [[ $# != 2 || $2 != (typed|command) ]]; then print -u2 "usage: expipe-zsh display typed|command"; return 2; fi
-      _expipe_display=$2 ;;
+      if (( $# < 2 )); then print -r -- "display: $_expipe_display"
+      elif [[ $# == 2 && $2 == (typed|command) ]]; then _expipe_display=$2
+      else print -u2 "usage: expipe-zsh display [typed|command]"; return 2; fi ;;
     (status)
       _expipe_key_status
       if _expipe_cli; then print -r -- "cli: $REPLY"
@@ -1708,7 +1711,7 @@ expipe-zsh() {
       _expipe_display_status
       _expipe_status ;;
     (unload) _expipe_unload ;;
-    (*) print -u2 "usage: expipe-zsh key [<KEY>|off] | display typed|command | status | unload"; return 2 ;;
+    (*) print -u2 "usage: expipe-zsh key [<KEY>|off] | display [typed|command] | status | unload"; return 2 ;;
   esac
 }
 
@@ -1745,8 +1748,8 @@ expipe-zsh() {
     _expipe_bind "${EXPIPE_KEY-§}" "; EXPIPE_KEY is ignored and no key is bound"
   _expipe_display_env=${+EXPIPE_DISPLAY}$EXPIPE_DISPLAY
   case ${EXPIPE_DISPLAY-} in
-    (''|typed) ;;
-    (command) _expipe_display=command ;;
+    ('') ;;
+    (typed|command) _expipe_display=$EXPIPE_DISPLAY ;;
     (*) print -ru2 -- "expipe: EXPIPE_DISPLAY is typed or command, not '$EXPIPE_DISPLAY'; it is ignored" ;;
   esac
   local REPLY

@@ -410,11 +410,11 @@ For anything longer, an `.exs` script or `mix run` in your project is the better
 | Setting | When read | Effect |
 | --- | --- | --- |
 | `EXPIPE_KEY` | when the plugin is sourced | Key that inserts ` \|> ` in bindkey notation. Default `§`. Empty or `off`: no key; typed ` \|> ` still works. |
-| `EXPIPE_DISPLAY` | when the plugin is sourced | What the screen shows after Enter: `typed` (default), the line as you typed it, or `command`, the rewritten line. |
+| `EXPIPE_DISPLAY` | when the plugin is sourced | What the screen shows after Enter: `command` (default), the rewritten line, or `typed`, the line as you typed it. |
 | `EXPIPE_BIN` | on every Enter | CLI to run, a path or a command name. |
 | `expipe-zsh key` | now | Press a key to choose it, and get the line for `~/.zshrc`. Ctrl+C changes nothing. |
 | `expipe-zsh key <KEY>` | now | Bind a different key, e.g. `'^Xp'`. `expipe-zsh key off` removes the binding. |
-| `expipe-zsh display typed` | now | Change what the screen shows after Enter; the other value is `command`. |
+| `expipe-zsh display typed` | now | Change what the screen shows after Enter; the other value is `command`. Without a value it prints the one in use. |
 | `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, the display, and the state of the resident runtime. |
 | `expipe-zsh unload` | now | Restore the previous widgets and bindings, remove the line editor hooks, stop the resident runtime. [Limits](COMPATIBILITY.md#limitations) |
 | `EXPIPE_ONESHOT` | on every call, and when the plugin is sourced | Not empty and not `0`: no resident runtime. Must be exported. |
@@ -644,21 +644,34 @@ demo% print -r -- $pipestatus
 
 ## What the screen shows
 
-After Enter the line stays on the screen as you typed it, also with a transient prompt:
+After Enter you see the [rewritten line](#the-interaction), which is the command that Zsh runs.
+It can be copied into a script or a shell without the plugin. To keep the line as you typed it
+instead, also with a transient prompt, put this above the `source` line in `~/.zshrc`:
+
+```sh
+EXPIPE_DISPLAY=typed
+```
+
+The screen then looks like this:
 
 ```text
 demo% printf abc |> String.upcase()
 ABC
 ```
 
-Zsh runs the [rewritten line](#the-interaction). To see that instead, for example in a
-recording for people without expipe, put `EXPIPE_DISPLAY=command` before the `source` line in
-`~/.zshrc`, or type `expipe-zsh display command` for the current shell. After the `source` line
-the variable has no effect; `expipe-zsh status` says so, and what is in use.
-`fc -l` always shows the command that ran.
+`expipe-zsh display typed` and `expipe-zsh display command` change it for the current shell,
+and `expipe-zsh display` says what is in use. After the `source` line the variable has no
+effect; `expipe-zsh status` says so.
 
-A line that you copy from the screen has the ` |> ` in it. Paste it only into a shell with
-the plugin; for a script or somebody else's shell, copy it from `fc -ln -1`.
+What Zsh runs and stores is the same with both, and `fc -l` always shows the command that ran.
+`typed` has two disadvantages, which is why you have to ask for it:
+
+- A line that you copy from the screen has the ` |> ` in it. Paste it only into a shell with
+  the plugin; for a script or somebody else's shell, copy it from `fc -ln -1`.
+- While a line is being accepted, expipe has to do more in the line editor, where other plugins
+  work, too. The combinations [tested](COMPATIBILITY.md#matrix) work, but a widget that changes
+  the line after Enter can cause that
+  [it is not run](TROUBLESHOOTING.md#troubleshooting) and comes back.
 
 ## History
 

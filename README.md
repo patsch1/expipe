@@ -46,8 +46,8 @@ everything is Elixir, and nothing in it needs quoting or escaping for the shell.
 
 <img src="docs/demo/demo.gif" width="790" alt="Terminal recording of three commands. First, cat services.json prints a JSON list of five services. Second, the same command is typed again, the § key adds the pipe operator, and an Elixir expression groups the service names by status. Third, the Up key recalls that line, and two more stages reduce it to the services that are down: db, search.">
 
-<sub>A real session, recorded with 0.1.0-rc.1, which showed
-[the command that Zsh runs](#at-the-prompt) after Enter. Now the typed line stays. The
+<sub>A real session, recorded with 0.1.0-rc.1. After Enter the screen shows
+[the command that Zsh runs](#at-the-prompt). The
 bottom row, added by the recorder, shows the special keys pressed.</sub>
 
 <details>
@@ -211,12 +211,15 @@ There are two notations, and only one of them works everywhere:
 **§ inserts ` |> `** after a command and after each complete Elixir term. Elsewhere, as in
 quotes, it stays a plain § ([details](docs/USAGE.md#keys-and-load-order)).
 
-**Enter runs an ordinary pipeline.** The screen keeps the line as you typed it. The plugin
-passes this rewritten form to Zsh, which is what the history contains:
+**Enter runs an ordinary pipeline.** The plugin rewrites the line and passes this form to Zsh.
+It is what the screen shows then and what the history contains:
 
 ```text
 printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
 ```
+
+To keep the line on the screen as you typed it, put `EXPIPE_DISPLAY=typed` above the line that
+loads the plugin ([what the screen shows](docs/USAGE.md#what-the-screen-shows)).
 
 **Up** brings back the line as you typed it. `Ctrl+R` and `history` show the rewritten form
 ([more about history](docs/USAGE.md#history)); expipe has

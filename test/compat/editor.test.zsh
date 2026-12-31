@@ -342,10 +342,10 @@ _c_p10k_instant() {  # configuration order
   t_eq "$(<$T/ctl/instant)" 1 "the instant prompt was used"
 }
 
-# After Enter the typed line stays, once, with the prompt that the theme leaves there
+# With `expipe-zsh display typed` the typed line stays after Enter, once, with the prompt that the theme leaves there
 # (with the transient prompt of Powerlevel10k the short one), directly above the
 # output. The generated command is not drawn, not even for a moment; with
-# EXPIPE_DISPLAY=command it is drawn instead of the typed line. The order `late`: expipe is
+# the default, `command`, it is drawn instead of the typed line. The order `late`: expipe is
 # loaded at a prompt, after zsh-autosuggestions has wrapped accept-line, which then draws
 # the line itself before Zsh does.
 _c_display() {  # configuration order
@@ -361,6 +361,9 @@ _c_display() {  # configuration order
   c_has 'p10k*' && p='❯ '
   local -i n=0
   local -a cut
+  t_run 'expipe-zsh display > shown; expipe-zsh display typed'
+  t_file shown; t_eq "$REPLY" $'display: command\n' "the default"
+  c_settle; T_OUT=; t_run ''
   for when in typed typed command; do
     [[ $when == typed ]] || t_run 'expipe-zsh display command'
     c_settle
@@ -395,7 +398,7 @@ _c_display() {  # configuration order
 }
 
 # Both together: a key chosen by pressing it writes the operator, the suggestion and the
-# search show the typed line, and the screen keeps it.
+# search show the typed line, and with `display typed` the screen keeps it.
 _c_chosen_and_typed() {  # configuration order
   c_session $1 $2 -a 'ZSH_AUTOSUGGEST_STRATEGY=(expipe history)' \
     -a 'for m in emacs viins; do bindkey -M $m "^Xp" expipe-history-search-backward; done'
@@ -408,7 +411,7 @@ _c_chosen_and_typed() {  # configuration order
     (( EPOCHREALTIME < deadline )) || t_fail "no question for the key"
     _t_drain 2
   done
-  t_type $'\e[15~'; t_wait_ready $(( r + 1 )); c_settle
+  t_type $'\e[15~'; t_wait_ready $(( r + 1 )); t_run 'expipe-zsh display typed'; c_settle
   for how in typed suggested searched; do
     case $how in
       (searched) t_type '|> Str'; c_settle; t_type $'\C-Xp'; c_settle ;;

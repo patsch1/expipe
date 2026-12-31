@@ -160,9 +160,10 @@ loaded or was unloaded, `SH_GLOB` was set when it was loaded, or another plugin
 or theme replaced a line editor hook with a plain `zle -N`. The command is safe
 to run as shown.
 
-**The screen shows `... | expipe '|>' '...'` after Enter.** `expipe-zsh status` says
-`display: command`: see [What the screen shows](USAGE.md#what-the-screen-shows). With
-`display: typed` it happens if a widget of another plugin accepts the line without calling
+**The screen shows `... | expipe '|>' '...'` after Enter.** That is the command that Zsh runs,
+and the default. To keep the line as you typed it, see
+[What the screen shows](USAGE.md#what-the-screen-shows). With
+`display: typed` in `expipe-zsh status` it still happens if a widget of another plugin accepts the line without calling
 `accept-line`, if a `zle-line-finish` hook changes the line, if the line was a history event
 such as `!!`, after `accept-and-hold` in an incremental search, if `SH_GLOB` was set when the
 plugin was loaded, or if another plugin has wrapped `zle-line-finish` at an unlucky moment; then
@@ -170,14 +171,16 @@ open a new shell. The right command has run in any case. [The complete list](SPE
 
 **`expipe: this line was not run, because something replaced zle-line-finish`.** Another
 plugin or a trap took away the hooks of expipe while the line was being accepted. The line is
-in the editor again; press Enter. This shell shows generated commands from now on.
+in the editor again; press Enter. This shell shows generated commands from now on. Only with
+`EXPIPE_DISPLAY=typed`.
 
 **`expipe: this line was not run: another widget changed it after Enter`.** A widget that wraps
-`accept-line` changes the line after it was accepted. `expipe-zsh display command` brings back
-the way in which 0.1.0-rc.1 handled this.
+`accept-line` changes the line after it was accepted. Only with `EXPIPE_DISPLAY=typed`;
+`expipe-zsh display command` goes back to the default.
 
-**The typed line is there twice, or the prompt looks wrong after Enter.** This is known only
-for a signal whose trap runs in the instant after the last drawing. `expipe-zsh display command` switches the new display off. Please
+**The typed line is there twice, or the prompt looks wrong after Enter.** With
+`EXPIPE_DISPLAY=typed` this is known only for a signal whose trap runs in the instant after the
+last drawing. `expipe-zsh display command` goes back to the default. Please
 [report it](https://github.com/patsch1/expipe/issues/new/choose) with the name of your prompt
 theme.
 
@@ -368,8 +371,8 @@ its own; the others are in the lists.
   `|> word` creates or overwrites a file `word`. This was seen only with signals sent on
   purpose, with both values of `EXPIPE_DISPLAY`, and in 0.1.0-rc.1, too. Let such a function
   return 0, or use `trap 'COMMANDS' USR1` without `return`.
-- A `zle-line-finish` hook of another plugin sees the typed line, and saves a raw `|>` if it
-  saves the line; see [Hooks that read or change the accepted line](COMPATIBILITY.md#limitations).
+- With `EXPIPE_DISPLAY=typed`, a `zle-line-finish` hook of another plugin sees the typed line,
+  and saves a raw `|>` if it saves the line; see [Hooks that read or change the accepted line](COMPATIBILITY.md#limitations).
 
 ### The resident runtime
 

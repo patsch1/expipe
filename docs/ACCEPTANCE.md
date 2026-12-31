@@ -120,7 +120,8 @@ the typed line.
 
 Added 2026-12-30. The tests follow the cursor through the output of the session with a small
 terminal emulator, `test/zsh/vt.zsh`, so that a line drawn twice or left over is seen. It is no
-test in a real terminal program.
+test in a real terminal program. Since 2026-12-31 the screen shows the generated command by default,
+so every case but D09 asks for the typed line with `EXPIPE_DISPLAY=typed`.
 
 | ID | Action | Acceptance condition |
 | --- | --- | --- |
@@ -132,7 +133,7 @@ test in a real terminal program.
 | D06 | A `zle-line-finish` hook that fails, is interrupted, changes the line, or is replaced, removed or wrapped between Enter and its call; unload in the last case | A file named like the first Elixir word is not written. The command runs once, or not at all after an interrupt or if the changed line is refused. The hook is given back. |
 | D07 | An `accept-line` widget of the user that does not accept the line; an incremental search left without Enter, then an edited line, another line, Ctrl+C or unload | The line stays in the editor. The next Enter works, and nothing is left behind after Ctrl+C. |
 | D08 | The same lines with `EXPIPE_DISPLAY=typed` and `command`, and ordinary lines also without the plugin | History file, `fc -l` and executed commands are the same. For ordinary lines the terminal gets the same bytes in all three. |
-| D09 | `EXPIPE_DISPLAY`, also set too late, `expipe-zsh display`, `status`, `unload` | Both values work, a wrong one is reported, `status` says that a late one has no effect, nothing is left after unload. |
+| D09 | `EXPIPE_DISPLAY`, also set too late, `expipe-zsh display`, `status`, `unload` | Without the variable, and with an empty one, the screen shows the generated command, and Enter prepares nothing: no key, no saved widget, no text on the screen. Both values work, `expipe-zsh display` prints the one in use, a wrong one is reported, `status` says that a late one has no effect, nothing is left after unload. |
 | D10 | Choose a key with `expipe-zsh key`, be refused, cancel, paste, or send SIGINT at its question; then write a line with the chosen key and press Enter at once. End an incremental search with the chosen key | The question, the answer and the line are on the screen once. The same as D01 for the line. |
 | D11 | Between Enter and the end of `zle-line-finish`: unload or reload expipe in a hook, in a wrapper of `accept-line` or in a signal trap; replace or delete the hooks; let a trap fail in each function of expipe that runs then; interrupt; edit, extend or empty the line; `recursive-edit` | Zsh runs the generated command once or not at all. No file is written, and no raw line is in the history. A line that was not run comes back. The next line works and looks right. A trap that fails twice, also during Enter, has the same result with both displays. |
 | D12 | A DEBUG trap: a function, a list, with `DEBUG_BEFORE_CMD` off, and one like that of a `preexec` emulation; set before and after loading; also after Up, after an incremental search, and with a transient prompt | The line is on the screen once. The trap is still there. |

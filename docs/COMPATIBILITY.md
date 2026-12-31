@@ -142,7 +142,7 @@ Further automated cases, in both load orders:
 | Paste with `bracketed-paste-magic` and `url-quote-magic` | all with Oh My Zsh in the column *Paste* | pass |
 | The same with dynamic `paste-init` and `paste-finish` styles (`zstyle -e`), which `expipe-zsh unload` leaves as they were | Oh My Zsh, Oh My Zsh with both plugins | pass |
 | No output during the instant prompt | both with Powerlevel10k | pass |
-| Screen after Enter: the typed line once, above the output, also over several rows and after Enter in an incremental search (not in the vi configurations without a key for it); the generated command never drawn; with `EXPIPE_DISPLAY=command` the reverse | every configuration | pass |
+| Screen after Enter, with `EXPIPE_DISPLAY=typed`: the typed line once, above the output, also over several rows and after Enter in an incremental search (not in the vi configurations without a key for it); the generated command never drawn; by default the generated command, once | every configuration | pass |
 | Choose F5 with `expipe-zsh key`; then write a line with it, accept a suggestion as typed after it, and search for the line: one call and one copy of the typed line each time | plain, zsh-autosuggestions, Oh My Zsh with both plugins, with Powerlevel10k and with `vi-mode` too, zsh-vi-mode | pass |
 | `cd`, `cd -`, `AUTO_CD`, `AUTO_PUSHD` between warm calls | plain, Oh My Zsh, Oh My Zsh with Powerlevel10k and both plugins | pass |
 | A development version from before the fixes [below](#found-and-fixed) unloaded, then this one loaded (one order) | zsh-autosuggestions, Oh My Zsh with both plugins | pass |
@@ -177,7 +177,7 @@ Added on 2026-12-31 in [`test/compat/tools.test.zsh`](../test/compat/tools.test.
 | --- | --- | --- |
 | The deferred plugins are not there at the first prompt and are there afterwards; expipe prints nothing | the four with a plugin manager | pass |
 | Suggestions, also as typed with `(expipe history)` | the four with a plugin manager | pass |
-| The screen after Enter; the generated command is not drawn, not even for a moment, also if expipe is loaded last and deferred | all eight | pass |
+| The screen after Enter with both values of `EXPIPE_DISPLAY`; with `typed` the generated command is not drawn, not even for a moment, also if expipe is loaded last and deferred | all eight | pass |
 | `expipe-history-search-backward`, bound by the user, pressed once and twice; a key chosen with `expipe-zsh key` together with it and with the typed line on the screen | all eight | pass |
 | fzf, Ctrl+R: an entry is found by a part of it and by the whole line as typed, is put into the line as the stored command, runs once, and Up then shows it as typed; Esc leaves the line; Ctrl+R after `expipe-zsh unload` | fzf; Oh My Zsh with both plugins, then fzf | pass |
 | fzf, Ctrl+T and `**` with Tab in the shell command, then the key; Alt+C with an unfinished ` \|> ` line, which comes back | the same | pass |
@@ -232,14 +232,15 @@ typed them on a keyboard in a terminal program.
   also in the expression: `!!` followed by a space becomes the previous command.
   The result is visible before Enter. `!q` and `!=` stay as typed unless history has a
   matching entry. To switch it off: `bindkey ' ' self-insert`.
-- **Screen after Enter.** The typed line stays, also with a transient prompt, and also if expipe
+- **Screen after Enter.** By default the screen shows the generated command. With
+  `EXPIPE_DISPLAY=typed` the typed line stays, also with a transient prompt, and also if expipe
   is loaded at a prompt, after zsh-autosuggestions has started. For one
   ` |> ` line expipe puts a widget of its own in the place of `zle-line-finish` and gives it
-  back before the other hooks run ([how](DESIGN.md#why-the-screen-shows-the-typed-line)). To
-  switch this off: `EXPIPE_DISPLAY=command`. If fast-syntax-highlighting is loaded after
+  back before the other hooks run ([how](DESIGN.md#why-the-typed-line-on-the-screen-is-optional)). If fast-syntax-highlighting is loaded after
   expipe, together with zsh-autosuggestions, the line loses its colors and gets them back at
   Enter, at once.
-- **Hooks that read or change the accepted line.** A `zle-line-finish` hook finds the typed
+- **Hooks that read or change the accepted line.** By default they find the generated command.
+  With `EXPIPE_DISPLAY=typed` a `zle-line-finish` hook finds the typed
   line in `BUFFER`, with ` |> `. If it saves that, for example with `print -s`, it saves a line
   that writes to a file when it is run without the plugin. What it adds before or after the
   line is run as shell code, as always. The same goes for a widget that was on `accept-line`

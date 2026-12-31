@@ -4,6 +4,10 @@
 
 source ${${(%):-%x}:A:h}/vt.zsh
 
+# The default is the generated command (D09). All other cases here ask for the typed line.
+_d_session() { t_session -e EXPIPE_DISPLAY=typed "$@" }
+_d_key_session() { _t_key_session -e EXPIPE_DISPLAY=typed "$@" }
+
 # The command for a typed line; its expression begins with a call.
 _d_low() {
   local arg=${(M)1%%\|> [a-z]##\(*}
@@ -30,7 +34,7 @@ _d_line() {  # typed-line call [rows before it...] -- types, runs and checks one
 }
 
 test_D01_typed_line_stays() {
-  t_session
+  _d_session
   _d_line 'printf abc |> f()' 1
   _d_line "printf '%s' 'a |> b' |> f(\"it's\", 'x')  |> g(~r/\\d+/) # !x \$HOME \`id\`" 2
   t_run 'print -r -- plain'
@@ -45,7 +49,7 @@ test_D01_typed_line_stays() {
 test_D01_failing_expression() {
   t_tmp; t_install_spy
   print -rl -- '#!/bin/sh' 'cat > /dev/null; echo "no such thing" >&2; exit 1' > $T/bin/bad; chmod +x $T/bin/bad
-  t_session -b $T/bin/bad
+  _d_session -b $T/bin/bad
   t_run 'printf abc |> nope()'
   t_last_status; t_eq "$REPLY" '1|0 1' "statuses"
   t_rows 200 'PROMPT% printf abc |> nope()' 'no such thing' 'PROMPT%'
@@ -56,7 +60,7 @@ test_D01_failing_expression() {
 # at once, while the stored command is still in the editor.
 test_D01_recalled_line() {
   local l='printf abc |> f()' keys; local -i n=1
-  t_session -r 'bindkey "^Xb" history-beginning-search-backward; bindkey "^Xo" history-incremental-pattern-search-backward'
+  _d_session -r 'bindkey "^Xb" history-beginning-search-backward; bindkey "^Xo" history-incremental-pattern-search-backward'
   t_run "$l"
   for keys in $'\e[A' $'\C-Rabc\C-E' $'\C-Rabc' $'\C-Xoa*c' $'printf\C-Xb' $'\e<'; do
     t_run "print z$n"; t_cancel; T_OUT=; t_run ''
@@ -73,7 +77,7 @@ test_D01_recalled_line() {
 
 # Lines typed ahead, while a command still runs.
 test_D01_typeahead() {
-  t_session
+  _d_session
   t_type $'sleep 1\r'; t_settle 0.3
   t_type $'printf a |> f()\rprintf b |> g()\r'
   t_wait_ready 4
@@ -83,7 +87,7 @@ test_D01_typeahead() {
 }
 
 test_D02_long_and_wide_lines() {
-  t_session -r 'setopt combining_chars'
+  _d_session -r 'setopt combining_chars'
   local l="printf '%s' '${(l:180::x:)}' |> f(\"${(l:230::y:)}\")" p
   t_type "$l"; t_run ''
   _d_ran "$l" 1
@@ -108,7 +112,7 @@ test_D02_long_and_wide_lines() {
 }
 
 test_D03_prompts() {
-  t_session
+  _d_session
   t_run "PS1=\$'%F{green}~/dir%f\\nPROMPT%# '"
   _d_line 'printf abc |> f()' 1 '~/dir'
   t_run "PS1='PROMPT%# ' RPS1=RIGHT"
@@ -125,9 +129,9 @@ test_D03_prompts() {
 
 # A theme that redraws the prompt when a line is finished: loaded before the plugin or
 # after it, as a hook or in place of the special widget, with and without `zle -R`.
-_d_transient() {  # t_session options
+_d_transient() {  # _d_session options
   T=
-  t_session -r 'autoload -Uz add-zle-hook-widget; _t_restore() { PS1="PROMPT%# " }; precmd_functions+=(_t_restore)' "$@"
+  _d_session -r 'autoload -Uz add-zle-hook-widget; _t_restore() { PS1="PROMPT%# " }; precmd_functions+=(_t_restore)' "$@"
   local l='printf abc |> f()'
   t_type "$l"; t_run ''
   _d_ran "$l" 1
@@ -157,7 +161,7 @@ test_D04_transient_prompt() {
 }
 
 test_D05_editor_states() {
-  t_session -a 'bindkey "^Xm" _t_msg; _t_msg() { zle -M "a message" }; zle -N _t_msg'
+  _d_session -a 'bindkey "^Xm" _t_msg; _t_msg() { zle -M "a message" }; zle -N _t_msg'
   local l='printf abc |> f()'
   # A message below the line, and a list.
   t_type "$l"; t_type $'\C-Xm'; t_run ''
@@ -178,7 +182,7 @@ test_D05_editor_states() {
 }
 
 test_D05_vi_mode() {
-  t_session -r 'bindkey -v'
+  _d_session -r 'bindkey -v'
   t_type 'printf abc |> f()'; t_type $'\e'; t_settle 0.6; t_type 0; t_run ''
   _d_ran 'printf abc |> f()' 1
   t_rows 200 'PROMPT% printf abc |> f()' SPY-OUT-1
@@ -187,7 +191,7 @@ test_D05_vi_mode() {
 
 # The terminal gets another size between typing and Enter.
 test_D05_resize() {
-  t_session
+  _d_session
   t_run 'tty > $T/ctl/tty'
   local l="printf abc |> f(${(l:80::1:)})" p
   t_type "$l"; t_settle
@@ -206,9 +210,9 @@ test_D05_resize() {
 
 # The typed line must never reach Zsh, whatever happens to the hook. `|> f` would
 # write a file f.
-_d_fail_safe() {  # t_session options
+_d_fail_safe() {  # _d_session options
   T=; t_tmp; print keep > $T/work/f
-  t_session "$@"
+  _d_session "$@"
   local l='printf abc |> f' n
   for n in 1 2; do
     t_ready_count; local -i r=$REPLY
@@ -250,7 +254,7 @@ zle -A accept-line _t_o; zle -N accept-line _t_a'
 }
 # Unloading leaves the wrapper working, and nothing that Zsh would miss.
 test_D06_unload_while_wrapped() {
-  t_session -r '_t_a() { [[ -n $T_GO ]] || return 0; zle .accept-line }; zle -N accept-line _t_a' \
+  _d_session -r '_t_a() { [[ -n $T_GO ]] || return 0; zle .accept-line }; zle -N accept-line _t_a' \
     -a '_t_f() { zle _t_g }; _t_w() { zle -A zle-line-finish _t_g; zle -N zle-line-finish _t_f; T_GO=1 }; zle -N _t_w; bindkey "^Xw" _t_w'
   t_type 'printf abc |> f()'; t_enter_refused      # not accepted: the hook waits
   t_type $'\C-Xw'; t_run ''
@@ -265,7 +269,7 @@ test_D06_unload_while_wrapped() {
 
 # A hook that changes the line: the new one is judged like any other.
 test_D06_hook_edits_the_line() {
-  t_session -a '_t_f() { BUFFER=${BUFFER/one/two}; BUFFER=${BUFFER/bad/; bad} }; zle -N zle-line-finish _t_f'
+  _d_session -a '_t_f() { BUFFER=${BUFFER/one/two}; BUFFER=${BUFFER/bad/; bad} }; zle -N zle-line-finish _t_f'
   t_run 'printf one |> f()'
   _d_ran 'printf two |> f()' 1
   t_run 'printf bad |> f()'
@@ -275,7 +279,7 @@ test_D06_hook_edits_the_line() {
 
 # A widget below accept-line that does not accept: nothing is lost, nothing lingers.
 test_D07_not_accepted() {
-  t_session -r '_t_a() { [[ -n $T_GO ]] || { T_GO=1; return 0 }; T_GO=; zle .accept-line }; zle -N accept-line _t_a'
+  _d_session -r '_t_a() { [[ -n $T_GO ]] || { T_GO=1; return 0 }; T_GO=; zle .accept-line }; zle -N accept-line _t_a'
   local l='printf abc |> f()'
   t_type "$l"; t_enter_refused; t_expect_buffer "$l"
   t_type ' |> g()'; t_run ''
@@ -293,7 +297,7 @@ test_D07_not_accepted() {
 # An incremental search that ends without Enter: the display is prepared, but the line
 # is edited, given up, or replaced by an ordinary one.
 test_D07_search_left_without_enter() {
-  t_session -a '_t_direct() { zle .accept-line }; zle -N _t_direct; bindkey "^Xd" _t_direct'
+  _d_session -a '_t_direct() { zle .accept-line }; zle -N _t_direct; bindkey "^Xd" _t_direct'
   local l='printf abc |> f()'
   t_run "$l"
   t_type $'\C-Rabc\C-E'; t_type ' |> g()'; t_run ''
@@ -320,7 +324,7 @@ test_D08_history_and_ordinary_lines() {
   local m l k; local -A files lists bytes execs
   for m in typed command none; do
     T=
-    if [[ $m == none ]]; then t_session -n; else t_session -e EXPIPE_DISPLAY=$m; fi
+    if [[ $m == none ]]; then _d_session -n; else _d_session -e EXPIPE_DISPLAY=$m; fi
     T_OUT=
     for l in $_d_ordinary; do t_type "${l//$'\n'/$'\C-V\n'}"; t_settle 0.1; t_run ''; t_settle 0.1; done
     bytes[$m]=${T_OUT//$T/T}
@@ -342,14 +346,16 @@ test_D08_history_and_ordinary_lines() {
 }
 
 test_D09_setting() {
-  t_session -e EXPIPE_DISPLAY=command
+  t_session
   local l='printf abc |> f()'
   _d_low "$l"; local low=$REPLY
   t_type "$l"; t_run ''; t_rows 200 "PROMPT% $low" SPY-OUT-1
   t_type $'\e[A'; t_expect_buffer "$l"; t_type $'\C-U'
-  t_run 'expipe-zsh status > st; expipe-zsh display 2> e1; expipe-zsh display x 2>> e1; expipe-zsh display typed'
-  t_file st; [[ $REPLY == *$'\ndisplay: command\n'* ]] || t_fail "status: $REPLY"
-  t_file e1; t_eq "$REPLY" $'usage: expipe-zsh display typed|command\nusage: expipe-zsh display typed|command\n' "usage"
+  t_run 'expipe-zsh status > st; expipe-zsh display > d1; expipe-zsh display x 2> e1; expipe-zsh display typed x 2>> e1; expipe-zsh display typed; expipe-zsh display > d2'
+  t_file st; [[ $REPLY == *$'\ndisplay: command\nsession:'* ]] || t_fail "status: $REPLY"
+  t_file d1; t_eq "$REPLY" $'display: command\n' "the default"
+  t_file d2; t_eq "$REPLY" $'display: typed\n' "after the change"
+  t_file e1; t_eq "$REPLY" $'usage: expipe-zsh display [typed|command]\nusage: expipe-zsh display [typed|command]\n' "usage"
   T_OUT=; t_run ''; _d_line "$l" 2
   t_run 'expipe-zsh display command'
   t_type "$l"; t_run ''; t_rows 200 "PROMPT% $low" SPY-OUT-3
@@ -358,14 +364,41 @@ test_D09_setting() {
   t_file left; t_eq "$REPLY" $'\n\n' "left after unload"
   t_exit; T=; t_session -e EXPIPE_DISPLAY=pretty
   t_visible "expipe: EXPIPE_DISPLAY is typed or command, not 'pretty'; it is ignored"
-  T_OUT=; t_run ''; _d_line "$l" 1
+  T_OUT=; t_run ''; _d_low "$l"; low=$REPLY
+  t_type "$l"; t_run ''; t_rows 200 "PROMPT% $low" SPY-OUT-1
+  t_exit; T=; t_session -e EXPIPE_DISPLAY=typed; T_OUT=; t_run ''; _d_line "$l" 1
+  t_exit; T=; t_session -e EXPIPE_DISPLAY=; t_run 'expipe-zsh display > d1; expipe-zsh status > st'
+  t_file d1; t_eq "$REPLY" $'display: command\n' "empty: the default"
+  t_file st; [[ $REPLY != *EXPIPE_DISPLAY* ]] || t_fail "status: $REPLY"
+}
+
+# With `command` nothing of the typed display takes part in Enter: what hooks and wrappers
+# find is what they found in 0.1.0-rc.1. With `typed` the same probe does see it.
+test_D09_command_leaves_enter_alone() {
+  local d
+  for d in command typed; do
+    T=; t_session -e EXPIPE_DISPLAY=$d -r 'autoload -Uz add-zle-hook-widget
+_t_see() { [[ $KEYS == $'\''\r'\'' ]] || return 0; local p; local -i n; for p in ${(k)parameters[(I)_expipe*]}; do [[ ${(P)p} != *abc* ]] || n+=1; done
+  print -r -- "$1 $KEYS_QUEUED_COUNT ${widgets[zle-line-finish]} ${#${(M)${(f)"$(bindkey -M main)"}:#*expipe_*}} [${(k)widgets[(I)*finish_next*]}$PREDISPLAY] $n" >> seen }
+_t_redraw() { _t_see redraw }; add-zle-hook-widget line-pre-redraw _t_redraw; _t_fin() { _t_see finish }; add-zle-hook-widget line-finish _t_fin' \
+      -a 'zle -A accept-line _t_o; _t_a() { zle _t_o; _t_see wrapper }; zle -N accept-line _t_a'
+    t_run 'printf abc |> f()'
+    t_file seen
+    if [[ $d == command ]]; then
+      t_eq "$REPLY" $'wrapper 0 user:azhw:zle-line-finish 0 [] 1\nredraw 0 user:azhw:zle-line-finish 0 [] 1\nfinish 0 user:azhw:zle-line-finish 0 [] 1\n' "only the command that was checked is kept"
+    else
+      [[ $REPLY == *'user:_expipe_show'* ]] || t_fail "the probe sees nothing: $REPLY"
+    fi
+    t_spy_calls; t_eq $REPLY 1 "one call"
+    t_exit
+  done
 }
 
 # --- The display and the choice of a key (key.test.zsh has the helpers) ---
 
 # Every way in which the question ends, and then a line at once: the first Enter after it.
 test_D10_after_choosing_a_key() {
-  _t_key_session
+  _d_key_session
   local l='printf abc |> f()' end; local -i n=0
   _d_line "$l" $(( ++n ))
   for end in 'F5' refused cancelled paste held SIGINT; do
@@ -392,7 +425,7 @@ test_D10_after_choosing_a_key() {
 
 # The question and its answer are on the screen once, below the line that asked.
 test_D10_screen_of_the_question() {
-  t_session
+  _d_session
   t_ready_count; local -i n=$REPLY
   t_type $'expipe-zsh key\r'; _t_until_visible 'Press the key'; t_type $'\e[15~'
   t_wait_ready $(( n + 1 ))
@@ -408,7 +441,7 @@ test_D10_screen_of_the_question() {
 # In an incremental search the display is prepared before Enter. The chosen key ends the
 # search, adds a stage, and Enter runs the longer line.
 test_D10_chosen_key_leaves_a_search() {
-  _t_key_session
+  _d_key_session
   local l='printf abc |> f()'
   t_run "$l"
   _t_ask $'\e[15~'; _t_rc 0
@@ -442,7 +475,7 @@ test_B08_nothing_left_after_both_features() {
   local i
   # Zsh's own dispatcher of the hooks stays after an unload by design (see _expipe_unload).
   # So the user has a hook of each kind here, and all of it must be as before.
-  t_session -n -r "$_t_dump_all" -r 'exec 3>&2
+  _d_session -n -r "$_t_dump_all" -r 'exec 3>&2
 autoload -Uz add-zsh-hook add-zle-hook-widget; zmodload zsh/system
 _t_user_hook() { : }; for w in history-line-set isearch-update line-pre-redraw line-finish; do add-zle-hook-widget $w _t_user_hook; done
 my_w() { LBUFFER+=HI }; zle -N "custom widget" my_w
@@ -469,9 +502,9 @@ bindkey "^T" "custom widget"; bindkey -M viins -s "^T" MACRO'
 # away between Enter and the moment when Zsh reads the line. The file f would be written. ---
 
 # `printf abc |> f`, once, after this startup code. The command ran $D_CALLS times (a pattern).
-_d_guarded() {  # t_session options
+_d_guarded() {  # _d_session options
   T=; t_tmp; print keep > $T/work/f
-  t_session "$@"
+  _d_session "$@"
   t_ready_count; local -i r=$REPLY
   t_type 'printf abc |> f'; t_type $'\r'; t_wait_ready $(( r + 1 )); t_settle 0.2
   t_eq "$(<$T/work/f)" keep "no redirection"
@@ -493,7 +526,7 @@ test_D11_unloaded_in_a_hook() {
     _d_guarded -a "_t_f() { [[ \$BUFFER != *abc* ]] || { BUFFER+=' '; $u } }; zle -N zle-line-finish _t_f"
     _d_guarded -a "autoload -Uz add-zle-hook-widget; _t_calls=0; _t_f() { (( ++_t_calls != 17 )) || { $u } }; add-zle-hook-widget line-pre-redraw _t_f"
   done
-  T=; t_session -a "_t_f() { [[ \$BUFFER != *abc* ]] || expipe-zsh unload }; zle -N zle-line-finish _t_f"
+  T=; _d_session -a "_t_f() { [[ \$BUFFER != *abc* ]] || expipe-zsh unload }; zle -N zle-line-finish _t_f"
   t_run 'printf abc |> f()'; _d_ran 'printf abc |> f()' 1
   t_run 'print -r -- ${(k)functions[(I)*expipe*]} ${(k)parameters[(I)_expipe*]} > left'; t_file left; t_eq "$REPLY" $'\n' "left after unload"
 }
@@ -517,7 +550,7 @@ test_D11_hooks_replaced() {
     _d_guarded -a "_t_g() { : }; $r" -a "_t_f() { : }; ${_d_wrap/\%s/_t_g; zle -N zle-line-finish _t_f}"
     _d_guarded -a "_t_g() { : }; $r" -a "${_d_wrap/\%s/_t_g; zle -D zle-line-finish}"
   done
-  T=; t_session -a '_t_r() { : }' -a "_t_f() { : }; ${_d_wrap/\%s/zle -N zle-line-pre-redraw _t_r; zle -N zle-line-finish _t_f}"
+  T=; _d_session -a '_t_r() { : }' -a "_t_f() { : }; ${_d_wrap/\%s/zle -N zle-line-pre-redraw _t_r; zle -N zle-line-finish _t_f}"
   t_run 'printf abc |> f()'
   t_expect_buffer 'printf abc |> f()'; t_visible 'expipe: this line was not run'
   t_spy_calls; t_eq $REPLY 0 "not run"
@@ -530,7 +563,7 @@ test_D12_debug_trap() {
   for t in 'TRAPDEBUG() { : }' 'trap "true" DEBUG' 'trap "true" DEBUG; unsetopt debug_before_cmd' \
            '_t_pre() { [[ -n $1 ]] || return 0; [[ $_t_last != $1 ]] || return 0; _t_last=$1 }; trap '\''_t_pre "$ZSH_DEBUG_CMD" "$_"'\'' DEBUG'; do
     for w in -r -a; do
-      T=; t_session $w "$t"
+      T=; _d_session $w "$t"
       t_type "$l"; t_run ''; _d_ran "$l" 1; t_rows 200 "PROMPT% $l" SPY-OUT-1
       t_type $'\e[A'; T_OUT=; t_run ''; _d_ran "$l" 2; _d_count 'PROMPT% *f\(\)'; (( REPLY <= 1 )) || t_fail "drawn twice after Up"
       t_run 'print z'; T_OUT=; t_run ''; t_type $'\C-Rabc'; t_settle 0.2; t_run ''; _d_ran "$l" 3; t_rows 200 "PROMPT% $l" SPY-OUT-3
@@ -544,7 +577,7 @@ test_D12_debug_trap() {
 
 # An accept-line below that does not accept and says why: message, line and cursor stay.
 test_D07_refusal_with_a_message() {
-  t_session -r '_t_a() { [[ -n $T_GO ]] || { T_GO=1; zle -M "press Enter again"; return 0 }; zle .accept-line }; zle -N accept-line _t_a' -r 'bindkey -v'
+  _d_session -r '_t_a() { [[ -n $T_GO ]] || { T_GO=1; zle -M "press Enter again"; return 0 }; zle .accept-line }; zle -N accept-line _t_a' -r 'bindkey -v'
   local l='printf abc |> f()'
   t_type "$l"; t_type $'\C-['; t_settle 0.6; t_type b; t_buffer; local cur=$T_CUR
   t_enter_refused; t_expect_buffer "$l" $cur
@@ -553,7 +586,7 @@ test_D07_refusal_with_a_message() {
 }
 # Another widget adds something after Enter, to a buffer that is empty meanwhile.
 test_D11_wrapper_that_edits() {
-  t_session -a '_t_a() { zle _t_o; [[ $_t_done == 1 ]] || { _t_done=1; BUFFER+=" ; print done" } }; zle -A accept-line _t_o; zle -N accept-line _t_a'
+  _d_session -a '_t_a() { zle _t_o; [[ $_t_done == 1 ]] || { _t_done=1; BUFFER+=" ; print done" } }; zle -A accept-line _t_o; zle -N accept-line _t_a'
   t_run 'printf abc |> f()'
   t_expect_buffer 'printf abc |> f()'
   t_visible 'expipe: this line was not run: another widget changed it after Enter'
@@ -562,7 +595,7 @@ test_D11_wrapper_that_edits() {
 }
 # What a line-finish hook adds around the line is shell code, as it always was.
 test_D11_hook_that_appends() {
-  t_session -a '_t_f() { [[ $BUFFER != *abc* ]] || BUFFER="print before; $BUFFER ; print after" }; zle -N zle-line-finish _t_f'
+  _d_session -a '_t_f() { [[ $BUFFER != *abc* ]] || BUFFER="print before; $BUFFER ; print after" }; zle -N zle-line-finish _t_f'
   t_run 'printf abc |> f()'
   t_spy_arg 1 2; t_eq "$REPLY" 'f()' "expression"
   t_screen; [[ $REPLY == *$'\nbefore\n'*SPY-OUT-1*$'\nafter\n'* ]] || t_fail "the shell code: $REPLY"
@@ -571,19 +604,19 @@ test_D11_hook_that_appends() {
 
 # Set below the line that loads the plugin, the variable changes nothing, and status says so.
 test_D09_setting_too_late() {
-  t_session -a 'EXPIPE_DISPLAY=command'
-  t_run 'expipe-zsh status > st; expipe-zsh display command; expipe-zsh status > st2; EXPIPE_DISPLAY=x; expipe-zsh status > st3; unset EXPIPE_DISPLAY; expipe-zsh status > st4'
+  t_session -a 'EXPIPE_DISPLAY=typed'
+  t_run 'expipe-zsh status > st; expipe-zsh display typed; expipe-zsh status > st2; EXPIPE_DISPLAY=x; expipe-zsh status > st3; unset EXPIPE_DISPLAY; expipe-zsh status > st4'
   local tail=' has no effect: it was set after the plugin was loaded. For this shell: expipe-zsh display typed|command. For new ones: put it above the source line in ~/.zshrc'
-  t_file st; [[ $REPLY == *$'\ndisplay: typed\nEXPIPE_DISPLAY: command'"$tail"$'\nsession:'* ]] || t_fail "status: $REPLY"
-  t_file st2; [[ $REPLY == *$'\ndisplay: command\nsession:'* ]] || t_fail "in use: $REPLY"
+  t_file st; [[ $REPLY == *$'\ndisplay: command\nEXPIPE_DISPLAY: typed'"$tail"$'\nsession:'* ]] || t_fail "status: $REPLY"
+  t_file st2; [[ $REPLY == *$'\ndisplay: typed\nsession:'* ]] || t_fail "in use: $REPLY"
   t_file st3; [[ $REPLY == *$'\nEXPIPE_DISPLAY: x has'* ]] || t_fail "another value: $REPLY"
-  t_file st4; [[ $REPLY == *$'\ndisplay: command\nsession:'* ]] || t_fail "unset: $REPLY"
+  t_file st4; [[ $REPLY == *$'\ndisplay: typed\nsession:'* ]] || t_fail "unset: $REPLY"
   (( T_CHECKS += 4 ))
 }
 # Ctrl+C after Enter, before the hook has its turn: the line is dropped, and the next prompt
 # knows nothing of it.
 test_D11_interrupted_before_the_hook() {
-  t_session -a 'autoload -Uz add-zle-hook-widget; _t_r() { [[ $_t_int != 1 || $BUFFER$PREDISPLAY != *abc* || $KEYS != $'\''\r'\'' ]] || { _t_int=; kill -INT $$; : } }; add-zle-hook-widget line-pre-redraw _t_r'
+  _d_session -a 'autoload -Uz add-zle-hook-widget; _t_r() { [[ $_t_int != 1 || $BUFFER$PREDISPLAY != *abc* || $KEYS != $'\''\r'\'' ]] || { _t_int=; kill -INT $$; : } }; add-zle-hook-widget line-pre-redraw _t_r'
   local l='printf abc |> f()'
   t_run "$l"; _d_ran "$l" 1
   t_run '_t_int=1'
@@ -597,7 +630,7 @@ test_D11_interrupted_before_the_hook() {
 }
 # Another widget reads a text with the editor: it gets what it always got, and nothing runs.
 test_D11_recursive_edit() {
-  t_session -a '_t_mini() { local b=$BUFFER; BUFFER=; zle recursive-edit; print -rn -- "$BUFFER" > mini; BUFFER=$b CURSOR=$#b; }; zle -N _t_mini; bindkey "^Xm" _t_mini' \
+  _d_session -a '_t_mini() { local b=$BUFFER; BUFFER=; zle recursive-edit; print -rn -- "$BUFFER" > mini; BUFFER=$b CURSOR=$#b; }; zle -N _t_mini; bindkey "^Xm" _t_mini' \
     -a '_t_f() { [[ $_t_rec != 1 ]] || { _t_rec=; zle recursive-edit } }; zle -N zle-line-finish _t_f'
   t_type 'print x'; t_type $'\C-Xm'; t_type 'a |> f()'; t_type $'\r'; t_expect_buffer 'print x'
   t_file mini; (( ++T_CHECKS )); [[ $REPLY == *"'|>' 'f()'" ]] || t_fail "mini-buffer: $REPLY"
@@ -612,7 +645,7 @@ test_D11_recursive_edit() {
 test_D11_signal_in_every_function() {
   local act f
   T=; t_tmp; print keep > $T/work/f
-  t_session -a '_t_x() { : }
+  _d_session -a '_t_x() { : }
 TRAPUSR1() { _t_hit=1; case $_t_act in
   (unload) expipe-zsh unload ;; (hook) zle -N zle-line-finish _t_x ;; (nohook) zle -D zle-line-finish ;;
   (both) zle -N zle-line-pre-redraw _t_x; zle -N zle-line-finish _t_x ;; (fail) return 1 ;; esac }
@@ -644,7 +677,7 @@ test_D11_failing_trap_twice() {
   local d; local -A seen
   for d in typed command; do
     T=; t_tmp; print keep > $T/work/f
-    t_session -e EXPIPE_DISPLAY=$d -a 'TRAPUSR1() { return 1 }
+    _d_session -e EXPIPE_DISPLAY=$d -a 'TRAPUSR1() { return 1 }
 for f in _expipe_lower _expipe_finish; do functions[_t$f]=$functions[$f]; functions[$f]="[[ \$_t_go != 1 || \$_t_n2 == 2 ]] || { (( ++_t_n2 )); kill -USR1 \$\$ }; _t$f \"\$@\""; done; typeset -gi _t_n2'
     t_run '_t_go=1'; t_ready_count; local -i r=$REPLY
     t_type 'printf abc |> f'; t_type $'\r'; t_wait_ready $(( r + 1 ))
@@ -661,7 +694,7 @@ for f in _expipe_lower _expipe_finish; do functions[_t$f]=$functions[$f]; functi
 test_D11_hook_that_cancels() {
   local h
   for h in 'BUFFER=' 'zle push-line' 'zle kill-buffer'; do
-    T=; t_session -a "_t_f() { [[ \$_t_no != 1 || \$BUFFER != *abc* ]] || { _t_no=; $h } }; zle -N zle-line-finish _t_f"
+    T=; _d_session -a "_t_f() { [[ \$_t_no != 1 || \$BUFFER != *abc* ]] || { _t_no=; $h } }; zle -N zle-line-finish _t_f"
     t_run '_t_no=1'; t_run 'printf abc |> f()'
     t_spy_calls; t_eq $REPLY 0 "not run: $h"
     [[ $h != *push* ]] || t_expect_buffer 'printf abc |> f()'
@@ -673,14 +706,14 @@ test_D11_hook_that_cancels() {
 # A wrapper of accept-line that was there before expipe draws the line itself, as
 # zsh-autosuggestions does, adds to it, or stores it.
 test_D13_wrapper_below_draws() {
-  t_session -r '_t_a() { zle -R; zle .accept-line; print -r -- "$BUFFER" >> $T/work/seen; zle -R }; zle -N accept-line _t_a'
+  _d_session -r '_t_a() { zle -R; zle .accept-line; print -r -- "$BUFFER" >> $T/work/seen; zle -R }; zle -N accept-line _t_a'
   _d_line 'printf abc |> f()' 1
   t_type $'\e[A'; t_run ''; _d_ran 'printf abc |> f()' 2; _d_never
   t_run 'print -r -- plain'; t_visible $'\nplain\n'
   t_file seen; t_eq "$REPLY" $'printf abc |> f()\nprintf abc |> f()\nprint -r -- plain\n' "what it sees"
 }
 test_D13_wrapper_below_appends() {
-  t_session -r '_t_a() { [[ $BUFFER != *abc* ]] || BUFFER+=" ; print done"; zle .accept-line }; zle -N accept-line _t_a'
+  _d_session -r '_t_a() { [[ $BUFFER != *abc* ]] || BUFFER+=" ; print done"; zle .accept-line }; zle -N accept-line _t_a'
   t_run 'printf abc |> f()'
   t_spy_calls; t_eq "$REPLY" 1 "calls"; t_spy_arg 1 2; t_eq "$REPLY" 'f()' "the expression"
   t_visible $'\ndone\n'

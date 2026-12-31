@@ -242,6 +242,20 @@ which returns what has arrived, takes a time limit and does not touch the termin
 reads the key. The line editor sets up the terminal as needed, but also runs the hooks of every
 prompt theme and plugin.
 
+**What must not reach the line editor.** Whatever the command leaves unread, Zsh takes for typing
+at the next prompt, and runs its lines. A time limit cannot prevent that, because a paste can pause
+for any time. So the command switches bracketed paste on, and reads a paste to its closing marker.
+SIGINT ends a function of Zsh, but its `always` block still runs, and that reads on. Without
+markers, text that pauses looks like typing. If more than one key came, or an unfinished
+sequence, which can be half of the opening marker, the command therefore stays and drops
+everything until Ctrl+C. One pressed key that is refused gives the prompt back at once: the rest of a
+paste could follow there, too, but it cannot be told from what the user types next. Rejected:
+a longer time limit, and Ctrl+C after every refusal, which would be a second key press after each
+common mistake.
+
+A hangup does not run `always` blocks, but Zsh runs its exit hooks. The one of expipe gives the terminal its
+settings back first. No trap is set for that, so those of the user stay.
+
 Half a second is the limit for the next byte of a sequence, a little more than Zsh's own
 `KEYTIMEOUT` of 0.4 seconds. The final byte of a sequence is recognized, so a normal key does
 not wait for it; only Esc alone and incomplete sequences do. Then 0.05 seconds without a further

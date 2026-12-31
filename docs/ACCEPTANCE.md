@@ -183,7 +183,7 @@ after the shell command.
 | U07 | `printf 'a b\n' \|> grep app` | The warning about the ambiguous pipe ends with a complete sentence. |
 | U08 | Press § after complete stages (`printf abc§String.trim()§String.upcase()`), also after a boundary typed by hand, with a custom key and with text to the right; in strings, charlists, sigils, comments, characters and interpolations; after an incomplete term; twice in a later stage; in a paste and after Ctrl+V | Each press after a complete term inserts one ` \|> ` without doubled spaces. Everywhere else, and in doubt, the key is literal. The CLI gets the whole chain as one argument, the producer runs once per Enter, Up shows the typed line and Enter runs it again. |
 
-U09 to U12 were added 2026-12-30 for keyboards without § ([#7](https://github.com/patsch1/expipe/issues/7)).
+U09 to U12 were added 2026-12-30 and extended 2026-12-31 for keyboards without § ([#7](https://github.com/patsch1/expipe/issues/7)).
 All keys in these cases are synthetic: the bytes that a terminal sends for a key are written to
 a pseudo-terminal, for a German and a British layout (§), for a US layout (no §, so control,
 function and Alt keys), and in the different forms that terminals use for one key. Typing on a
@@ -191,7 +191,7 @@ real keyboard in a real terminal program was not tested.
 
 | ID | Action | Acceptance condition |
 | --- | --- | --- |
-| U09 | `expipe-zsh key`, then press §, other characters of two to four bytes, control characters, function keys, Alt combinations, Ctrl+X and a second key; the bytes of a key one after the other; Ctrl+C, SIGINT; unsuitable keys, several keys, a paste; no terminal; `ttyctl -f`; a paste that contains the chosen key | The key inserts ` \|> ` at once. The last line of the output, sourced before the plugin, gives the same bindings. After Ctrl+C, a signal and a refused key the bindings are unchanged, and nothing pasted runs. The settings of the terminal are always restored. Without a terminal: a message and status 2, no waiting. The key in a paste stays text. |
+| U09 | `expipe-zsh key`, then press §, other characters of two to four bytes, control characters, function keys, Alt combinations, Ctrl+X and a second key; the bytes of a key one after the other; Ctrl+C in every encoding, alone and right after a key; SIGINT; SIGHUP while the terminal lives on; unsuitable keys, also in their other encodings; unfinished sequences; several keys; a paste, longer than the buffer of the terminal, with pauses, also in its markers, with Ctrl+C and SIGINT in it, and without markers; no terminal; `ttyctl -f`; a paste that contains the chosen key | The key inserts ` \|> ` at once. The last line of the output, sourced before the plugin, gives the same bindings. After Ctrl+C (130), a signal and a refused key (1) the bindings are unchanged, nothing pasted runs and the editor is empty. The settings of the terminal are always restored, and bracketed paste is off again. Without a terminal: a message and status 2, no waiting. The key in a paste stays text. |
 | U10 | Choose a key that is bound to a widget or a macro, in `emacs`, `viins` or both, with and without an argument; choose it again; `expipe-zsh key off`; load, unload, load again; choose one in a startup file | One line names the widget or macro and the keymap; none for a free key. Unload restores all bindings of `emacs`, `viins` and `vicmd` exactly. Loading and startup files print nothing. |
 | U11 | Load without `EXPIPE_KEY`; compare all keymaps; then choose `^Xp` by name | Only § is bound, in `emacs` and `viins`. `^X` and `^Xp` stay unbound until they are chosen. |
 | U12 | Set `EXPIPE_KEY` after the plugin was loaded; to the key in use, also in another notation; to `off`; read the startup file again | One line of `expipe-zsh status` says that it has no effect and what to do; none if it names the key in use, or if it was set in time. |
@@ -643,7 +643,7 @@ compatibility suite ran on macOS only, with both versions.
 
 | Case | Tests | macOS | Linux |
 | --- | --- | --- | --- |
-| U09 | key: U09_key_press_is_bound, U09_printed_line_reproduces_the_key, U09_sequence_of_two_keys, U09_cancel_changes_nothing, U09_interrupt_signal_restores_the_terminal, U09_unsuitable_keys_are_refused, U09_key_in_several_parts, U09_no_terminal_no_hang, U09_frozen_terminal, U09_unusual_session, U09_paste_with_a_chosen_key · compatibility suite: K02_choose_* | pass | pass |
+| U09 | key: U09_key_press_is_bound, U09_printed_line_reproduces_the_key, U09_sequence_of_two_keys, U09_cancel_changes_nothing, U09_interrupt_signal_restores_the_terminal, U09_unsuitable_keys_are_refused, U09_key_in_several_parts, U09_no_terminal_no_hang, U09_frozen_terminal, U09_unusual_session, U09_paste_is_consumed_to_its_end, U09_paste_with_a_split_marker, U09_unframed_burst_is_dropped, U09_ctrl_c_in_every_form, U09_interrupt_signal_in_a_paste, U09_hangup_restores_the_terminal, U09_traps_of_the_user_stay, U09_paste_with_a_chosen_key · compatibility suite: K02_choose_* | pass | pass |
 | U10 | key: U10_replaced_binding_is_named, U10_startup_is_silent, U10_emacs_and_vi · compatibility suite: K02_choose_* | pass | pass |
 | U11 | key: U11_loading_binds_only_the_key | pass | pass |
 | U12 | key: U12_expipe_key_set_too_late, U12_status_shows_a_raw_key | pass | pass |

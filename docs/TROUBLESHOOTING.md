@@ -34,6 +34,10 @@ The key that you pressed after `expipe-zsh key` cannot be used, for the reason t
 gives. If nothing happens when you press a key, the terminal program or the system keeps it for
 itself: press another one, or Ctrl+C.
 
+**"expipe: ... What still comes is dropped; press Ctrl+C to go back to the prompt"** After
+`expipe-zsh key` more than one key arrived, or only the beginning of one, such as Esc. It could be
+a paste, whose lines would run at the prompt. Press Ctrl+C, then try again. Nothing was changed.
+
 **"expipe: reading a key press needs a terminal and no subshell; ..."** Run `expipe-zsh key`
 directly at the prompt, not in a pipe, in `$(...)` or in a widget.
 
@@ -315,6 +319,9 @@ its own; the others are in the lists.
   line. History searches match the generated command.
 - Entries with a raw `|>` from other sources keep stock Zsh semantics with `r`,
   `fc` or without the plugin; see [History](USAGE.md#history).
+- `expipe-zsh key` protects against pasted lines. One case remains: a terminal without bracketed
+  paste, and a paste that pauses right after its first character or after a Ctrl+C in it. The rest then arrives
+  at the prompt, like any paste in such a terminal.
 - Choosing a key was tested with the bytes that terminals send, in a pseudo-terminal, not with
   real keyboards, layouts and terminal programs.
 - In a few places § stays literal although an operator would fit, or offers one that makes

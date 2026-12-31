@@ -64,6 +64,7 @@ typeset -g _expipe_src=${${(%):-%x}:a:h}     # as sourced, links not resolved
 typeset -g _expipe_enabled=1
 typeset -g _expipe_key=
 typeset -g _expipe_key_env=    # EXPIPE_KEY at load time: 1VALUE, or 0 if unset
+typeset -g _expipe_tty=        # settings of the terminal while `expipe-zsh key` waits
 typeset -gA _expipe_saved_keys # "KEYMAP KEY" -> binding before
 typeset -ga _expipe_pasting    # "KEYMAP KEY" of the keys that are off during a paste
 typeset -g _expipe_moved=      # a history entry was put into the buffer
@@ -496,6 +497,7 @@ _expipe_exit() {
   (( ZSH_SUBSHELL == 0 )) || return 0
   emulate -L zsh
   trap : HUP
+  _expipe_tty_back
   _expipe_stop
 }
 
@@ -831,69 +833,150 @@ _expipe_replaced() {
 }
 
 # --- Choosing a key by pressing it ---
-# The functions share: raw (what the key sent), buf (read, not used yet), c (a byte).
+# The functions share these variables of _expipe_ask: raw (what the key sent), last (its
+# last part), buf (read, not used yet), c (a byte), why (the reason for a refusal), and
+# for _expipe_drop: in, paste, loose, asked, seen.
 
-# The next byte -> c. With $1, wait only so many seconds. A signal can end the wait of
-# sysread early (status 2).
-_expipe_byte() {
+# Have something in buf. With $1, wait only so many seconds. A signal can end the wait
+# of sysread early (status 2).
+_expipe_more() {
   local -i rc=0
-  if [[ -z $buf ]]; then
-    repeat 5; do
-      sysread -i 0 ${1:+-t} $1 buf; rc=$?
-      (( rc == 2 )) || break
-    done
-    (( rc == 0 )) || return $rc
-  fi
+  [[ -z $buf ]] || return 0
+  repeat 5; do
+    sysread -i 0 ${1:+-t} $1 buf; rc=$?
+    (( rc == 2 )) || break
+  done
+  return rc
+}
+_expipe_byte() {  # the next byte -> c
+  _expipe_more $1 || return
   c=${buf[1]} buf=${buf[2,-1]}
 }
 
-# Append everything that one key press sends to raw. Half a second without the rest of
+# Append everything that one key press sends to last. Half a second without the rest of
 # a sequence or character ends it, too. Status: that of reading the first byte.
 _expipe_press() {
   local -i n
   _expipe_byte || return
-  raw+=$c
+  last+=$c
   if [[ $c == $'\e' ]]; then
-    while [[ $c == $'\e' ]]; do _expipe_byte 0.5 || return 0; raw+=$c; done
+    while [[ $c == $'\e' ]]; do _expipe_byte 0.5 || return 0; last+=$c; done
     if [[ $c == '[' ]]; then           # parameters, then one of @ to ~
       while :; do
         _expipe_byte 0.5 || return 0
-        raw+=$c n=$(( #c & 255 ))
-        (( n < 32 || n >= 64 && n < 127 )) || continue
-        [[ $raw == *$'\e[[' ]] || return 0      # F1 of the Linux console: ESC [ [ A
+        last+=$c n=$(( #c & 255 ))
+        (( n < 32 || n >= 64 )) || continue
+        [[ $last == *$'\e[[' ]] || return 0      # F1 of the Linux console: ESC [ [ A
       done
     elif [[ $c == O ]]; then
-      while _expipe_byte 0.5; do raw+=$c; [[ $c == [0-9\;] ]] || break; done
+      while _expipe_byte 0.5; do last+=$c; [[ $c == [0-9\;] ]] || break; done
       return 0
     fi
   fi
   n=$(( #c & 255 ))                    # first byte of a UTF-8 character
   n=$(( n >= 0xf0 ? 3 : n >= 0xe0 ? 2 : n >= 0xc2 ? 1 : 0 ))
-  while (( n-- )); do _expipe_byte 0.5 || break; raw+=$c; done
+  while (( n-- )); do _expipe_byte 0.5 || break; last+=$c; done
   return 0
 }
 
 # Read a key, or a sequence that begins with a prefix key such as Ctrl+X -> raw.
-# Status 0: read; 1: more than one key (the rest is read and dropped, so that no
-# pasted line runs); 130: Ctrl+C; else the terminal is gone.
+# Status 0: read; 1: refused, see why; 130: Ctrl+C; else the terminal is gone.
 _expipe_read_key() {
-  setopt localoptions no_multibyte
-  local c= buf= last
-  local -i i
+  setopt localoptions no_multibyte extendedglob
+  local REPLY
   while :; do
-    i=$#raw
+    last=
     _expipe_press || return 2
-    last=${raw[i+1,-1]}
-    [[ $last != *$'\C-C'* ]] || return 130
-    [[ $#last == 1 && $last != $'\e' ]] && (( (#last & 255) < 32 )) || break
-    _expipe_notation
-    [[ $raw == $'\C-X' || -n $(bindkey -L -p -M main -- $REPLY) ]] || break
-    print -rnu2 -- "$REPLY begins a sequence; press the next key: "
+    _expipe_plain_form "$last"
+    [[ $REPLY != $'\C-C' ]] || last=$REPLY
+    [[ $last != *$'\C-C'* && $last != $'\e[200~' ]] || break
+    # No final byte. The marker of a paste can begin like this, too.
+    if [[ $last == $'\e'##(|'['*|O*) &&
+          $last != $'\e'##('['[\ -?]#[@-Z\\-~]|'[['[@-~]|'['[0-9\;]##\$|O[0-9\;]#[@-~]) ]]; then
+      why="the sequence of this key is not complete"
+      [[ $last != *'['(|'[') && $last != *O ]] || why="this key begins the sequences of other keys"
+      [[ $last != *$'\e' ]] || why="Esc alone begins the sequences of other keys"
+      break
+    fi
+    raw+=$last
+    if [[ $#last == 1 ]] && (( (#last & 255) < 32 )); then
+      _expipe_notation
+      if [[ $raw == $'\C-X' || -n $(bindkey -L -p -M main -- $REPLY) ]]; then
+        print -rnu2 -- "$REPLY begins a sequence; press the next key: "
+        continue
+      fi
+    fi
+    ! _expipe_more 0.05 || break
+    return 0
   done
-  if _expipe_byte 0.05; then
-    while [[ $buf != *$'\C-C'* ]] && sysread -i 0 -t 0.05 buf; do :; done
-    return 1
+  _expipe_drop
+}
+
+# Read and drop what does not become the key: last, buf and all that follows. The line
+# editor would take it for typing and run its lines. A paste is over at its closing
+# marker, whatever comes in it and however long that takes. Without the markers nothing
+# tells the rest of a paste, after a pause, from typing: then only Ctrl+C with nothing
+# after it ends this. Status 130 if Ctrl+C came before that was said, else 1. After an
+# interrupt it is called again and goes on.
+_expipe_drop() {
+  setopt localoptions no_multibyte extendedglob
+  local ctrl_c=$'(\C-C|\e\\[99;5u|\e\\[27;5;99~)' open=$'\e[200~' close=$'\e[201~'
+  while :; do
+    in+=$last$buf last= buf=
+    if (( paste )); then
+      [[ $asked == 1 || ${in%%$close*} != *${~ctrl_c}* ]] || seen=130
+      if [[ $in == *$close* ]]; then in=${in#*$close} paste=0; continue; fi
+      (( $#in < 16 )) || in=${in[-15,-1]}
+      _expipe_more || return 2
+      continue
+    fi
+    [[ $asked == 1 || ${in%%$open*} != *${~ctrl_c}* ]] || seen=130
+    if [[ $in == *$open* ]]; then
+      [[ $in == $open* ]] || loose=1
+      in=${in#*$open} paste=1
+      continue
+    fi
+    (( $#in < 16 )) || in=${in[-15,-1]} loose=1
+    if _expipe_more 0.05; then continue; fi
+    [[ $loose$in != 0 && $in != *${~ctrl_c} ]] || return seen
+    if (( ! asked )); then
+      asked=1
+      print -nu2 -- "\r\nexpipe: $why. What still comes is dropped; press Ctrl+C to go back to the prompt: "
+    fi
+    _expipe_more || return 2
+  done
+}
+
+# After an interrupt (SIGINT), which counts as Ctrl+C. One more must not end this either;
+# it would leave a loop, so there is none here.
+_expipe_interrupted() {
+  (( rc < 0 )) || return 0
+  (( paste )) || buf+=$'\C-C'
+  { _expipe_drop && rc=0 || rc=$? } always {
+    TRY_BLOCK_ERROR=0 TRY_BLOCK_INTERRUPT=0
+    _expipe_interrupted
+  }
+}
+
+# Terminals can send keys that are one ASCII character or control character as a
+# sequence, too: ESC [ code ; modifiers u, or ESC [ 27 ; modifiers ; code ~.
+# The character -> REPLY, or $1 itself.
+_expipe_plain_form() {
+  setopt localoptions extendedglob
+  local -a match mbegin mend
+  local -i code mod
+  REPLY=$1
+  if [[ $1 == (#b)$'\e['([0-9](#c1,3))(:[0-9:]#|)(|\;([0-9](#c1,3))(|:[0-9]))u ]]; then
+    code=$match[1] mod=${match[4]:-1}
+  elif [[ $1 == (#b)$'\e[27;'([0-9](#c1,3))\;([0-9](#c1,3))\~ ]]; then
+    code=$match[2] mod=$match[1]
   fi
+  (( code > 0 && code < 128 )) || return 0
+  mod=$(( (mod - 1) & 63 ))            # without Caps Lock and Num Lock
+  if (( mod == 4 && code >= 64 )); then code=$(( code & 31 ))                # Ctrl
+  elif (( mod != 0 && (mod != 1 || code < 33 || code == 127) )); then return 0   # Shift
+  fi
+  REPLY=${(#)code}
 }
 
 # raw in bindkey notation, printable and free of control characters -> REPLY
@@ -915,23 +998,39 @@ _expipe_notation() {
 # Why the editor cannot do without the key in raw -> REPLY; status 1: it can.
 _expipe_unsuitable() {
   setopt localoptions multibyte extendedglob
+  _expipe_plain_form "$raw"
+  local raw=$REPLY
   case $raw in
     ([[:ascii:]]) case $raw in
         ($'\r'|$'\n') REPLY="Enter runs a line" ;;
         ($'\t') REPLY="Tab completes words" ;;
         ($'\x7f'|$'\b') REPLY="Backspace deletes a character" ;;
-        ($'\e') REPLY="Esc alone begins the sequences of other keys" ;;
+        ($'\e') REPLY="Esc alone begins the sequences of other keys" ;;   # as ESC [ 27 u
         ([$'\C-D\C-Z\C-\\\C-S\C-Q']) REPLY="the shell or the terminal needs this Ctrl key" ;;
         ([[:print:]]) REPLY="'$raw' is an ordinary character of commands" ;;
         (*) return 1 ;;
       esac ;;
-    ($'\e'##('['|O)) REPLY="this key begins the sequences of other keys" ;;
-    ($'\e'('['|O)[A-DHF]) REPLY="this key moves the cursor" ;;
-    (*[$'\x01'-$'\x1f']$'\e') REPLY="Esc alone begins the sequences of other keys" ;;
-    ($'\e[200~'*) REPLY="that was more than one key" ;;
+    ($'\eOM') REPLY="Enter runs a line" ;;         # of the keypad
+    ($'\e'('['(|1)(|\;1)|O)[A-DHF]|$'\e['[1478](|\;1)\~) REPLY="this key moves the cursor" ;;
     (*[^[:ascii:][:print:]]*|*$'\xc2\xa0'*) REPLY="this key sends something that cannot be shown" ;;
     (*) return 1 ;;
   esac
+}
+
+# Bracketed paste on (h) or off (l), for `expipe-zsh key`. Sent to where the question
+# goes, or to stdin if that is no terminal.
+_expipe_brackets() {
+  if [[ $TERM == dumb ]]; then return 0
+  elif [[ -t 2 ]]; then print -nu2 -- "\e[?2004$1"
+  else print -nu0 -- "\e[?2004$1" 2>/dev/null || :
+  fi
+}
+# Give the terminal its settings back. Also called when the shell ends meanwhile.
+_expipe_tty_back() {
+  [[ -n $_expipe_tty ]] || return 0
+  command stty $_expipe_tty 2>/dev/null || :
+  _expipe_brackets l
+  _expipe_tty=
 }
 
 # `expipe-zsh key` without an argument. The terminal must hand over every key, also
@@ -939,8 +1038,8 @@ _expipe_unsuitable() {
 # `ttyctl -f` Zsh would undo the change at once.
 _expipe_ask() {
   setopt localoptions no_aliases
-  local raw= tty frozen=
-  local -i rc=2
+  local raw= last= buf= c= in= why="that was more than one key" tty frozen=
+  local -i rc=-1 paste=0 loose=0 asked=0 seen=1
   if (( ZSH_SUBSHELL )) || [[ ! -t 0 || -n $WIDGET ]] || ! zmodload zsh/system 2>/dev/null ||
      ! tty=$(command stty -g 2>/dev/null); then
     print -ru2 -- "expipe: reading a key press needs a terminal and no subshell; or name the key, for example: expipe-zsh key '^Xp'"
@@ -949,18 +1048,21 @@ _expipe_ask() {
   [[ $(ttyctl) == *' not '* ]] || frozen=1
   {
     [[ -z $frozen ]] || ttyctl -u
+    _expipe_tty=$tty
     if command stty raw -echo -iexten; then
+      _expipe_brackets h
       print -nu2 -- "Press the key that shall insert |> (Ctrl+C: change nothing): "
       _expipe_read_key && rc=0 || rc=$?
-    fi
+    else rc=2; fi
   } always {
-    command stty $tty || :
+    _expipe_interrupted
+    _expipe_tty_back
     [[ -z $frozen ]] || ttyctl -f
     print -u2
   }
   case $rc in
     (0) if _expipe_unsuitable; then rc=1; fi ;;
-    (1) REPLY="that was more than one key" ;;
+    (1) REPLY=$why ;;
     (130) print -ru2 -- "expipe: nothing was changed"; return 130 ;;
     (*) REPLY="the terminal could not be read" ;;
   esac
@@ -1094,8 +1196,8 @@ _expipe_unload() {
     _expipe_status _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete \
-    _expipe_bind_in _expipe_bound _expipe_replaced _expipe_byte _expipe_press \
-    _expipe_read_key _expipe_notation _expipe_unsuitable _expipe_ask _expipe_key_status 2>/dev/null
+    _expipe_bind_in _expipe_bound _expipe_replaced _expipe_more _expipe_byte _expipe_press \
+    _expipe_read_key _expipe_drop _expipe_interrupted _expipe_plain_form _expipe_brackets _expipe_tty_back _expipe_notation _expipe_unsuitable _expipe_ask _expipe_key_status 2>/dev/null
   # The only function that stays. A user's widget can have taken its name from
   # $widgets[bracketed-paste]; if the call failed, Zsh would read the paste as
   # typed keys and run its lines. Loading the plugin replaces it.
@@ -1103,7 +1205,7 @@ _expipe_unload() {
   unset _expipe_enabled _expipe_key _expipe_saved_keys _expipe_hooks \
     _expipe_moved _expipe_ins _expipe_ins_at _expipe_last _expipe_checked \
     _expipe_socket _expipe_client _expipe_cold _expipe_woken _expipe_pasting \
-    _expipe_key_env
+    _expipe_key_env _expipe_tty
   if [[ -n $neutral ]]; then
     # Another plugin wrapped our widget after us; removing it would break
     # Enter. It stays in the chain as a pure pass-through.

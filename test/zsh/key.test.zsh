@@ -17,6 +17,38 @@ _t_ask() {  # bytes [bytes after the question for the next key]
   if (( $# > 1 )); then _t_until_visible 'press the next key'; t_type "$2"; fi
   t_wait_ready $(( n + 1 ))
 }
+# The same, for keys after which it waits for Ctrl+C: what comes meanwhile, also after a
+# pause and with Enter, must not reach the editor.
+_t_ask_held() {  # bytes [bytes after the question for the next key]
+  _t_drain 1; T_OUT=
+  t_ready_count; local -i n=$REPLY
+  t_type $'expipe-zsh key > out 2>&3; print -r -- $? > rc\r'
+  _t_until_visible 'Press the key'
+  _t_send "$1"
+  if (( $# > 1 )); then _t_until_visible 'press the next key'; _t_send "$2"; fi
+  _t_until_visible 'press Ctrl+C to go back'
+  _t_send $'print a > ran\r'; t_settle 0.7; _t_send $'print b > ran\r'; t_settle
+  t_ready_count; t_eq $REPLY $n "it still waits"
+  t_type $'\C-C'
+  t_wait_ready $(( n + 1 ))
+}
+# More than the buffer of a pseudo-terminal holds: in pieces, without a pause.
+_t_send() {
+  local rest=$1
+  while [[ -n $rest ]]; do zpty -w -n $T_NAME "${rest[1,400]}"; rest=${rest[401,-1]}; _t_drain 0; done
+}
+# Nothing ran, the editor is empty, the key, the terminal and bracketed paste are as before.
+_t_unchanged() {  # name; b1 and tty1 are from before
+  t_expect_buffer ''
+  [[ ! -e $T/work/ran ]] || t_fail "$1: pasted text ran as a command"
+  _t_bindings b2; _t_same b1 b2 "$1: bindings"
+  _t_tty tty2; _t_same tty1 tty2 "$1: terminal"
+}
+# The question switched bracketed paste on, and off again before the next prompt.
+_t_brackets() {
+  [[ ${T_OUT#*Press the key} == *$'\e[?2004l'*$'\e[?2004h'* && ${T_OUT%%Press the key*} == *$'\e[?2004h' ]] ||
+    t_fail "$1: bracketed paste: ${(qqqq)T_OUT}"
+}
 _t_until_visible() {
   local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
   while t_screen; [[ $REPLY != *"$1"* ]]; do
@@ -103,7 +135,7 @@ test_U09_sequence_of_two_keys() {
   _t_ask $'\C-G' 'k'; _t_rc 0; _t_inserts $'\C-Gk'
   _t_bindings b1
   _t_ask $'\C-X' $'\C-C'; _t_rc 130; _t_bindings b2; _t_same b1 b2 "cancelled at the second key"
-  _t_ask $'\C-X' $'\e'; _t_rc 1; _t_bindings b2; _t_same b1 b2 "Escape as the second key"
+  _t_ask_held $'\C-X' $'\e'; _t_rc 1; _t_bindings b2; _t_same b1 b2 "Escape as the second key"
 }
 
 test_U09_cancel_changes_nothing() {
@@ -139,13 +171,16 @@ test_U09_unsuitable_keys_are_refused() {
     letter p 'ordinary character' digit 7 'ordinary character' space ' ' 'ordinary character' \
     bar '|' 'ordinary character' quote "'" 'ordinary character' \
     Enter $'\r' Enter linefeed $'\n' Enter Tab $'\t' Tab Backspace $'\x7f' Backspace Ctrl-H $'\C-H' Backspace \
-    Escape $'\e' Esc Ctrl-D $'\C-D' Ctrl Ctrl-Z $'\C-Z' Ctrl Ctrl-backslash $'\C-\\' Ctrl \
+    Ctrl-D $'\C-D' Ctrl Ctrl-Z $'\C-Z' Ctrl Ctrl-backslash $'\C-\\' Ctrl \
     Ctrl-S $'\C-S' Ctrl Ctrl-Q $'\C-Q' Ctrl \
     Up $'\e[A' 'moves the cursor' Up-application $'\eOA' 'moves the cursor' Home $'\e[H' 'moves the cursor' \
-    Alt-bracket $'\e[' 'begins' Alt-O $'\eO' 'begins' \
+    Home-numeric $'\e[1~' 'moves the cursor' Home-rxvt $'\e[7~' 'moves the cursor' \
+    End-numeric $'\e[4~' 'moves the cursor' End-rxvt $'\e[8~' 'moves the cursor' \
+    Up-modifier $'\e[1;1A' 'moves the cursor' Home-modifier $'\e[1;1~' 'moves the cursor' \
+    Enter-CSI-u $'\e[13u' Enter Tab-CSI-u $'\e[9;1u' Tab Backspace-CSI-u $'\e[127u' Backspace \
+    Escape-CSI-u $'\e[27u' Esc letter-CSI-u $'\e[112u' 'ordinary character' Shift-P-CSI-u $'\e[80;2u' 'ordinary character' \
+    Ctrl-D-CSI-u $'\e[100;5u' Ctrl Ctrl-Z-modifyOtherKeys $'\e[27;5;122~' Ctrl Enter-keypad $'\eOM' Enter \
     'no-break space' $'\xc2\xa0' 'cannot be shown' 'byte that is no character' $'\xc2' 'cannot be shown' \
-    'two characters' ab 'more than one key' 'two keys' $'\e[15~§' 'more than one key' \
-    'pasted lines' $'print a > ran\rprint b > ran\r' 'more than one key' \
     'bracketed paste' $'\e[200~print a > ran\r\e[201~' 'more than one key'
   do
     _t_ask "$bytes"; _t_rc 1 "$name"
@@ -156,6 +191,112 @@ test_U09_unsuitable_keys_are_refused() {
     _t_tty tty2; _t_same tty1 tty2 "$name: terminal"
   done
   [[ ! -e $T/work/ran ]] || t_fail "pasted text ran as a command"
+  # What is not a whole key, or more than one: the rest of a paste can follow.
+  for name bytes text in \
+    Escape $'\e' Esc 'two Escapes' $'\e\e' Esc Alt-bracket $'\e[' 'begins' Alt-O $'\eO' 'begins' \
+    'two characters' ab 'more than one key' 'two keys' $'\e[15~§' 'more than one key' \
+    'pasted lines' $'print a > ran\rprint b > ran\r' 'more than one key' \
+    'half of F5' $'\e[15' 'not complete' 'half of Shift+F5' $'\e[15;' 'not complete' \
+    'half of Alt+F5' $'\e\e[15' 'not complete' 'half of an SS3 key' $'\eO5' 'not complete' \
+    'half of F1, Linux console' $'\e[[' 'begins' 'sequence with Enter in it' $'\e[15\r' 'not complete'
+  do
+    _t_ask_held "$bytes"; _t_rc 1 "$name"
+    t_file out; t_eq "$REPLY" '' "$name: no line for ~/.zshrc"
+    t_visible "$text"; t_visible 'nothing was changed'
+    _t_unchanged "$name"
+  done
+}
+
+# A paste is read to its end, whatever the gaps in it, and with Ctrl+C in it.
+test_U09_paste_is_consumed_to_its_end() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1
+  local lines=${(l:1050:: :)}$'\rprint a > ran\r' name rc part
+  local -i n
+  local -a parts
+  for name rc parts in \
+    'in one piece' 1 $'\e[200~HELLO'$lines$'\e[201~' \
+    'Ctrl+C in it' 130 $'\e[200~HELLO\C-C'$lines$'\e[201~' \
+    'a pause' 1 $'\e[200~HELLO|\rprint a > ran\r|print b > ran\r\e[201~' \
+    'Ctrl+C between pauses' 130 $'\e[200~HELLO|\C-C|\rprint a > ran\r|\e[201~' \
+    'pauses in the markers' 1 $'\e[200~HELLO\r|\e[20|1x|\rprint a > ran\r\e[2|01~' \
+    'two pastes' 1 $'\e[200~x\r\e[201~\e[200~y|\rprint a > ran\r\e[201~'
+  do
+    _t_drain 1; T_OUT=
+    t_ready_count; n=$REPLY
+    t_type $'expipe-zsh key > out 2>&3; print -r -- $? > rc\r'; _t_until_visible 'Press the key'
+    for part in ${(s:|:)parts}; do
+      t_ready_count; t_eq $REPLY $n "$name: waits for the end of the paste"
+      _t_send "$part"; [[ $parts != *'|'* ]] || t_settle 0.7
+    done
+    t_wait_ready $(( n + 1 ))
+    _t_brackets "$name"
+    _t_rc $rc "$name"; t_file out; t_eq "$REPLY" '' "$name: output"
+    _t_unchanged "$name"
+  done
+  _t_inserts '§'
+}
+
+# A pause of any length in the opening marker: then it looks like an unfinished key.
+test_U09_paste_with_a_split_marker() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1
+  local open=$'\e[200~'
+  local -i i n
+  for (( i = 1; i < $#open; i++ )); do
+    t_ready_count; n=$REPLY; T_OUT=
+    t_type $'expipe-zsh key > out 2>&3; print -r -- $? > rc\r'; _t_until_visible 'Press the key'
+    t_type "${open[1,i]}"; _t_until_visible 'press Ctrl+C to go back'
+    t_type "${open[i+1,-1]}"$'x\r'; t_settle; t_type $'\C-C'; t_settle; t_type $'print a > ran\r'; t_settle
+    t_ready_count; t_eq $REPLY $n "Ctrl+C in the paste does not end it"
+    t_type $'\e[201~'; t_wait_ready $(( n + 1 ))
+    _t_rc 1; _t_unchanged "marker split after $i"
+  done
+}
+
+# Without the markers: a burst, with and without a pause, that begins like Ctrl+C or a key.
+test_U09_unframed_burst_is_dropped() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1
+  local start rc lines=${(l:1050:: :)}$'\rprint a > ran\r'
+  for start rc in $'\C-C' 130 HELLO 1 $'\e[15~' 1 $'HE\C-CLLO' 130 $'\C-X' 1; do
+    _t_ask_held "$start$lines"; _t_rc $rc "${(V)start}"
+    _t_brackets "${(V)start}"
+    _t_unchanged "${(V)start}"
+  done
+  _t_inserts '§'
+}
+
+# Ctrl+C right after a key, and as the sequences that some terminals send for it.
+test_U09_ctrl_c_in_every_form() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1
+  local bytes
+  for bytes in $'\e[99;5u' $'\e[27;5;99~' $'\e[99;5:1u' $'\e[99;69u' $'\e[15~\C-C' $'§\C-C' $'\e\C-C' \
+    $'\e[15\C-C' $'\eO\C-C' $'\xc2\C-C' $'\e[15~\e[99;5u' $'\e[15~\e[27;5;99~' $'\C-X\C-C' $'\C-C\C-C'
+  do
+    _t_ask "$bytes"; _t_rc 130 "${(V)bytes}"
+    t_file out; t_eq "$REPLY" '' "no line is printed"
+    t_visible 'nothing was changed'
+    _t_unchanged "${(V)bytes}"
+  done
+  _t_ask $'\C-X' $'\e[99;5u'; _t_rc 130; _t_unchanged "second key"
+}
+
+# SIGINT in a paste, twice: the rest of the paste is still read.
+test_U09_interrupt_signal_in_a_paste() {
+  _t_key_session
+  _t_bindings b1; _t_tty tty1
+  t_ready_count; local -i n=$REPLY
+  t_type $'expipe-zsh key\r'; _t_until_visible 'Press the key'
+  t_type $'\e[200~HELLO'; t_settle
+  kill -INT ${T_PIDS[$T_NAME]}; t_settle
+  t_type $'\rprint a > ran\r'; t_settle
+  kill -INT ${T_PIDS[$T_NAME]}; t_settle
+  t_ready_count; t_eq $REPLY $n "it waits for the end of the paste"
+  t_type $'print b > ran\r\e[201~'
+  t_wait_ready $(( n + 1 ))
+  _t_unchanged "SIGINT"; _t_inserts '§'
 }
 
 # The parts of one key can arrive separately, for example over a slow connection.
@@ -326,7 +467,38 @@ test_U12_status_shows_a_raw_key() {
   t_file st; t_eq "${${(f)REPLY}[1]}" 'key: ^[[15~' "status"
 }
 
-# --- What loading binds ---
+# --- The end of the shell, other keymaps, and what loading binds ---
+
+# The terminal can live on when the shell in it does not: here a sh that has started it.
+test_U09_hangup_restores_the_terminal() {
+  t_session -n
+  print -r -- 'stty -a | sed "s, -*pendin,," > tty1; "$1" -dfi; echo $? > rc; stty -a | sed "s, -*pendin,," > tty2; : > done' > $T/work/outer
+  local begin f
+  for begin in '' $'\e[200~HELLO' ab; do
+    rm -f $T/work/{done,pid,bye}
+    t_ready_count; local -i n=$REPLY
+    t_type "sh outer ${(qq)T_ZSH}"$'\r'
+    t_settle; T_OUT=
+    # The exit hook of the user still runs. (Zsh itself skips an EXIT trap in a function.)
+    t_type $'zshexit() { : > bye; }; print -r -- $$ > pid; EXPIPE_ONESHOT=1; source '"${(qq)T_PLUGIN}"$'; expipe-zsh key\r'
+    _t_until_visible 'Press the key'
+    [[ -z $begin ]] || { t_type "$begin"; t_settle }
+    t_file pid; kill -HUP ${REPLY%$'\n'}
+    t_wait_ready $(( n + 1 ))
+    for f in done bye; do [[ -e $T/work/$f ]] || t_fail "the end of the shell: no $f"; done
+    _t_rc 1
+    _t_same tty1 tty2 "the terminal after a hangup"
+    [[ $T_OUT == *$'\e[?2004l'* ]] || t_fail "bracketed paste is still on"
+  done
+}
+
+test_U09_traps_of_the_user_stay() {
+  _t_key_session -a "trap ': hup' HUP; trap ': usr' USR1; trap ': exit' ZERR"
+  t_run 'trap > t1; print -rl -- $zshexit_functions >> t1'
+  _t_ask $'\C-T'; _t_rc 0
+  t_run 'trap > t2; print -rl -- $zshexit_functions >> t2'
+  _t_same t1 t2 "traps and exit hooks"
+}
 
 # Loading binds the one key in emacs and viins, nothing else in any keymap.
 test_U11_loading_binds_only_the_key() {

@@ -11,7 +11,8 @@ have no dates: the date of a release is the date of its tag, listed on the
 ### Added
 
 - `expipe-zsh key` without an argument lets you choose the key by pressing it. It works at
-  once, and the command prints the line for `~/.zshrc`. Ctrl+C changes nothing
+  once, and the command prints the line for `~/.zshrc`. Ctrl+C changes nothing, and no pasted
+  line runs
   ([details](docs/USAGE.md#another-key), [#7](https://github.com/patsch1/expipe/issues/7)).
 - `expipe-zsh status` says so when `EXPIPE_KEY` was set too late to have an effect.
 

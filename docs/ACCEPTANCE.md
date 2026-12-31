@@ -251,6 +251,28 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### Plugin managers and history tools (2026-12-31)
+
+The tree of the next section with the cases K03 to K06 and the correction for
+zsh-history-substring-search. The keys and the terminal's answer to fzf were simulated.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 341 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 341 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat`, complete | 513 passed, 0 failed, 0 skipped |
+| the same, `/bin/zsh` 5.9 | `make test-compat`, complete | 513 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat-quick` | 61 passed, 0 failed, 0 skipped; 5 minutes 37 seconds |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | the Zsh suite; `make test-compat`, K03 to K06 | 341 and 178 passed, 0 failed, 0 skipped |
+
+Before the changes to the display, the search and the key, `make test-compat-quick` had 45 tests and took
+3 minutes 42 seconds on the same Mac (one run each). Not run: OTP 26 to 28, Linux x86_64, and K01
+and K02 on Linux.
+
+While the new cases were written, two of them failed because of the defect with
+zsh-history-substring-search. Those with expipe loaded last and deferred showed that the generated
+command was drawn for a moment; it no longer is, and they fail with the plugin as it was then.
+
 ### Other code that runs after Enter (2026-12-31)
 
 The tree after the corrections to the [display](#d--what-the-screen-shows) and the
@@ -271,28 +293,6 @@ Not run: OTP 26 to 28, Linux x86_64, the compatibility suite on Linux and with `
 An earlier run of the same day had three failures with Zsh 5.9, on macOS and on Linux: a copy of
 the last line stayed in a parameter of the shell (H4), and `${#widgets}` made Zsh crash after a
 widget that has a key was deleted. Both were corrected before the runs above.
-
-### Plugin managers and history tools (2026-12-31)
-
-The tree of the next section with the cases K03 to K06 and the correction for
-zsh-history-substring-search. The keys and the terminal's answer to fzf were simulated.
-
-| Where | What | Result |
-| --- | --- | --- |
-| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), OTP 29 | `make test-compat`, K01 and K02 | 330 passed, 0 failed, 0 skipped |
-| the same | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
-| the same, `/bin/zsh` 5.9 | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
-| the same, `/bin/zsh` 5.9 | `make test-compat-quick` | 60 passed, 0 failed, 0 skipped |
-| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
-| macOS as in the first row, Zsh 5.9.3 | `make ci` | passed: ExUnit 589, interactive tests 321, none skipped |
-| the same | `make ci-docs` | passed: ExUnit 170, documented commands 7, none skipped |
-
-An earlier run of the new cases had 12 failures of 150. Two showed the defect with
-zsh-history-substring-search, which was corrected. Six showed the limitation that the generated
-command is drawn for a moment when expipe is loaded after zsh-autosuggestions has started; for
-these configurations the tests now check the screen that stays. Four came from a key that
-the test and `compinit` both bound. Not run: Linux x86_64, and K01 and K02 with `/bin/zsh` beyond the
-quick part and on Linux.
 
 ### Display, search and choosing a key together (2026-12-31)
 

@@ -20,15 +20,12 @@ candidate; two tests with Powerlevel10k had failed in the first attempt and pass
 job was repeated. An earlier complete run on Ubuntu, the first one, found the last entry under
 [found and fixed](#found-and-fixed). The latency figures are from macOS only.
 
-On 2026-12-31, with the typed line on the screen, the search widgets and the choice of a key, the
-suite had 335 tests, and all passed on the same Mac with Zsh 5.9.3
-([details](ACCEPTANCE.md#other-code-that-runs-after-enter-2026-12-31)). With `/bin/zsh` only
-parts ran, before these changes were put together. On Ubuntu it has not run since.
-
-Later on 2026-12-31 the plugin managers and history tools below were added. All 480 tests passed
-with Zsh 5.9.3, in two parts. With `/bin/zsh` the 150 new tests and the quick part (60
-tests) passed, and the 150 new ones also in a Linux arm64 container (Debian 13, Zsh 5.9). They have
-not run on x86_64 ([details](ACCEPTANCE.md#plugin-managers-and-history-tools-2026-12-31)).
+On 2026-12-31, with the typed line on the screen, the search widgets, the choice of a key, and the
+plugin managers and history tools below, the suite had 513 tests. All passed on the same Mac in a
+complete run with each Zsh, and the 178 of the plugin managers and history tools also in a Linux arm64
+container (Debian 13, Zsh 5.9)
+([details](ACCEPTANCE.md#plugin-managers-and-history-tools-2026-12-31)). On Ubuntu (x86_64) the suite
+has not run since these changes.
 
 The runs up to 2026-12-30 were made while expipe was developed in a private repository. The results are
 taken from its records, which readers cannot inspect. You can [repeat the tests](#run-it).
@@ -97,8 +94,7 @@ Pinned with checksums in [`test/compat/manifest`](../test/compat/manifest).
 ## Matrix
 
 Every entry is an automated test and passed, with expipe loaded before and after
-everything else in the configuration (plain Zsh: one order). The runs on 2026-12-30 were with both
-Zsh versions; the cases as they are since 2026-12-31 ran completely with Zsh 5.9.3 only. `-`
+everything else in the configuration (plain Zsh: one order), and with both Zsh versions. `-`
 means that the case was not run there.
 
 Core (K01): the key; Enter on a mixed line; quoted markers; ordinary commands and

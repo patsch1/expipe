@@ -584,6 +584,95 @@ test_D07_refusal_with_a_message() {
   t_visible 'press Enter again'
   t_run ''; _d_ran "$l" 1
 }
+# The undo list is as if Enter had not been pressed: compared with a shell without expipe.
+typeset -g _d_no='_t_a() { [[ -n $T_GO || $BUFFER != *abc* ]] || return 0; zle .accept-line }; zle -N accept-line _t_a'
+typeset -g _d_undo='bindkey "^Xu" undo; bindkey "^Xr" redo; zle -N _t_state; bindkey "^Xk" _t_state
+_t_state() { print -r -- "[$BUFFER] $CURSOR [$PREDISPLAY] [$CUTBUFFER] [$killring] $HISTNO" >> state }'
+test_D07_undo_after_a_refusal() {
+  local m; local -A seen
+  for m in none typed; do
+    T=; if [[ $m == none ]]; then t_session -n -r "$_d_no" -r "$_d_undo"; else _d_session -r "$_d_no" -a "$_d_undo"; fi
+    t_type $'start\C-Uprintf abc |> f\C-B\C-Xk\r'; t_settle 0.2
+    t_type $'\C-Xk\C-Xu\C-Xk\C-Xu\C-Xk\C-Xr\C-Xk\C-Xr\C-Xk\C-Xr\C-Xk'; t_settle 0.1
+    # Twice, with an edit in between.
+    t_type $'\C-E()\r'; t_settle 0.2; t_type $'\r'; t_settle 0.2; t_type $'\C-Xk\C-Xu\C-Xk\C-Xu\C-Xk\C-Xu\C-Xk'; t_settle 0.2
+    t_file state; seen[$m]=$REPLY
+    t_exit
+  done
+  [[ $seen[none] == *'[printf abc |> ] '* ]] || t_fail "undo does nothing: $seen[none]"
+  t_eq "$seen[typed]" "$seen[none]" "the undo list"
+}
+test_D07_undo_of_a_recalled_line() {
+  local l='printf abc |> f()' k
+  _d_session -r "$_d_no" -a "$_d_undo" -r 'T_GO=1'
+  t_run "$l"; t_run 'T_GO='
+  for k in $'\e[A\e[A' $'\C-Rabc\C-E'; do
+    t_type $k; t_expect_buffer "$l"; t_enter_refused; t_expect_buffer "$l"
+    t_type $'\C-Xr'; t_expect_buffer "$l"
+    t_type $'x\C-Xu'; t_expect_buffer "$l"
+    t_type $'\C-Xk\C-Xu\C-Xk'; t_settle 0.1; t_file state; [[ $REPLY != *'[ ]'* ]] || t_fail "a blank line: $REPLY"
+    t_type $'\C-C'; t_settle
+  done
+  # Text that is there from the start, as in a shell without expipe.
+  t_run 'print -rz -- "printf ab""c |> f()"'
+  t_enter_refused; t_expect_buffer "$l"
+  t_type $'\C-Xu'; t_expect_buffer ''; t_type $'\C-Xr'; t_expect_buffer "$l"
+  t_type $'\C-U'; t_run 'bindkey -v; bindkey "^Xu" undo; bindkey "^Xr" redo'
+  t_type "$l"; t_type $'\e'; t_settle 0.6; t_type A; t_enter_refused; t_expect_buffer "$l"
+  t_type $'\C-Xr'; t_expect_buffer "$l"
+  t_type $'\C-Xu'; t_expect_buffer ''; t_type $'\C-Xr'; t_expect_buffer "$l"
+}
+# Not accepted, and changed by the wrapper: the typed line comes back, with a message.
+test_D07_refused_and_changed() {
+  local x
+  for x in 'BUFFER="print OK"' 'BUFFER=' 'BUFFER+=x' 'zle -U Q; BUFFER=$save' 'zle -N zle-line-finish _t_n; BUFFER="print OK"'; do
+    T=; _d_session -r "$_d_no" -a '_t_n() { : }; zle -A accept-line _t_o; _t_w() { local save=$BUFFER; zle _t_o; [[ $save != *abc* ]] || { '"$x"' } }; zle -N accept-line _t_w'
+    t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2
+    if [[ $x == *_t_n* ]]; then t_type $'\C-C'; t_settle      # it may have been accepted: the next line has it
+    elif [[ $x == *' Q'* ]]; then t_expect_buffer 'printf abc |> fQ'; t_type $'\C-?'; fi
+    t_expect_buffer 'printf abc |> f'
+    [[ $x == *' Q'* ]] || t_visible 'expipe: this line was not run: another widget changed it after Enter'
+    t_type $'\C-U'; t_run 'print x'; t_spy_calls; t_eq $REPLY 0 "nothing ran: $x"
+    t_exit
+  done
+}
+# The hook for the redraw is gone, and the line was not accepted: there is no key that could
+# give it back. Enter again runs it; Ctrl+C drops it, or the next prompt has it.
+test_D07_refused_without_the_redraw_hook() {
+  t_tmp; print keep > $T/work/f
+  _d_session -r "$_d_no" -a 'zle -N zle-line-pre-redraw _t_n; _t_n() { : }'
+  t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2; t_type $'\r'; t_settle 0.2
+  t_spy_calls; t_eq $REPLY 0 "nothing ran"
+  t_eq "$(<$T/work/f)" keep "no redirection"
+}
+
+# A sequence that the user has bound stays bound, in every keymap; so does one that begins
+# or ends like it. The key of expipe takes a free one, also when it gives a line back.
+test_D11_own_binding_of_the_key() {
+  local keys='for m in emacs viins vicmd; do bindkey -M $m "^[[expipe~"; bindkey -M $m "^[[expipe1~"; bindkey -M $m "^[[expipe2~"; bindkey -M $m "^[[expipe"; done'
+  _d_session -r 'bindkey -s "^[[expipe~" ORIGINAL; bindkey -M viins -s "^[[expipe~" OTHER; bindkey -M emacs "^[[expipe1~" beginning-of-line; bindkey -M emacs -s "^[[expipe" PART
+_t_a() { [[ $BUFFER != *no* ]] || return 0; zle .accept-line }; zle -N accept-line _t_a'
+  t_run "{ $keys } > b0"
+  t_run 'printf abc |> f()'; _d_ran 'printf abc |> f()' 1
+  t_type 'printf no |> f()'; t_enter_refused; t_expect_buffer 'printf no |> f()'; t_type $'\C-U'
+  t_type $'\e[expipe~'; t_expect_buffer 'ORIGINAL'; t_type $'\C-U'
+  t_run "{ $keys } > b1; expipe-zsh unload; { $keys } > b2"
+  t_file b0; local b=$REPLY; [[ $b == *ORIGINAL*OTHER* ]] || t_fail "no bindings: $b"
+  t_file b1; t_eq "$REPLY" "$b" "after use"; t_file b2; t_eq "$REPLY" "$b" "after unload"
+}
+
+# A wrapper that reads keys itself gets what is typed, not the key of expipe.
+test_D11_wrapper_that_reads_a_key() {
+  local d
+  for d in command typed; do
+    T=; t_session -e EXPIPE_DISPLAY=$d -a 'zle -A accept-line _t_o; _t_a() { zle _t_o; [[ $_t_done == 1 ]] || { _t_done=1; read -k 1 k; print -r -- "${(q+)k}" > k } }; zle -N accept-line _t_a'
+    t_type 'printf abc |> f()'; t_ready_count; local -i r=$REPLY
+    t_type $'\r'; t_settle 0.2; t_type 'x'; t_wait_ready $(( r + 1 ))
+    t_file k; t_eq "$REPLY" $'x\n' "the key"; t_expect_buffer ''
+    t_spy_calls; t_eq $REPLY 1 "one call"; t_exit
+  done
+}
+
 # Another widget adds something after Enter, to a buffer that is empty meanwhile.
 test_D11_wrapper_that_edits() {
   _d_session -a '_t_a() { zle _t_o; [[ $_t_done == 1 ]] || { _t_done=1; BUFFER+=" ; print done" } }; zle -A accept-line _t_o; zle -N accept-line _t_a'
@@ -593,6 +682,96 @@ test_D11_wrapper_that_edits() {
   t_spy_calls; t_eq $REPLY 0 "nothing ran"
   t_run ''; _d_ran 'printf abc |> f()' 1
 }
+
+# --- The handover: a table of what other code does after `zle old` in a wrapper of
+# accept-line. Zsh runs the command, exactly as checked and once, or nothing; then the typed
+# line is there again and a message says why. Each row: the action, how often the command
+# runs with `typed` and `command`, the next buffer with each (= is the typed line), and the
+# message with `typed`. The numbers for `command` are those of 0.1.0-rc.1.
+typeset -ga _d_table=(
+  ':'                                                 1 ''   1 ''      ''
+  'PREDISPLAY='                                       1 ''   1 ''      ''
+  'PREDISPLAY=theme'                                  1 ''   1 ''      ''
+  'PREDISPLAY="x $PREDISPLAY y"'                      1 ''   1 ''      ''
+  'POSTDISPLAY=tail; region_highlight=("0 2 bold")'   1 ''   1 ''      ''
+  'zle reset-prompt; zle -R'                          1 ''   1 ''      ''
+  'zle .accept-line'                                  1 ''   1 ''      ''
+  'zle accept-line'                                   1 ''   1 ''      ''
+  'zle -K vicmd'                                      1 ''   1 ''      ''
+  'zle undo'                                          1 ''   1 ''      ''
+  'BUFFER=$save'                                      1 ''   1 ''      ''
+  'BUFFER=$save; PREDISPLAY='                         1 ''   1 ''      ''
+  '[[ -n $BUFFER ]] || BUFFER=$save'                  1 ''   1 ''      ''
+  # The finish widget is replaced, too. (R: with `command` Zsh runs the typed line, as in 0.1.0-rc.1.)
+  'zle -N zle-line-finish noop'                       1 ''   1 ''      ''
+  'zle -D zle-line-finish'                            1 ''   1 ''      ''
+  'BUFFER=$save; zle -N zle-line-finish noop'         1 ''   R ''      ''
+  'zle -N zle-line-finish noop; BUFFER=$save; PREDISPLAY='  1 ''  R '' ''
+  'zle undo; zle -N zle-line-finish noop'             1 ''   R ''      ''
+  '[[ -n $BUFFER ]] || BUFFER=$save; zle -N zle-line-finish noop'  1 ''  1 ''  ''
+  'BUFFER="print OK"; zle -N zle-line-finish noop'    0 =    0 ''      'another widget changed it after Enter'
+  '[[ -n $BUFFER ]] || BUFFER=$save; zle -N zle-line-finish noop; zle -N zle-line-pre-redraw noop'  0 =  1 ''  'something replaced zle-line-finish'
+  'zle -N zle-line-finish noop; zle -N zle-line-pre-redraw noop'  0 =  1 ''  'something replaced zle-line-finish'
+  # Another text in the buffer.
+  'BUFFER="print OK"'                                 0 =    0 ''      'another widget changed it after Enter'
+  'BUFFER="print OK"; PREDISPLAY='                    0 =    0 ''      'another widget changed it after Enter'
+  'BUFFER+=" ; print done"; PREDISPLAY='              0 =    1 ''      'another widget changed it after Enter'
+  'BUFFER='                                           0 =    0 ''      'another widget changed it after Enter'
+  'zle kill-buffer'                                   0 =    0 ''      'another widget changed it after Enter'
+  'zle push-line'                                     0 =    0 =       'another widget changed it after Enter'
+  # Keys for the editor, before and after those of expipe; they arrive in order.
+  'zle -U -- Q'                                       1 Q    1 Q       ''
+  'zle -U -- "print Q"'                               1 'print Q'  1 'print Q'  ''
+  'zle -U -- bc; zle -U -- "print a"'                 1 'print abc' 1 'print abc' ''
+  'zle -U -- "print a"; zle -N zle-line-finish noop'  1 'print a'  1 'print a'  ''
+  'zle -U -- $'\''\e[expip'\'                           1 xpip 1 xpip    ''
+)
+_d_rows() {  # typed|command from to: rows of the table, each with a session of its own
+  local what n1 b1 n2 b2 msg n b; local -i i=0
+  local l='printf abc |> f'
+  for what n1 b1 n2 b2 msg in "${(@)_d_table}"; do
+    (( ++i >= $2 && i <= $3 )) || continue
+    if [[ $1 == typed ]]; then n=$n1 b=$b1; else n=$n2 b=$b2; fi
+    T=; t_tmp; print keep > $T/work/f
+    t_session -e EXPIPE_DISPLAY=$1 -a 'noop() { : }; bindkey -M vicmd "^Xz" _t_dump; zle -A accept-line old
+wrap() { local save=$BUFFER; zle old; [[ $save != *abc* || -n $_t_done ]] || { _t_done=1; '"$what"'; _t_did=1 } }; zle -N accept-line wrap'
+    t_ready_count; local -i r=$REPLY
+    t_type "$l"; t_type $'\r'; t_wait_ready $(( r + 1 )); t_settle 0.1
+    t_spy_calls; t_exec_lines
+    if [[ $n == R ]]; then
+      t_eq "$REPLY $(<$T/work/f)" '0 abc' "$1: $what: the known limitation"
+    else
+      t_eq $REPLY $n "$1: $what: calls"
+      t_eq "$(<$T/work/f)" keep "$1: $what: the file"
+      [[ $n == 0 ]] || { _d_low "$l()"; t_eq "$reply[1]" "${REPLY/'f()'/f}" "$1: $what: executed"; }
+      [[ $1 != typed || $n != 0 || -z $reply ]] || t_fail "$what: Zsh ran: $reply"
+    fi
+    [[ $b != '=' ]] || b=$l
+    [[ $1/$what != command/'zle push-line' ]] || { _d_low "$l()"; b=${REPLY/'f()'/f} }
+    t_expect_buffer "$b"
+    t_screen
+    if [[ $1 == typed && -n $msg ]]; then [[ $REPLY == *"$msg"* ]] || t_fail "$what: no message: $msg"
+    else [[ $REPLY != *'was not run'* ]] || t_fail "$1: $what: a message"; fi
+    # Nothing is left over: neither of the line nor of the key and the widget.
+    t_type $'\e>\C-U'; [[ $what != *vicmd* ]] || t_cancel
+    t_run '{ print -r -- $_t_did ${(k)widgets[(I)*finish_next*]} $_expipe_typed; for m in $keymaps; do bindkey -M $m; done | grep _unread; } > left'
+    t_file left; t_eq "$REPLY" $'1\n' "$1: $what: left over"
+    t_expect_buffer ''
+    # The next line works.
+    t_spy_calls; local -i c=$REPLY
+    t_run 'zle -A old accept-line; zle -D old' ; t_run 'printf x |> f()'
+    [[ $what == *zle-line-finish* ]] || { t_spy_calls; t_eq $REPLY $(( c + 1 )) "$1: $what: the next line" }
+    t_run 'expipe-zsh unload'; t_run 'zle -Al | grep expipe > left'
+    t_file left; t_eq "$REPLY" '' "$1: $what: widgets after unload"
+    t_exit
+  done
+}
+test_D14_handover_typed_1() { _d_rows typed 1 13 }
+test_D14_handover_typed_2() { _d_rows typed 14 22 }
+test_D14_handover_typed_3() { _d_rows typed 23 40 }
+test_D14_handover_command_1() { _d_rows command 1 20 }
+test_D14_handover_command_2() { _d_rows command 21 40 }
+
 # What a line-finish hook adds around the line is shell code, as it always was.
 test_D11_hook_that_appends() {
   _d_session -a '_t_f() { [[ $BUFFER != *abc* ]] || BUFFER="print before; $BUFFER ; print after" }; zle -N zle-line-finish _t_f'
@@ -653,7 +832,7 @@ _t_in() { functions[_t_orig]=$functions[$1]; functions[$1]="[[ \$_t_hit == 1 || 
 _t_orig \"\$@\"" }'
   for act in unload hook nohook both fail; do
     for f in _expipe_below _expipe_hold _expipe_recall _expipe_show _expipe_show_line _expipe_release _expipe_unsignal \
-             _expipe_holding _expipe_show_hooks _expipe_finish _expipe_show_end; do
+             _expipe_ours _expipe_settle _expipe_drop_line _expipe_signal _expipe_after_enter _expipe_show_hooks _expipe_finish _expipe_show_end; do
       t_run "(( \$+functions[_expipe_hold] )) || source ${(qq)T_PLUGIN}; _t_in $f; _t_hit="
       t_run "_t_act=$act"
       t_ready_count; local -i r=$REPLY

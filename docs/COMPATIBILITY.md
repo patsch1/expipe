@@ -244,8 +244,9 @@ typed them on a keyboard in a terminal program.
   line in `BUFFER`, with ` |> `. If it saves that, for example with `print -s`, it saves a line
   that writes to a file when it is run without the plugin. What it adds before or after the
   line is run as shell code, as always. The same goes for a widget that was on `accept-line`
-  before expipe was loaded. Code that wraps expipe's `accept-line` finds an empty `BUFFER`
-  after the call; if it changes that, the line is not run and comes back. `preexec` and
+  before expipe was loaded. Code that wraps expipe's `accept-line` finds one blank in `BUFFER`
+  after the call; if it writes something else there, the line is not run and comes back
+  ([the rule](SPEC.md#5-editor-quality)). `preexec` and
   `zshaddhistory` hooks get the generated command. None of the frameworks, prompts and plugins
   tested here stores or changes the line in these places: they set the prompt, the cursor, the
   terminal mode or the colors.

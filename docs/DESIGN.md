@@ -355,8 +355,9 @@ with means of the line editor only. It counts no rows and sends no escape sequen
 1. The generated command goes into the buffer. The widget that was on `accept-line` before
    runs in a function with a `local BUFFER` that has the typed line, because it can draw:
    zsh-autosuggestions does, if expipe was loaded after its start. When the function ends,
-   the buffer has the command again. Then `_expipe_hold` empties the buffer, shows the typed line as `PREDISPLAY`, with its colors,
-   and puts `_expipe_show` in the place of the widget `zle-line-finish`, for this one line.
+   the buffer has the command again. Then `_expipe_hold` notes the line as pending, puts one
+   blank into the buffer, shows the typed line as `PREDISPLAY`, with its colors, and puts
+   `_expipe_show` in the place of the widget `zle-line-finish`, for this one line.
 2. Zsh draws the line, which looks the same, and calls `zle-line-finish`. `_expipe_show`
    gives the widget back to its owner, puts the command into the buffer, and calls the widget.
    All other hooks run, find the typed line in `BUFFER`, and may redraw the prompt.
@@ -375,30 +376,49 @@ step 1 takes the whole widget and not a place in the list of hooks.
 
 The typed line must not reach Zsh, which would run `|> word` as a redirection. Between Enter
 and the moment when Zsh reads the buffer, other code runs: wrappers of `accept-line`, hooks,
-signal traps. Any of it can unload expipe, replace its hooks, or fail. So the plugin does not
-try to repair the buffer in each of these cases. What is in the buffer is right all the time:
+signal traps. Any of it can unload expipe, replace its hooks, write into the buffer, or fail.
+An earlier version recognized its own pending line by the bytes in `BUFFER` and `PREDISPLAY`.
+But these belong to everybody: a wrapper that only cleared `PREDISPLAY` made the line disappear,
+and one that filled an empty buffer got its text run. So there is one rule now, and one function
+that applies it (`_expipe_settle`): **Zsh gets the checked command, once, or nothing, and then the
+typed line comes back with a message.**
 
-- From step 1 to step 2 the buffer is empty. If `_expipe_show` never gets its turn, Zsh reads
-  an empty line. As long as the redraw hook of expipe runs, it notices that and puts the
-  command into the buffer.
-- In all other steps the buffer has the command. The widgets of others and the drawing run in
+- That a line is pending, the line and its command are in variables of expipe. The
+  buffer is only compared with what it may contain: the blank, the typed line (`zle undo`, or
+  a wrapper that restores what it saved) or the command. Then the command takes its place.
+  Everything else is a change that was meant to have an effect, so running the old line would be
+  as wrong as running the new text.
+- The blank is there instead of an empty buffer for two reasons. Code that fills an *empty* buffer
+  leaves it alone, and a buffer that somebody has emptied can be told from it. Zsh
+  runs and records nothing for a blank line, so it is also what remains if every hook is gone.
+- The buffer is looked at three times: in the first redraw after Enter, when all wrappers have
+  ended; in `_expipe_show`; and in the `zle-line-finish` hook, if something has bypassed
+  `_expipe_show`. If `zle-line-finish` is not expipe's at the first redraw, this is the
+  last chance, and the command goes into the buffer then. If the redraw hook is gone, too, the
+  next prompt finds the line still pending and gives it back.
+- In the last steps the buffer has the command. The widgets of others and the drawing run in
   functions with a `local BUFFER` for the typed line. When such a function ends, Zsh itself brings the value
   from outside back, also if an error, Ctrl+C or a failing trap has ended it. An `always`
   block, which was here first, can be ended like any other code of the plugin.
 - `expipe-zsh unload` waits for the next prompt if a line is being accepted, so no function
   disappears in the middle.
 
-If a hook has changed the line, shell code that it has put before or after it is kept as shell
-code around the command. Any other change is checked and lowered like a line from a widget
-that calls `.accept-line`. If a wrapper of `accept-line` writes into the empty buffer, nothing
-is run and the typed line comes back.
+If a `zle-line-finish` hook has changed the line, shell code that it has put before or after it is
+kept as shell code around the command. Any other change is checked and lowered like a line from a
+widget that calls `.accept-line`.
 
 An `accept-line` below expipe's may decide not to accept the line, and Zsh does not tell. The
-buffer must not stay empty then. So `_expipe_hold` puts a key into the input that no keyboard
-has, and binds it for that time. `_expipe_show` takes both away. If the editor goes on
-instead, it reads this key first, and its widget gives the line back. The same key arrives at
-the next prompt if `_expipe_show` was never called; then the line comes back with a message,
-and this shell shows generated commands from then on.
+buffer must not stay blank then. So the first redraw after Enter puts a key into the input that
+no keyboard has, and binds it for that time to a sequence that is free in the keymaps in use.
+`_expipe_show` takes both away. If the editor goes on instead, it reads this key first, and its
+widget gives the line back, with the undo list as it was: it undoes what Enter did and one change more, and does
+that one again, so that no step leads to the blank. The key comes in the redraw and not in
+the widget because wrappers of `accept-line` can read keys and queue some with `zle -U`. When it
+is taken out, everything that lies above and below it stays, in its order.
+
+The boundary is in [SPEC section 5](SPEC.md#5-editor-quality): code that writes the typed line
+into the buffer after the last of these looks cannot be stopped, because there is no later point
+in Zsh where a plugin could look.
 
 If another plugin has wrapped `_expipe_show`, which needs a line that was held but not
 accepted, expipe stops showing typed lines in this shell rather than make a loop.

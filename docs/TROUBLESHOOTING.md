@@ -371,6 +371,10 @@ its own; the others are in the lists.
   `|> word` creates or overwrites a file `word`. This was seen only with signals sent on
   purpose, with both values of `EXPIPE_DISPLAY`, and in 0.1.0-rc.1, too. Let such a function
   return 0, or use `trap 'COMMANDS' USR1` without `return`.
+- A plugin that wraps `accept-line`, puts the typed line back into the buffer afterwards and
+  replaces `zle-line-finish` as well makes Zsh run the line as typed, with the same consequence.
+  With `EXPIPE_DISPLAY=typed` it takes the redraw hook, too. No plugin that does this is known
+  ([the exact rule](SPEC.md#5-editor-quality)).
 - With `EXPIPE_DISPLAY=typed`, a `zle-line-finish` hook of another plugin sees the typed line,
   and saves a raw `|>` if it saves the line; see [Hooks that read or change the accepted line](COMPATIBILITY.md#limitations).
 

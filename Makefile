@@ -356,7 +356,7 @@ test-compat: build
 	sh scripts/fetch-compat.sh --check
 	EXPIPE_TEST_SUITE=test/compat EXPIPE_TEST_REQUIRE_REAL=1 $(RUN_ZSH) test/zsh/run.zsh $(COMPAT_TESTS)
 
-# At most about four minutes, for a change of the plugin: the core cases in every
+# About five minutes, for a change of the plugin: the core cases in every
 # configuration with expipe loaded last; the K02 cases that exist for Oh My Zsh with
 # both plugins (omz_full); and, because these do not include them, the prompt of
 # Powerlevel10k, a highlighter loaded late, Enter in vi command mode, a change of

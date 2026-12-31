@@ -25,6 +25,11 @@ suite had 330 tests, and all passed on the same Mac with Zsh 5.9.3
 ([details](ACCEPTANCE.md#display-search-and-choosing-a-key-together-2026-12-31)). With `/bin/zsh` only
 parts ran, before these changes were put together. On Ubuntu it has not run since.
 
+Later on 2026-12-31 the plugin managers and history tools below were added. All 480 tests passed
+with Zsh 5.9.3, in two parts. With `/bin/zsh` the 150 new tests and the quick part (60
+tests) passed, and the 150 new ones also in a Linux arm64 container (Debian 13, Zsh 5.9). They have
+not run on x86_64 ([details](ACCEPTANCE.md#plugin-managers-and-history-tools-2026-12-31)).
+
 The runs up to 2026-12-30 were made while expipe was developed in a private repository. The results are
 taken from its records, which readers cannot inspect. You can [repeat the tests](#run-it).
 

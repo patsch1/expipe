@@ -244,6 +244,26 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### Plugin managers and history tools (2026-12-31)
+
+The tree of the next section with the cases K03 to K06 and the correction for
+zsh-history-substring-search. The keys and the terminal's answer to fzf were simulated.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), OTP 29 | `make test-compat`, K01 and K02 | 330 passed, 0 failed, 0 skipped |
+| the same | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
+| the same, `/bin/zsh` 5.9 | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
+| the same, `/bin/zsh` 5.9 | `make test-compat-quick` | 60 passed, 0 failed, 0 skipped |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
+
+An earlier run of the new cases had 12 failures of 150. Two showed the defect with
+zsh-history-substring-search, which was corrected. Six showed the limitation that the generated
+command is drawn for a moment when expipe is loaded after zsh-autosuggestions has started; for
+these configurations the tests now check the screen that stays. Four came from a key that
+the test and `compinit` both bound. Not run: Linux x86_64, and K01 and K02 with `/bin/zsh` beyond the
+quick part and on Linux.
+
 ### Display, search and choosing a key together (2026-12-31)
 
 The tree with the [display](#d--what-the-screen-shows), the

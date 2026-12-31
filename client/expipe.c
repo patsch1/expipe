@@ -82,7 +82,7 @@ enum {
     START_MAX_S = 3600,
     COOLDOWN_S = 60,      /* after a failed start, calls do not try again */
     START_ID = 64,        /* room for the id of a start */
-    BUILD_ID = 40,        /* room for the id of a build */
+    BUILD_ID = 80,        /* room for the id of a build */
     RETRY_MS = 2,         /* between two connection attempts */
     STALE_TRIES = 5,      /* refused connections before a socket is stale */
     STALE_RETRY_MS = 10
@@ -282,9 +282,11 @@ static bool is_set(const char *name)
     return value != NULL && value[0] != '\0';
 }
 
-/* Which build of expipe this client belongs to: device and inode of its own
- * file, which every build has for itself and which is the same through every
- * link. This is part of each call, so it is one stat. Two cases need more:
+/* Which build of expipe this client belongs to: device, inode and status
+ * change time of its own file, which every build has for itself and which are
+ * the same through every symlink. The time is there because the number of a
+ * deleted file is given to a new one; unlike the modification time it cannot
+ * be set. This is part of each call, so it is one stat. Two cases need more:
  * a file with several hard links, because a package manager may have joined
  * equal clients of two builds, and variables that select other code. Then it
  * is the directory with the compiled code that the launchers would run, or
@@ -298,6 +300,7 @@ static const char *build_id(const char *argv0)
     static char id[BUILD_ID];
     char launcher[PATH_MAX], libexec[PATH_MAX], dir[PATH_MAX];
     struct stat st;
+    const struct timespec *changed;
     bool found = false;
     size_t i;
     int n;
@@ -316,10 +319,18 @@ static const char *build_id(const char *argv0)
         }
     }
     id[0] = '\0';
-    if (found)
-        (void)snprintf(id, sizeof id, "%llx-%llx",
-                       (unsigned long long)st.st_dev,
-                       (unsigned long long)st.st_ino);
+    if (!found)
+        return id;
+#if defined(__APPLE__)
+    changed = &st.st_ctimespec;
+#else
+    changed = &st.st_ctim;
+#endif
+    (void)snprintf(id, sizeof id, "%llx-%llx-%llx-%lx",
+                   (unsigned long long)st.st_dev,
+                   (unsigned long long)st.st_ino,
+                   (unsigned long long)changed->tv_sec,
+                   (unsigned long)changed->tv_nsec);
     return id;
 }
 

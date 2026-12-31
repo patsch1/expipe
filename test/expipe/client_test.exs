@@ -80,14 +80,14 @@ defmodule Expipe.ClientTest do
 
       assert_received {:request, request}
       assert request.version == 3
-      # EXPIPE_EBIN names the directory of the compiled code.
-      stat = File.stat!(Expipe.ProcessCase.ebin())
+      # EXPIPE_EBIN names the directory of the compiled code: device, inode and the
+      # status change time in seconds and nanoseconds.
+      stat = File.stat!(Expipe.ProcessCase.ebin(), time: :posix)
 
-      assert request.build ==
-               String.downcase(
-                 Integer.to_string(stat.major_device, 16) <>
-                   "-" <> Integer.to_string(stat.inode, 16)
-               )
+      assert [device, inode, seconds, _nanoseconds] =
+               request.build |> String.split("-") |> Enum.map(&String.to_integer(&1, 16))
+
+      assert {device, inode, seconds} == {stat.major_device, stat.inode, stat.ctime}
 
       assert request.cwd == File.cd!(Path.join(ctx.dir, "work"), &File.cwd!/0)
       assert request.args == args
@@ -105,6 +105,37 @@ defmodule Expipe.ClientTest do
 
       assert count(ctx, "oneshot") == 0
       assert count(ctx, "start") == 0
+    end
+
+    # A file system can give the number of a deleted file to a new one. A file that is
+    # changed in place stands for that: the same number at another time.
+    test "W24 the number of the client's file alone does not identify a build", ctx do
+      test = self()
+
+      runtime(ctx, fn s ->
+        send(test, {:build, request(s).build})
+        reply(s, "A")
+        reply(s, <<"X", 0>>)
+      end)
+
+      client = Path.join(ctx.dir, "expipe")
+      File.cp!(ctx.client, client)
+      File.ln_s!(client, Path.join(ctx.dir, "link"))
+      number = fn -> File.stat!(client).inode end
+
+      build = fn name ->
+        env = [{"C", Path.join(ctx.dir, name)}, {"EXPIPE_EBIN", nil}, {"EXPIPE_LIBEXEC", nil}]
+        assert run(ctx, ~S("$C" x), [], env: env) == %{status: 0, out: "", err: ""}
+        assert_received {:build, build}
+        build
+      end
+
+      {first, before} = {build.("expipe"), number.()}
+      assert build.("expipe") == first
+      assert build.("link") == first
+      File.chmod!(client, 0o700)
+      assert number.() == before
+      refute build.("expipe") == first
     end
 
     test "passes the exit status through", ctx do

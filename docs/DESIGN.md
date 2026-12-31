@@ -673,10 +673,13 @@ the call runs one-shot with the selected build, and the old runtime ends if it i
 version of the protocol had to change for that, which is also what makes 0.1.0-rc.1 and later
 builds notice each other, in both directions.
 
-- *What a build is.* The file of the native client, by device and inode: each installation and
-  each checkout has its own. The version number is the same in two checkouts or in two states of
-  one. A path would need the same normalization on both sides; the inode is the same through
-  every link. The client computes the id for the runtime that it starts and for each request with
+- *What a build is.* The file of the native client, by device, inode and the time of its last
+  status change: each installation and each checkout has its own. The version number is the same
+  in two checkouts or in two states of one. A path would need the same normalization on both
+  sides; what `stat` says is the same through every symbolic link. The inode alone is not enough,
+  because a file system can use it again once the old client is deleted. The modification time
+  would not help either: package managers set it to a fixed value, and copies can keep it. The
+  price is that `touch` or `chmod` on an unchanged client costs one start of the runtime. The client computes the id for the runtime that it starts and for each request with
   the same code, so the two cannot differ for one build because Erlang or the launcher writes
   a path or a number in another way. Such a difference would make every call slow. If only the
   compiled code changes, the look at the directories, above, covers that.

@@ -220,9 +220,10 @@ version 2 waiting, and a client of version 1 does not know the frame.
 
 Two builds of expipe can speak the same protocol and have the same version number. So `Q`
 names the build of the client, and the runtime compares it with the one that it was started
-with. The id is device and inode, in hexadecimal digits with a hyphen between them, of the
-client's own file. If that file has several hard links, or `EXPIPE_EBIN` or `EXPIPE_LIBEXEC`
-is set, it is that of the directory with the compiled code that the client's launchers would
+with. The id is made of the client's own file: device, inode, and the seconds and nanoseconds
+of its last status change (`ctime`), in hexadecimal digits with hyphens between them. The time
+is needed because a file system can give the inode of a deleted file to a new one. If that file
+has several hard links, or `EXPIPE_EBIN` or `EXPIPE_LIBEXEC` is set, it is that of the directory with the compiled code that the client's launchers would
 run: `$EXPIPE_EBIN`, `<libexec>/../ebin` or `<libexec>/../_build/prod/lib/expipe/ebin`, or
 `<libexec>` itself if there is none of them. The runtime only compares the bytes.
 
@@ -237,7 +238,9 @@ request. Nothing was read or evaluated, so the client runs one-shot, with its ow
 
 `make build` and `make install` write a new client, so they change the id as well. New
 compiled code next to the same client does not; the runtime notices that by itself, see
-[lifecycle](#lifecycle).
+[lifecycle](#lifecycle). A client that is reached through symbolic links keeps its id. A change
+of its status without new content, by `touch`, `chmod` or a new hard link, gives it another id,
+which costs one start of the runtime.
 
 ## After acceptance
 

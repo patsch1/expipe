@@ -1360,7 +1360,7 @@ test_X_status_and_usage() {
   t_session
   t_run 'expipe-zsh status > st; expipe-zsh bogus 2> err; print $? >> err'
   t_file st
-  t_eq "$REPLY" $'key: §\nsecond key: ^Xp (emacs, viins)\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
+  t_eq "$REPLY" $'key: §\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
   t_file err; [[ $REPLY == *usage:*$'\n2\n' ]] || t_fail "usage error: $REPLY"
 }
 

@@ -14,8 +14,7 @@ What to do when a line does not run as expected, and what expipe does not do.
 **The key does nothing, or inserts §.** § becomes ` |> ` after a command and, in the
 Elixir part, after a complete term; [elsewhere it is literal](USAGE.md#keys-and-load-order).
 Check `expipe-zsh status`. If your
-keyboard has no § or your terminal sends something else, press Ctrl+X and then p, if status
-shows this as the `second key:`, or run `expipe-zsh key` and press the key that you want. An Alt
+keyboard has no § or your terminal sends something else, run `expipe-zsh key` and press the key that you want. An Alt
 binding such as
 `'^[p'` needs a terminal that sends Option as Meta on a Mac
 ([more about keys](USAGE.md#another-key)). Typing ` |> ` always works.

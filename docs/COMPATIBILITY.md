@@ -112,9 +112,8 @@ no check of the owner of completion directories. Powerlevel10k: `gitstatus` is
 off, because it would download a program; the transient prompt is set to `always`.
 Starship: an empty configuration file.
 
-**Choosing a key, and the second default key.** Added on 2026-12-30, in every configuration
-and both load orders: Ctrl+X, then p, inserts the operator, and `expipe-zsh status` shows it;
-`expipe-zsh key` reads F5 and Alt+l, names the macro that Oh My Zsh has on Alt+l, and with the
+**Choosing a key.** Added on 2026-12-30, in every configuration
+and both load orders: `expipe-zsh key` reads F5 and Alt+l, names the macro that Oh My Zsh has on Alt+l, and with the
 key off all bindings are as before. All 29 cases
 passed on macOS with Zsh 5.9 and with 5.9.3. With 5.9.3 also the cases for the key, for
 reading the startup file again and for pasting, and the core cases with expipe loaded last; the rest
@@ -163,9 +162,6 @@ typed them on a keyboard in a terminal program.
   `expipe-zsh key` does not change such a keymap, because a binding there can be your
   own. Copy the keymap before you load expipe, or remove the binding with
   `bindkey -M mine -r $'\u00a7'`; `§` is then an ordinary character there.
-- **A widget on Ctrl+X alone.** The second default key begins with Ctrl+X. If you bind a
-  widget to `^X` itself in `viins` after expipe was loaded, Zsh waits for `KEYTIMEOUT` (0.4
-  seconds) before it runs. Bind it before, or set `EXPIPE_KEY`: then there is no second key.
 - **Unload and other keymaps.** In `emacs` and `viins` the key gets its previous binding
   back. Every other binding to a widget that unload deletes is removed, in all
   keymaps, also one that you made yourself with `bindkey`. The key is then unbound: `§` is
@@ -262,9 +258,7 @@ by side and the samples alternated. Method:
 - Other themes and plugins of Oh My Zsh, Prezto, other configurations of
   Powerlevel10k, `gitstatus`, and Starship modules that need a configuration.
 - zsh-vi-mode or fast-syntax-highlighting combined with other plugins; fzf,
-  atuin and other programs that replace Ctrl+R; zsh-autocomplete. For the
-  [second default key](DESIGN.md#the-second-default-key) the bindings of Prezto, fzf and Atuin
-  were read, not run.
+  atuin and other programs that replace Ctrl+R; zsh-autocomplete.
 - Other suggestion strategies than the default (history).
 - Real terminal programs, keyboards and keyboard layouts. The tests write the bytes of a key to
   the pseudo-terminal and read it directly.

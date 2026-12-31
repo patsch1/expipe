@@ -48,15 +48,11 @@ _c_keys() {  # configuration order
   t_eq "$REPLY" $'"^Xp" expipe-insert-boundary\n"\\M-B\\M-\'" undefined-key\n"^Xp" expipe-insert-boundary\n"\\M-B\\M-\'" undefined-key\n"^Xp" undefined-key\n"\\M-B\\M-\'" undefined-key\n' "bindings"
 }
 
-# The second default key; then `expipe-zsh key` without an argument: a key is chosen by
+# `expipe-zsh key` without an argument: a key is chosen by
 # pressing it (F5 and Alt+l, as the bytes that a terminal sends), next to the bindings
 # of the framework, which come back afterwards.
 _c_choose() {  # configuration order
   c_session $1 $2
-  t_type 'printf abc'; t_type $'\C-Xp'; t_expect_buffer 'printf abc |> '
-  c_clear
-  t_run 'expipe-zsh status > st'
-  t_file st; [[ $REPLY == *$'\nsecond key: ^Xp (emacs, viins)\n'* ]] || t_fail "status: $REPLY"
   local dump='for m in ${(o)keymaps}; do bindkey -L -M $m; done' before key
   t_run "expipe-zsh key off; { $dump } > b1"; t_file b1; before=$REPLY
   for key in $'\e[15~' $'\el'; do

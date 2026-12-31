@@ -409,10 +409,10 @@ For anything longer, an `.exs` script or `mix run` in your project is the better
 
 | Setting | When read | Effect |
 | --- | --- | --- |
-| `EXPIPE_KEY` | when the plugin is sourced | Key that inserts ` \|> ` in bindkey notation. Unset: `§`, and also `^Xp` where that is free. Empty or `off`: no key; typed ` \|> ` still works. |
+| `EXPIPE_KEY` | when the plugin is sourced | Key that inserts ` \|> ` in bindkey notation. Default `§`. Empty or `off`: no key; typed ` \|> ` still works. |
 | `EXPIPE_BIN` | on every Enter | CLI to run, a path or a command name. |
 | `expipe-zsh key` | now | Press a key to choose it, and get the line for `~/.zshrc`. Ctrl+C changes nothing. |
-| `expipe-zsh key <KEY>` | now | Bind a different key, e.g. `'^Xp'`. `expipe-zsh key off` removes every key of expipe. |
+| `expipe-zsh key <KEY>` | now | Bind a different key, e.g. `'^Xp'`. `expipe-zsh key off` removes the binding. |
 | `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, and the state of the resident runtime. |
 | `expipe-zsh unload` | now | Restore the previous widgets and bindings, remove the line editor hooks, stop the resident runtime. [Limits](COMPATIBILITY.md#limitations) |
 | `EXPIPE_ONESHOT` | on every call, and when the plugin is sourced | Not empty and not `0`: no resident runtime. Must be exported. |
@@ -463,12 +463,6 @@ The key is bound in the `emacs` and `viins` keymaps; Enter works in `vicmd` too.
 
 On the British and some other Mac layouts § is a key of its own. On German layouts it is
 Shift+3. With the US layout of a Mac it is Option+6, unless the terminal uses Option as Meta.
-
-**Ctrl+X, then p** is a second default key for all other keyboards. It works like a key that is
-not a printable character. expipe binds it only if you have not set `EXPIPE_KEY`, and only in
-a keymap where neither `^Xp` nor `^X` alone is in use when the plugin is loaded, so it never
-replaces a binding. `expipe-zsh status` shows it as `second key:`, with the keymaps. Every
-choice of a key turns it off, also `EXPIPE_KEY='§'`, which leaves § as the only key.
 
 **Press the key that you want.** You need not know what it sends:
 
@@ -521,7 +515,7 @@ press the key and Enter, and end it with Ctrl+C. These were tested:
 Where § would stay literal, a key that is not a printable character inserts nothing.
 `expipe-zsh key off`, or `EXPIPE_KEY=off` before the plugin is loaded, binds no key.
 
-To get § back, run `expipe-zsh key §`; the second key comes back in a new shell. Sourcing the plugin again does not do that,
+To get § back, run `expipe-zsh key §`. Sourcing the plugin again does not do that,
 because loading it twice has no effect. `EXPIPE_KEY` counts only when the plugin is
 loaded, in a new shell or after `expipe-zsh unload`.
 

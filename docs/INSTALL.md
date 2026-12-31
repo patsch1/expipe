@@ -364,7 +364,6 @@ session, rendered as the terminal showed it:
 demo% source ./expipe.plugin.zsh
 demo% expipe-zsh status
 key: §
-second key: ^Xp (emacs, viins)
 cli: /path/to/expipe/bin/expipe
 elixir: <elixir-dir>/elixir
 accept-line: user:_expipe_accept
@@ -383,5 +382,5 @@ The second command was recalled with Up and extended. `make smoke` runs a
 longer scripted session against a temporary install; its transcript is in
 [docs/ACCEPTANCE.md](ACCEPTANCE.md#clean-session-smoke-test).
 
-No § key on your keyboard? Press Ctrl+X and then p, choose a key with `expipe-zsh key`, or
+No § key on your keyboard? Choose a key with `expipe-zsh key`, or
 just type ` |> `. [More about keys](USAGE.md#another-key).

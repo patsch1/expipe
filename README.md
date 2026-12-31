@@ -252,16 +252,15 @@ On the British and some other Mac layouts § is a key of its own, on German layo
 Shift+3, and with the US layout of a Mac it is Option+6. Typing ` |> ` by hand always works;
 put a space on both sides.
 
-Without any setting, **Ctrl+X and then p** does the same as §, unless your shell uses these
-keys already. To choose a key of your own, run this and press the key:
+To choose another key, run this and press the key:
 
 ```sh
 expipe-zsh key
 ```
 
 It works at once, for this shell, and the command prints the line that keeps it, to be put into
-`~/.zshrc` above the `source` line ([more about keys](docs/USAGE.md#another-key)). Both are
-newer than 0.1.0-rc.1. There, name the key: `expipe-zsh key '^Xp'` is Ctrl+X, then p.
+`~/.zshrc` above the `source` line ([more about keys](docs/USAGE.md#another-key)). In
+0.1.0-rc.1, name the key: `expipe-zsh key '^Xp'` is Ctrl+X, then p.
 
 ## When to use another tool
 

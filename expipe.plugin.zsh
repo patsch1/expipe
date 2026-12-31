@@ -22,7 +22,6 @@
 # Configuration:
 #   EXPIPE_KEY   key that inserts ` |> ` (bindkey notation; default §;
 #                empty or off: no key binding). Read only when the plugin is loaded.
-#                Unset: § and also ^Xp, where that sequence is free.
 #   EXPIPE_BIN   CLI to run (path or command name). Default: `expipe` on
 #                PATH, else bin/expipe next to this file, else ../../bin/expipe
 #                if this file is in share/expipe. Resolved when the plugin is loaded
@@ -785,23 +784,6 @@ _expipe_bind_in() {  # keymap key
   bindkey -M $1 -- $2 expipe-insert-boundary
 }
 
-# The second default key, for keyboards without §. It must not take anything: not
-# the sequence, and not Ctrl+X alone, which would get the delay of a prefix.
-_expipe_bind_second() {
-  setopt localoptions no_aliases
-  local km id
-  # One line each for ^X and ^Xp in every keymap, with a single fork.
-  local -a was=(${(f)"$(for km in emacs viins; do bindkey -L -M $km -- '^X'; bindkey -L -M $km -- '^Xp'; done)"})
-  for km in emacs viins; do
-    if [[ $was[1] == *' undefined-key' && $was[2] == *' undefined-key' ]]; then
-      id="$km ^Xp"
-      _expipe_saved_keys[$id]=undefined-key
-      bindkey -M $km -- '^Xp' expipe-insert-boundary
-    fi
-    shift 2 was
-  done
-}
-
 _expipe_unbind() {
   local -a reply
   [[ -n $_expipe_key ]] || return 0
@@ -1112,7 +1094,7 @@ _expipe_unload() {
     _expipe_status _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete \
-    _expipe_bind_in _expipe_bind_second _expipe_bound _expipe_replaced _expipe_byte _expipe_press \
+    _expipe_bind_in _expipe_bound _expipe_replaced _expipe_byte _expipe_press \
     _expipe_read_key _expipe_notation _expipe_unsuitable _expipe_ask _expipe_key_status 2>/dev/null
   # The only function that stays. A user's widget can have taken its name from
   # $widgets[bracketed-paste]; if the call failed, Zsh would read the paste as
@@ -1135,15 +1117,8 @@ _expipe_unload() {
 
 # The key lines of `expipe-zsh status`.
 _expipe_key_status() {
-  local km now
-  local -a maps
+  local now
   print -r -- "key: ${${(V)_expipe_key}:-(none)}"
-  if [[ $_expipe_key != '^Xp' ]]; then
-    for km in emacs viins; do
-      (( ! ${+_expipe_saved_keys[$km ^Xp]} )) || ! _expipe_bound $km '^Xp' || maps+=($km)
-    done
-    (( ! $#maps )) || print -r -- "second key: ^Xp (${(j:, :)maps})"
-  fi
   # Set after the plugin was loaded, and not to the key in use, in any notation?
   [[ ${+EXPIPE_KEY} == 1 && 1$EXPIPE_KEY != "$_expipe_key_env" ]] || return 0
   now=${EXPIPE_KEY:#off}
@@ -1219,12 +1194,8 @@ expipe-zsh() {
   _expipe_hook
   add-zsh-hook precmd _expipe_hook
   _expipe_key_env=${+EXPIPE_KEY}$EXPIPE_KEY
-  if (( ! ${+EXPIPE_KEY} )); then
-    _expipe_bind §
-    _expipe_bind_second
-  elif [[ $EXPIPE_KEY != off ]]; then
-    _expipe_bind "$EXPIPE_KEY" "; EXPIPE_KEY is ignored and no key is bound"
-  fi
+  [[ $EXPIPE_KEY == off ]] ||
+    _expipe_bind "${EXPIPE_KEY-§}" "; EXPIPE_KEY is ignored and no key is bound"
   local REPLY
   local -a reply
   _expipe_cli search || REPLY=

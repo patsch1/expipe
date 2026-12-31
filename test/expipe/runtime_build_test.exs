@@ -304,7 +304,15 @@ defmodule Expipe.RuntimeBuildTest do
     true = is_reference(monitor)
     {:monitors, monitors} = Process.info(Process.whereis(server), :monitors)
     [warm_up] = for {:process, pid} <- monitors, do: pid
-    true = :erlang.suspend_process(warm_up)
+    # Not while it loads a module: a request that needs the same one would wait for it.
+    hold = fn hold ->
+      true = :erlang.suspend_process(warm_up)
+      {:current_stacktrace, stack} = Process.info(warm_up, :current_stacktrace)
+      loads? = Enum.any?(stack, &(elem(&1, 0) in [:code, :code_server, :error_handler]))
+      if loads?, do: :erlang.resume_process(warm_up) && hold.(hold)
+    end
+
+    hold.(hold)
     file = &to_charlist(Path.join(dir, &1))
     :ok = :file.write_file(file.("held"), "", [:raw])
     until.(until, fn -> :sys.get_state(server).waiting != [] end)

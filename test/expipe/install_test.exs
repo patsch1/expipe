@@ -249,6 +249,35 @@ defmodule Expipe.InstallTest do
              {"not running\n", 1}
   end
 
+  # A new file is a new build, which costs one start of the runtime.
+  @tag :native_client
+  test "W24 make build leaves an unchanged native client alone", %{tmp_dir: tmp} do
+    copy = Path.join(tmp, "checkout")
+    File.mkdir_p!(copy)
+
+    for name <- ~w(Makefile client scripts),
+        do: File.cp_r!(Path.join(@root, name), Path.join(copy, name))
+
+    client = Path.join(copy, "bin/expipe")
+
+    built = fn flags ->
+      assert make(["client", "EXPIPE_NATIVE=1", "CPPFLAGS=#{flags}"], tmp, copy) =~
+               "bin/expipe: native client"
+
+      assert File.ls!(Path.dirname(client)) == ["expipe"]
+      Map.take(File.stat!(client, time: :posix), [:inode, :ctime, :mode])
+    end
+
+    first = built.("")
+    Process.sleep(1_100)
+    assert built.("") == first
+    other = built.("-DEXPIPE_MAX_PAYLOAD=65536")
+    refute other == first
+    # One that cannot run is replaced, although its content is right.
+    File.chmod!(client, 0o644)
+    assert built.("-DEXPIPE_MAX_PAYLOAD=65536").mode == other.mode
+  end
+
   # Homebrew installs into $prefix/Cellar/expipe/VERSION and links from there
   # into $prefix; $prefix/opt/expipe is the current version. An upgrade removes
   # the old version. Which CLI the plugin uses there: test/zsh/install.test.zsh.

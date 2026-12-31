@@ -129,5 +129,7 @@ defmodule Expipe.Runtime.Toolchain do
     end
   end
 
-  defp own_dir, do: __MODULE__ |> :code.which() |> Path.dirname()
+  @doc "The directory with the compiled code of the running expipe."
+  @spec own_dir() :: Path.t()
+  def own_dir, do: __MODULE__ |> :code.which() |> Path.dirname()
 end

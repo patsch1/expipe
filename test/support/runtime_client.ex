@@ -1,6 +1,6 @@
 defmodule Expipe.RuntimeClient do
   @moduledoc """
-  A client for protocol version 2 and helpers that start real daemons through
+  A client for protocol version 3 and helpers that start real daemons through
   `libexec/expipe-runtime`, for tests and measurements.
 
   It encodes frames itself instead of using `Expipe.Runtime.Protocol`, so
@@ -65,13 +65,15 @@ defmodule Expipe.RuntimeClient do
 
   def bytes32(data), do: <<byte_size(data)::32, data::binary>>
 
-  @doc "The Q frame. Options: `:cwd`, `:env` (list of `NAME=value`), `:version`."
+  @doc "The Q frame. Options: `:cwd`, `:env` (list of `NAME=value`), `:version`,
+  `:build` (a runtime that no client has started takes any)."
   def request(args, opts \\ []) do
     env = Keyword.get(opts, :env, ["PATH=" <> System.get_env("PATH")])
 
     IO.iodata_to_binary([
       "QXP",
-      <<Keyword.get(opts, :version, 2)::16>>,
+      <<Keyword.get(opts, :version, 3)::16>>,
+      bytes32(Keyword.get(opts, :build, "")),
       bytes32(Keyword.get(opts, :cwd, "/")),
       <<length(args)::32>>,
       Enum.map(args, &bytes32/1),
@@ -153,8 +155,8 @@ defmodule Expipe.RuntimeClient do
   def eval(socket, expression, input \\ "", opts \\ []),
     do: call(socket, ["--", expression], input, opts)
 
-  def status(socket, version \\ 2), do: info(socket, ?S, version)
-  def terminate(socket, version \\ 2), do: info(socket, ?T, version)
+  def status(socket, version \\ 3), do: info(socket, ?S, version)
+  def terminate(socket, version \\ 3), do: info(socket, ?T, version)
 
   defp info(socket, type, version) do
     with {:ok, conn} <- connect(socket),

@@ -20,6 +20,9 @@ have no dates: the date of a release is the date of its tag, listed on the
   ([#11](https://github.com/patsch1/expipe/issues/11),
   [details](docs/TROUBLESHOOTING.md#troubleshooting)).
 - A hint for a misspelled helper: `line()` is followed by `did you mean lines()?`.
+- `expipe-zsh status` shows the version of the CLI and of the resident runtime, and a warning
+  with the command to run if they are of different builds
+  ([#9](https://github.com/patsch1/expipe/issues/9)).
 
 ### Changed
 
@@ -64,6 +67,15 @@ have no dates: the date of a release is the date of its tag, listed on the
   for a few milliseconds, ends with status 0
   ([#2](https://github.com/patsch1/expipe/issues/2),
   [details](docs/TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts)).
+- When `EXPIPE_BIN`, `PATH` or an upgrade that keeps the old files selects another build of
+  expipe, the resident runtime of the old one no longer goes on answering, also if both have the
+  same version number. The next call runs one-shot with the selected build, and the one after it
+  starts a new runtime. A call that is running is not interrupted
+  ([#9](https://github.com/patsch1/expipe/issues/9),
+  [details](docs/TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)).
+- `expipe --runtime start` no longer reports success for a runtime that does not answer or
+  that would refuse the next call. It replaces an idle one of another build, and otherwise
+  exits 1 with the reason ([#9](https://github.com/patsch1/expipe/issues/9)).
 
 ## [0.1.0-rc.1]
 

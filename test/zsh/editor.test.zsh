@@ -1360,8 +1360,37 @@ test_X_status_and_usage() {
   t_session
   t_run 'expipe-zsh status > st; expipe-zsh bogus 2> err; print $? >> err'
   t_file st
-  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
+  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"cli version: unknown"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
   t_file err; [[ $REPLY == *usage:*$'\n2\n' ]] || t_fail "usage error: $REPLY"
+}
+
+# What the status reads from files and from the runtime cannot control the terminal.
+# The CLI here is a script without `#!`, so the plugin takes it for the client.
+test_X_status_shows_control_characters() {
+  t_tmp
+  local bad=$'\e]0;a\a\e[2J' line
+  local dir=$T/d$bad$'\n'e
+  mkdir -p $dir/bin $dir/lib/expipe/ebin
+  print -r -- "{application,expipe,[{vsn,\"1$bad"$'\n'"2\"}]}." > $dir/lib/expipe/ebin/expipe.app
+  print -r -- 'if [ "$2" = stop ]; then printf %s "$0" > "$T/ctl/stopped"; exit; fi
+for i in version os_pid requests ebin; do printf "%s=/%s\\033]0;a\\a\\033[2J\\n" $i $i; done' > $dir/bin/expipe
+  chmod +x $dir/bin/expipe
+  local short=$(mktemp -d /tmp/xw.XXXXXX); _t_own $short     # for the path of the socket
+  t_session -r "export T XDG_RUNTIME_DIR=$short EXPIPE_BIN=${(qqqq)dir}/bin/expipe"
+  t_run 'expipe-zsh status > st'
+  t_file st
+  [[ ${REPLY//$'\n'/} != *[[:cntrl:]]* ]] || t_fail "control characters: ${(V)REPLY}"
+  local v='^[]0;a^G^[[2J'
+  local -a lines=(${(f)REPLY})
+  t_eq "$lines[2]" "cli: $T/d$v\\ne/bin/expipe" "path"
+  t_eq "$lines[5]" "cli version: 1$v\\n2" "version"
+  t_eq "${(F)lines[7,9]}" "runtime: running, process /os_pid$v, /requests$v calls
+runtime version: /version$v
+warning: the runtime belongs to another build than the CLI: /ebin$v" "runtime"
+  t_eq $#lines 10 "lines"
+  # The recommended command still works as it is printed.
+  t_run "${lines[10]#*selected build: }"
+  t_eq "$(<$T/ctl/stopped)" "$dir/bin/expipe" "recommendation"
 }
 
 # Loading under unusual options and hostile aliases prints nothing and

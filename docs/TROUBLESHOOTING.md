@@ -418,14 +418,19 @@ time in which an interactive shell starts a process, so no setting changes it.
   use`. Close one that is not needed, for example with `9<&-`.
 - A one-shot call can fail with `cannot read standard input: resource temporarily
   unavailable` if another program sets the same input to non-blocking mode while expipe
-  reads it, and the input is a socket on Linux or a named pipe (`mkfifo`) on macOS. In a build
-  without the native client this also happens with a named pipe on macOS that is in this mode
-  from the start. Put `cat |` in front of the call: expipe then has a pipe of its own.
+  reads it, and the input is a socket or a named pipe (`mkfifo`) on macOS, or a socket on
+  Linux. On macOS with the native client a stream socket is not affected. In a build without
+  the native client this also happens with a named pipe on macOS that is in this mode from the
+  start. Give the call an input that no other program sets to this mode, for example a file. Do
+  not put `cat |` in front of it: `cat` fails in the same way, and expipe would then get a part
+  of the data as if it were everything.
 - On Erlang/OTP 26 and 27 a one-shot call puts its stderr into blocking mode, and with it the
   terminal or pipe that other programs share with it. This is what the Erlang VM does; from
   OTP 28 on it does not. `2>FILE` avoids it.
-- An input as in the second point in non-blocking mode is read slowly, about 7 seconds for 1 MB. `cat |` helps
-  here, too.
+- On macOS a named pipe in non-blocking mode is read slowly, about 7 seconds for 1 MB.
+- `cannot read standard input: message too long`: the input is a socket that is not a stream, or
+  a build without the native client cannot tell, and it has 256 MiB or more, or a single message
+  of more than 8 MiB. For a stream, put `cat |` in front of the call.
 
 #### SIGTERM while a one-shot call starts
 

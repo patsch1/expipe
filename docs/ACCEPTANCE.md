@@ -256,6 +256,8 @@ zsh-history-substring-search. The keys and the terminal's answer to fzf were sim
 | the same, `/bin/zsh` 5.9 | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
 | the same, `/bin/zsh` 5.9 | `make test-compat-quick` | 60 passed, 0 failed, 0 skipped |
 | Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | `make test-compat`, K03 to K06 | 150 passed, 0 failed, 0 skipped |
+| macOS as in the first row, Zsh 5.9.3 | `make ci` | passed: ExUnit 589, interactive tests 321, none skipped |
+| the same | `make ci-docs` | passed: ExUnit 170, documented commands 7, none skipped |
 
 An earlier run of the new cases had 12 failures of 150. Two showed the defect with
 zsh-history-substring-search, which was corrected. Six showed the limitation that the generated

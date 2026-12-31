@@ -243,8 +243,9 @@ down=$(cat services.json | expipe 'json() |> Enum.count(&(&1["status"] == "down"
 `expipe` must be on `PATH`. If the expression or the input is wrong, it prints a message on
 standard error and exits with a [status](docs/USAGE.md#failure-semantics) other than 0. If
 `COMMAND` fails, `expipe` still evaluates what arrived; with `set -o pipefail`, in Bash and
-Zsh, the whole pipeline then fails. A result of `false` does not count as a failure:
-[how to fail a CI job](docs/USAGE.md#checks-in-scripts-and-ci).
+Zsh, the whole pipeline then fails. A result of `false` does not count as a failure, unless
+you ask for it: `expipe --check 'ELIXIR'` exits with 3 if the result is `false` or `nil`
+([checks in scripts and CI](docs/USAGE.md#checks-in-scripts-and-ci)).
 
 ## Keyboards without §
 

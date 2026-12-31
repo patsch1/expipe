@@ -44,6 +44,7 @@ expression did not run:
 | `compiled code not found in ...; install expipe again` | The same in an installation. Run `make install` again |
 | `Elixir ... is too old; install Elixir 1.18 or newer and make sure it comes first on PATH` | Often a version manager that selects another Elixir in this directory. Only a one-shot call says this. A warm call works until the expression uses JSON, and then fails with `module JSON is not available` |
 | `the compiled code in ... is incomplete or was built for a newer Erlang/OTP than N; build and install expipe again` | A file is missing, or `PATH` now has an older Erlang than the one that built expipe. Select the newer one, or run `make build` and `make install` again |
+| `--check does not work with the launcher that has started this call, ...; the installation is incomplete, install expipe again` | The launcher is from an older version than the compiled code, during or after an installation that was stopped. The check did not run (status 2). Run `make install` again |
 | `cannot find the launcher expipe-oneshot; run 'make build' or install expipe again` | `bin/expipe` was copied or moved without the files that belong to it, or these are missing. Use it where `make build` or `make install` put it, or install again |
 | `elixir not found on PATH; install Elixir 1.18 or newer and make sure 'elixir' is on PATH` | See "elixir not found on PATH" below |
 | `cannot run .../expipe-oneshot: ...` | The launcher is there but the system does not start it; the end of the message says why, for example a missing execute permission. Install again |
@@ -65,16 +66,32 @@ is not a list; divide it first, for example with lines() or json()`.
 
 **"expipe: ** (JSON.DecodeError) invalid byte N at position (byte offset) M", or "unexpected end
 of JSON binary at ...".** The input of `json()` is not one JSON document. N is the code of the
-first byte that does not fit, and M its place, counted from 0. To see the input, run the
-command without the Elixir part, for example `COMMAND | head -c 300`.
+first byte that does not fit, and M its place, counted from 0. The third message, `unexpected
+sequence at position (byte offset) M`, stands for a wrong escape such as `\uZZZZ` or a number
+that is too large; expipe leaves out the text that Elixir would quote there. If the
+expression hands the exception on, for example with `exit`, its field `data` is shown as
+`:not_shown`. Where the cause is clear, the next line names it:
 
-| Message | Usual cause |
+```text
+expipe: ** (JSON.DecodeError) invalid byte 10 at position (byte offset) 7
+expipe: the input appears to have one JSON document per line; use lines() |> Enum.map(&json/1)
+```
+
+To see the input, run the command without the Elixir part, for example `COMMAND | head -c 300`.
+
+| Second line | What to do |
 | --- | --- |
-| `invalid byte 60` (`<`) at position 0 | An HTML page, often an error page. With `curl`, `-f` makes an HTTP error a failure |
-| Another byte near the start, such as 45 (`-`) in a date | Plain text, or a log line before the JSON. For text use `lines()` |
-| `invalid byte 10`, a line end, after the first object | One JSON object per line. Use `lines() \|> Enum.map(&json/1)` ([example](COOKBOOK.md#26-json-logs-one-object-per-line)) |
-| `unexpected end of JSON binary` at position 0 | Empty input: the command printed nothing, or only an error on standard error |
-| `unexpected end of JSON binary` further on | The document was cut off |
+| `the input is empty; ...`, `the input has only blank characters; ...` | The command printed nothing, or only an error on standard error |
+| `the input looks like HTML, for example an error page, not like JSON` | Look at the page and the address. With `curl`, `-f` makes an HTTP error a failure |
+| `the input starts with text, not with JSON; for text use lines()` | It is plain text, or a message stands before the JSON. Remove that, for example with `tail -n +2` |
+| `the input appears to have one JSON document per line; ...` | Decode each line for itself ([example](COOKBOOK.md#26-json-logs-one-object-per-line)). A blank line between them is an error, too: `lines() \|> Enum.reject(&(&1 == "")) \|> Enum.map(&json/1)` |
+| `the input appears to contain several JSON documents; ...` | They are not all of one kind, or not each on a line of its own from the first line on. Let the command print a single list, or one document per line; `jq -c .` does that |
+| none, `unexpected end of JSON binary` | The document was cut off |
+| none, another message | A mistake inside a document, or something after it. Look at position M: `COMMAND \| tail -c +$((M + 1)) \| head -c 80`, with the number for M; `tail` counts from 1 |
+
+The hint never contains a part of the input. It is missing if the text was changed before it was
+decoded, as in `String.trim() |> json()`, and if the first 256 KiB of the input do not show the
+cause, for example because the first document is longer than that.
 
 The messages are the same with Elixir 1.18, 1.19 and 1.20.
 
@@ -91,12 +108,20 @@ after `|>` is Elixir. Use the CLI instead: `COMMAND | expipe 'ELIXIR' > FILE`.
 | `\| grep ERROR` | `error: misplaced operator \|/2` |
 | `&` | `syntax error before: '&'` |
 | `2>/dev/null` | `syntax error before: "2"` |
+| `&& echo ok` | `error: undefined function echo/1` |
 | `; echo done` | `syntax error: expected exactly one expression, found another one` |
+| `> README.md` | `function README.md/0 is undefined` |
 
 After most such mistakes a second line follows: `expipe: everything after |> is
-Elixir; to continue in the shell use: COMMAND | expipe 'ELIXIR' > FILE`. No hint does
-not mean that the rest of the line is Elixir: it is missing, for example, after
-`&& echo ok`, `; echo done`, `> out &` and `> README.md`.
+Elixir; to continue in the shell use: COMMAND | expipe 'ELIXIR' > FILE`. If `expipe` is not on
+`PATH`, the line has the path of the command instead, or `PATH_OF_EXPIPE` if the path is too long
+for one line or has characters that a message cannot show. No hint does
+not mean that the rest of the line is Elixir: it is missing, for example, after `&& ls` and
+`|| exit 1`. `> Makefile` is even valid Elixir, a comparison: it prints `true` or `false`
+and writes no file.
+
+**"expipe: did you mean lines()?"** The name of a [helper](USAGE.md#helpers) is misspelled. They
+are `lines()`, `json()` and `to_json()`.
 
 **"expipe: ** (FunctionClauseError) no function clause matching in Access.get/3".**
 The JSON document is an object, and the expression treats it as a list:
@@ -260,7 +285,7 @@ Exit statuses are explained under [Failure semantics](USAGE.md#failure-semantics
 | --- | --- | --- |
 | `missing EXPRESSION`, `empty EXPRESSION` | 2 | Give the Elixir part as one argument |
 | `expected exactly one EXPRESSION argument` | 2 | The expression is not quoted, so the shell divided it. Put it in single quotes |
-| `unknown option ...` | 2 | Write `--` before an expression that begins with `-` |
+| `unknown option ...` | 2 | Write `--` before an expression that begins with `-`. For `--check`: a runtime of an older version still answers, see [below](#another-build-is-selected-while-a-runtime-is-running), or `expipe` itself is older |
 | `usage: expipe --runtime status\|start\|stop` | 2 | `--runtime` takes one of these three words |
 | `the resident runtime needs the native client; this is the one-shot launcher` | 2 | expipe was built without a C compiler. Run `make build` with one, and `make install` |
 | `cannot start the resident runtime: REASON` | 1 | REASON is one of the [reasons above](#why-a-call-runs-one-shot) |

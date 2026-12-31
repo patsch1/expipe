@@ -275,8 +275,9 @@ defmodule Expipe.Runtime.Connection do
 
   defp released(outcome), do: outcome
 
-  # Usage and syntax errors (2) do not depend on code that is loaded later.
-  defp failed?({:completed, status}), do: status not in [0, 2]
+  # Usage and syntax errors (2) do not depend on code that is loaded later, and with
+  # --check a result of false or nil (3) is no failure of the call.
+  defp failed?({:completed, status}), do: status not in [0, 2, 3]
   defp failed?(_), do: false
 
   # The CLI reports errors itself, but it cannot if code for that is missing.

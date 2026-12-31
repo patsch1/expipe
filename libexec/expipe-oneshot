@@ -107,6 +107,9 @@ else
   __EXPIPE_CWD=/
 fi
 export __EXPIPE_CWD __EXPIPE_PWD
+# For Expipe.CLI: without_expression below knows --check. A launcher that does not would
+# withhold the input from a check, so the CLI refuses --check without this.
+export __EXPIPE_CHECK=1
 cd -- "$ebin" 2>/dev/null || die "cannot enter $ebin"
 
 # With descriptor 1 closed (`>&-`) the VM would open /dev/null in its place
@@ -124,6 +127,7 @@ fi
 # because the input is then withheld. So only ASCII whitespace counts as blank
 # here, while the CLI also trims other Unicode whitespace.
 without_expression() {
+  while [ "${1-}" = --check ]; do shift; done
   case ${1-} in
     -- | '|>') shift ;;
     -*) return 0 ;;

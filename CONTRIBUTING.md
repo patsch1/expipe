@@ -264,12 +264,12 @@ every push, also if the last one only changes prose.
 | Only documents changed, also examples of the cookbook, but not their data in `test/fixtures/` | `make ci-docs` | about 2 |
 | Code, tests, launchers, packaging, anything unknown | `make ci` | 11 (measured) |
 | Native client | the same and `make test-client-sanitize` | about 11 |
-| Zsh plugin, compatibility suite | `make ci` and `make test-compat-quick` | about 14 |
-| Anything under `.github/`, `Makefile`, `mix.exs`, test harness | all three | about 14 |
-| Draft becomes ready for review | as above, by the changed paths | 2 to 14 |
-| Push to `main` | all three | about 14 |
-| By hand, scope `check` | all three | about 14 |
-| By hand, scope `full` | the complete matrix: Linux with OTP 26, 27, 28 and 29, macOS, the compatibility suite | 74 (measured) |
+| Zsh plugin, compatibility suite | `make ci` and `make test-compat-quick` | about 17 |
+| Anything under `.github/`, `Makefile`, `mix.exs`, test harness | all three | about 17 |
+| Draft becomes ready for review | as above, by the changed paths | 2 to 17 |
+| Push to `main` | all three | about 17 |
+| By hand, scope `check` | all three | about 17 |
+| By hand, scope `full` | the complete matrix: Linux with OTP 26, 27, 28 and 29, macOS, the compatibility suite | about 95 |
 
 The numbers come from the private development record, which readers cannot inspect: expipe was
 first developed [in a private
@@ -278,7 +278,10 @@ Every job is counted up to the next full minute. Measured on 2026-12-29: `make c
 took 10 minutes 6 seconds as a job, the sanitizer step 28 seconds, the quick compatibility
 run 3 minutes 20 seconds, and the seven jobs of the complete matrix 69 minutes 45 seconds
 together, 16 of the 74 counted minutes on macOS. The other numbers are estimates from
-these. Since then the macOS job runs one ExUnit case per core
+these. The compatibility suite has grown since: on one Mac its quick part went from 3 minutes
+42 seconds to about 6 minutes, and the complete suite now takes 44. The table allows for that, but
+neither was measured on GitHub's runners, and the complete suite may come close to the limit of
+its job, 45 minutes. Also since then the macOS job runs one ExUnit case per core
 (`EXPIPE_TEST_MAX_CASES`) instead of two, which is expected to take longer and was not
 measured for this table; the Linux jobs keep ExUnit's default.
 

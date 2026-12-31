@@ -27,7 +27,9 @@ container (Debian 13, Zsh 5.9)
 ([details](ACCEPTANCE.md#plugin-managers-and-history-tools-2026-12-31)). On Ubuntu (x86_64) the suite
 has not run since these changes. After the last changes of that day to the display, the search and pasting, it
 ran again completely with Zsh 5.9.3 only, and all 513 passed
-([details](ACCEPTANCE.md#display-off-by-default-and-wrappers-that-change-the-line-2026-12-31)).
+([details](ACCEPTANCE.md#display-off-by-default-and-wrappers-that-change-the-line-2026-12-31)). With four tests
+of the first start of a framework (K07) the suite now has 517. Together with the other changes of these
+days only the quick part has run.
 
 The runs up to 2026-12-30 were made while expipe was developed in a private repository. The results are
 taken from its records, which readers cannot inspect. You can [repeat the tests](#run-it).

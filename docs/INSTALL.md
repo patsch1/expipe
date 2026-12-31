@@ -407,15 +407,17 @@ key: §
 cli: /path/to/expipe/bin/expipe
 elixir: <elixir-dir>/elixir
 accept-line: user:_expipe_accept
-session: /path/to/runtime-dir/expipe-UID/PID-6181240e.sock
+display: command
+cli version: 0.1.0-rc.2.dev
+session: /path/to/runtime-dir/expipe-UID/PID-85294e6d.sock
 runtime: not running
 demo% printf 'web\ndb\nweb\n' | '/path/to/expipe/bin/expipe' '|>' 'lines() |> Enum.frequencies()'
 %{"db" => 1, "web" => 2}
 demo% printf 'web\ndb\nweb\n' | '/path/to/expipe/bin/expipe' '|>' 'lines() |> Enum.frequencies() |> map_size()'
 2
 demo% expipe-zsh status | tail -n 2
-session: /path/to/runtime-dir/expipe-UID/PID-6181240e.sock
-runtime: running, process 13241, 2 calls
+session: /path/to/runtime-dir/expipe-UID/PID-85294e6d.sock
+runtime: running, process 31831, 2 calls
 ```
 
 The second command was recalled with Up and extended. `make smoke` runs a

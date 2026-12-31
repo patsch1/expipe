@@ -293,11 +293,12 @@ CI runs behind them are not public, so readers cannot inspect them; a state is i
 date and by what it contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
-### The changes together (2026-12-31)
+### The changes together, without those of the line editor (2026-12-31)
 
-The changes after 0.1.0-rc.1 in one tree: the first use (`--check`, the hints of `json()`,
+Most changes after 0.1.0-rc.1 in one tree: the first use (`--check`, the hints of `json()`,
 `dbg()`), the way a one-shot call reads its input, the build id in each request, the first
-start of a framework in the compatibility suite, and the packaging. The next two records are
+start of a framework in the compatibility suite, and the packaging. The choice of a key, the
+display and the search were not in it. The next two records are
 of trees with only one of these changes. Runs before this record and the links to it in the
 [coverage matrix](#coverage-matrix) were written:
 
@@ -860,7 +861,7 @@ Status columns: the runs on the
 OTP 29 with Homebrew Zsh 5.9.3; the Zsh tests also ran with `/bin/zsh` 5.9. **Linux** = all
 four containers, with OTP 26, 27, 28 and 29. "pass" means that every listed test passed in
 each of these runs. A row with a link lists tests that were added or changed after them. Its
-results are those of the [linked run](#the-changes-together-2026-12-31) only: every listed test
+results are those of the [linked run](#the-changes-together-without-those-of-the-line-editor-2026-12-31) only: every listed test
 passed there, on macOS with Homebrew Zsh and in one Linux container, with OTP 26. These tests
 have not run together with the system Zsh, with OTP 27 to 29 on Linux, on x86_64 or on GitHub's
 runners.
@@ -879,7 +880,7 @@ runners.
 | A10 | eval, process: A10 then/2 ... · e2e: A10_real_then | pass | pass |
 | A11 | eval: A11 frequencies over decoded JSON · process: A11 API response to JSON · e2e: A11_real_api_json | pass | pass |
 | A12 | process: A12 4 MiB of input with and without trailing LF; data never in argv · editor: A12_input_never_in_argv_or_history · e2e: A12_real_large_input | pass | pass |
-| A15 | one_shot_input: every test (40) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| A15 | one_shot_input: every test (40) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
 | B01 | editor: B01_one_key_workflow · e2e: B01_real_one_key_workflow, B01_real_bundled_cli_resolution | pass | pass |
 | B02 | editor: B02_typed_and_pasted_line | pass | pass |
 | B03 | editor: B03_marker_inside_string · e2e: B03_real_marker_in_string | pass | pass |
@@ -897,7 +898,7 @@ runners.
 | C03 | cli: C03 (3 tests), a result whose Inspect implementation raises exits 1 with a bounded message · eval: C03 compile and runtime errors (10 tests, including C03 an exception carried in an exit reason shows no stack frames or arguments) · helpers: C03 invalid JSON · input: C03 rejects invalid UTF-8, read errors name the POSIX reason in words · log: a crash report whose exit reason carries an exception shows no stack frames or arguments · render: a raising Inspect implementation raises instead of printing #Inspect.Error · process: C03 invalid JSON, invalid UTF-8 bytes, raise/1, unknown local function, unknown remote function, undefined variable; C03 diagnostics are one line per problem; C03 stdin that cannot be read exits 1 with one short line; C03 the offset of an invalid byte counts the bytes of the input; C03 a result whose Inspect implementation raises exits 1 with nothing on stdout | pass | pass |
 | C04 | editor: C04_unsupported_producer_refused, C04_multiline_refused, C04_continuation_refusal_names_ctrl_c, C04_missing_cli_refused, C04_missing_elixir_refused, C04_near_miss_operator_refused, C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused, C04_direct_accept_line_refused | pass | pass |
 | C05 | editor: C05_pipeline_statuses · e2e: C05_real_pipeline_statuses · process: C07 ... pipestatus of a failing producer | pass | pass |
-| C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir, C06_real_ctrl_c_terminal_input · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143, SIGTERM before the VM starts, SIGTERM before Elixir starts | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir, C06_real_ctrl_c_terminal_input · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143, SIGTERM before the VM starts, SIGTERM before Elixir starts | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
 | C07 | editor: C07_noninteractive_source_is_noop · process: C07 explicit CLI in a zsh -f pipeline | pass | pass |
 | H2 | history: H2_event_after_expipe_line, H2_legacy_entry_plain_format, H2_legacy_entry_extended_format, H2_legacy_event_after_comment, H2_legacy_event_no_bang_hist, H2_continuations_like_stock · editor: C04_continuation_refusal_names_ctrl_c | pass | pass |
 | H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass | pass |
@@ -926,30 +927,30 @@ runners.
 | W21 | runtime.zsh: W21_real_unload_during_a_start, W21_real_unload_before_the_start_has_begun, W21_real_reload_during_a_start, W21_real_load_and_unload_cycles, W21_real_shell_ends_during_a_start · runtime_stop: W21 (12 tests) | pass | pass |
 | W22 | runtime_slow_reader: W22 (6 tests) | pass | pass |
 | W23 | runtime_cleanup: W23 (30 tests) | pass | pass |
-| W24 | runtime_build: W24 (15 tests) · client: W24 (2 tests) · install: W24 make build leaves an unchanged native client alone · editor: X_status_shows_control_characters, X_status_ends_as_in_rc1 · runtime.zsh: W24_real_another_build_is_selected, W24_real_status_compares_as_a_call_does, W24_real_plugin_of_rc1_reads_the_status, W24_real_other_shells_keep_their_runtime | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| W24 | runtime_build: W24 (15 tests) · client: W24 (2 tests) · install: W24 make build leaves an unchanged native client alone · editor: X_status_shows_control_characters, X_status_ends_as_in_rc1 · runtime.zsh: W24_real_another_build_is_selected, W24_real_status_compares_as_a_call_does, W24_real_plugin_of_rc1_reads_the_status, W24_real_other_shells_keep_their_runtime | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
 | W25 | together: W25_real_another_build, W25_real_failed_check, W25_real_status_with_everything, W25_real_nothing_left | pass | not run |
 | W18 | runtime.zsh: W18_real_exit_in_a_subshell_keeps_the_runtime, W18_real_every_real_exit_stops_the_runtime | pass | pass |
 | W13 | runtime.zsh: W13_real_history_and_editor | pass | pass |
 | W14 | runtime.zsh: W14_real_session_export · client: the conditions that rule the runtime out | pass | pass |
 | W15 | runtime.zsh: W15_real_unusual_options | pass | pass |
 | W15, `ERR` trap | runtime.zsh: W15_real_err_trap | pass | pass |
-| W16 | client_runtime: W16 client of version 2, runtime of version 3 and W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop; N code 1: a runtime that is evaluating or already replaced is not told to stop · runtime: Q of another version is refused, S and T are answered | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
-| W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (6 tests) | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| W16 | client_runtime: W16 client of version 2, runtime of version 3 and W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop; N code 1: a runtime that is evaluating or already replaced is not told to stop · runtime: Q of another version is refused, S and T are answered | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
+| W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (6 tests) | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
-| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K07_start_that_hangs_fails, K07_other_starts_keep_the_usual_limit | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31); K07 not run |
+| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K07_start_that_hangs_fails, K07_other_starts_keep_the_usual_limit | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); K07 not run |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
 | U02 | cli: U02 (4 tests) · runtime_parity: U02 suggestions show no argument and no stack trace, one-shot and warm; the one-shot launcher and the runtime agree | pass | pass |
-| U03 | cli: U03 (6 tests) · eval: U03 a hint that cannot be made is left out · process: U03 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| U03 | cli: U03 (6 tests) · eval: U03 a hint that cannot be made is left out · process: U03 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
 | U04 | cli: U04 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U05 | editor: U05_multiline_paste_names_the_single_line_rule · scan: SCAN_boundary_table | pass | pass |
 | U06 | editor: U06_key_name_refused, U06_invalid_expipe_key_binds_nothing, U06_expipe_key_off | pass | pass |
 | U07 | cli: U07 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
-| U13 | cli: U13 (7 tests) · eval: U13 (4 tests) · doc_commands: U13 the documented look at the byte offset of an error starts at that byte · runtime_parity: U13 no error of json() shows what it has read, one-shot and warm; Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
-| U14 | cli: U14 (5 tests) · one_shot_input: U14 (2 tests) · process: U14 --check with the client, with --one-shot and with the launcher alone, U14 a check does not run behind a launcher that does not know --check; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U14 a failed check keeps its status although the code directory was changed · install: U14 the launchers are installed after the compiled code · runtime_build: W24 U14 --check is not answered by a build that does not know it · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
-| U15 | cli: U15 · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
-| U16 | dbg: U16 (7 tests) · process: U16 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| U13 | cli: U13 (7 tests) · eval: U13 (4 tests) · doc_commands: U13 the documented look at the byte offset of an error starts at that byte · runtime_parity: U13 no error of json() shows what it has read, one-shot and warm; Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
+| U14 | cli: U14 (5 tests) · one_shot_input: U14 (2 tests) · process: U14 --check with the client, with --one-shot and with the launcher alone, U14 a check does not run behind a launcher that does not know --check; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U14 a failed check keeps its status although the code directory was changed · install: U14 the launchers are installed after the compiled code · runtime_build: W24 U14 --check is not answered by a build that does not know it · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
+| U15 | cli: U15 · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
+| U16 | dbg: U16 (7 tests) · process: U16 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
 
 U09 to U12 came later than the runs of the matrix. "Pass" means that the complete Zsh
 suite, 320 tests with these among them, passed on 2026-12-31: on macOS 27.2 (arm64) with Zsh 5.9.3
@@ -971,7 +972,7 @@ that were added after them: `readme`, `doc_links`, `doc_commands`, `make_tap` an
 `make-tap.sh` in `install`, all on 2026-12-30, and the test of `sh/3` in `process_case`, later
 on 2026-12-29. Tests that came with the changes after 0.1.0-rc.1, in the rows "CLI lookup and
 generated line", "Launcher", "Install" and "Homebrew tap generator", passed in the
-[run of 2026-12-31](#the-changes-together-2026-12-31), on macOS and in one Linux container.
+[run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31), on macOS and in one Linux container.
 One test of the row "Install", for `local-formula.sh`, needs a git checkout and
 ran on macOS only.
 
@@ -1026,7 +1027,8 @@ extended; `r printf` then replays it. At the end the script
 checks that one resident runtime served all five calls and that it is gone
 after `exit`. The transcript below is from macOS with the native client; the
 user id and the process ids are shown as `UID` and `PID`. In the Linux container
-with OTP 29 it was identical except for the first line
+with OTP 29 the transcript of the release candidate, which had no lines `display:` and
+`cli version:`, was identical except for the first line
 (`# zsh 5.9, Linux aarch64, locale C.UTF-8`) and these numbers.
 
 ```text
@@ -1039,7 +1041,9 @@ key: §
 cli: $SMOKE/prefix/bin/expipe
 elixir: <elixir-dir>/elixir
 accept-line: user:_expipe_accept
-session: $RUN/expipe-UID/PID-7992f2cf.sock
+display: command
+cli version: 0.1.0-rc.2.dev
+session: $RUN/expipe-UID/PID-88c5c783.sock
 runtime: not running
 demo% printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
 %{"db" => 1, "web" => 2}
@@ -1059,7 +1063,7 @@ demo% print -r -- $pipestatus
 demo% printf '{"a":1}' | expipe '|>' 'json() |> Map.keys()'
 ["a"]
 demo% expipe-zsh status | tail -n 2
-session: $RUN/expipe-UID/PID-7992f2cf.sock
+session: $RUN/expipe-UID/PID-88c5c783.sock
 runtime: running, process PID, 5 calls
 demo% exit
 # screen while the refused line was still in the editor (last 2 lines):
@@ -1247,6 +1251,13 @@ in the place of expipe: 49 tests failed, none passed. The time before it is that
 check on 2026-12-30. If only the frameworks hang and all other tests take their usual time, the
 complete run needs at most the 18 minutes of the public run and 6.5 more. Neither case has been
 run on a GitHub runner.
+
+These numbers are of the suite before the cases K03 to K06 and the tests of the display, the search and
+the choice of a key. It now has 517 tests, 65 of them in the quick run, and more configurations. The
+quick run takes about two minutes longer on the same Mac, so it stays well inside its limit. A complete
+run took 44 minutes there. A runner of GitHub needed about nine tenths of the Mac's time for the earlier quick
+run, so a complete run can be expected to take about 40 minutes, close to the limit of 45. If the frameworks
+hang as well, it would not end in time. The complete run has not been repeated on GitHub.
 
 ### Supported keymaps
 

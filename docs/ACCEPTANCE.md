@@ -914,8 +914,9 @@ later measurements show:
   whose first start is not slow on the runners, read 10 MB in 1,100 reads.
 
 What exactly takes the time on such a runner is not known: the long start has not been
-reproduced elsewhere. In that hook Powerlevel10k also starts other programs, among them
-`uname`, `who` and `git`; one of them may wait for something there. So the suite gives the first start of Oh My Zsh and Powerlevel10k in a
+reproduced elsewhere. In the trace, that hook also started `uname`, `nproc` and `git`, and a
+background process of Powerlevel10k; whether one of them waits for something on the runner was
+not tested. So the suite gives the first start of Oh My Zsh and Powerlevel10k in a
 test 30 seconds. This is a decision and not a measurement: the longest start that is known to
 have ended took less than 10 seconds, and how long the failed ones would have taken is not
 known. All other waits still have 10 seconds, also for the second start and for every key

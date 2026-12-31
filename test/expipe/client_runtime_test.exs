@@ -309,35 +309,35 @@ defmodule Expipe.ClientRuntimeTest do
   end
 
   # The client and the runtime of another version are these with another number
-  # in them, here the previous one: version 1 had no request for input.
-  test "W16 client of version 1, runtime of version 2: one-shot, and the runtime is replaced",
+  # in them, here the previous one: version 2 did not know the build.
+  test "W16 client of version 2, runtime of version 3: one-shot, and the runtime is replaced",
        %{socket: s, tmp_dir: d} do
     source = File.read!(Path.join(ProcessCase.root(), "client/expipe.c"))
-    assert [before, rest] = String.split(source, "PROTOCOL = 2,")
+    assert [before, rest] = String.split(source, "PROTOCOL = 3,")
     other = Path.join(d, "expipe-other")
-    File.write!(other <> ".c", [before, "PROTOCOL = 1,", rest])
+    File.write!(other <> ".c", [before, "PROTOCOL = 2,", rest])
     [cc | cc_args] = System.get_env("CC", "cc") |> String.split()
     assert {_, 0} = System.cmd(cc, cc_args ++ ["-std=c99", "-o", other, other <> ".c"])
 
-    mismatch(s, d, start_runtime(s), other, "supported: 2")
+    mismatch(s, d, start_runtime(s), other, "supported: 3")
   end
 
-  test "W16 client of version 2, runtime of version 1: one-shot, and the runtime is replaced",
+  test "W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced",
        %{socket: s, tmp_dir: d} do
     source = File.read!(Path.join(ProcessCase.root(), "lib/expipe/runtime/protocol.ex"))
-    assert [before, rest] = String.split(source, "@version 2\n")
+    assert [before, rest] = String.split(source, "@version 3\n")
     ebin = Path.join(d, "ebin")
     File.cp_r!(ProcessCase.ebin(), ebin)
     file = Path.join(d, "protocol.ex")
-    File.write!(file, [before, "@version 1\n", rest])
+    File.write!(file, [before, "@version 2\n", rest])
 
     # In a VM of its own: this one keeps its module.
     assert {_, 0} =
              System.cmd("elixirc", ["-o", ebin, file], env: [{"ERL_LIBS", nil}], cd: d)
 
     old = start_runtime(s, [{"EXPIPE_EBIN", ebin}])
-    assert %{"protocol" => "1"} = status(s)
-    mismatch(s, d, old, ProcessCase.launcher(), "supported: 1")
+    assert %{"protocol" => "2"} = status(s)
+    mismatch(s, d, old, ProcessCase.launcher(), "supported: 2")
   end
 
   defp mismatch(s, d, old, client, message) do
@@ -374,7 +374,7 @@ defmodule Expipe.ClientRuntimeTest do
     )
 
     assert %{status: 0, out: "ABC\n", err: ""} = result
-    assert %{"requests" => "1", "os_pid" => new, "protocol" => "2"} = status(s)
+    assert %{"requests" => "1", "os_pid" => new, "protocol" => "3"} = status(s)
     assert new != old
 
     # And it stays: the call after that is warm.

@@ -2,7 +2,7 @@
 
 This document describes the resident runtime: a BEAM that stays alive for one
 shell session, and the protocol a client uses to have it evaluate an
-expression. The protocol version is **2**. The runtime side is implemented in
+expression. The protocol version is **3**. The runtime side is implemented in
 `lib/expipe/runtime.ex` and `lib/expipe/runtime/`, the launcher is
 `libexec/expipe-runtime`.
 
@@ -87,6 +87,10 @@ then give up at once: a call runs one-shot, `expipe --runtime start` exits 1, an
 marker is left. A VM launched without the variable, by calling the launcher directly,
 does not look at the lock file. The variable is internal and not visible to expressions.
 
+In the same way the client passes the id of its build in `EXPIPE_START_BUILD`. The VM serves
+only requests with that id; see [builds](#builds). A VM launched without the variable takes
+requests of any build.
+
 A failed attempt leaves the marker `SOCKET.nostart`. While it is less than 60
 seconds old, calls go one-shot without another attempt. `expipe --runtime
 start`, which the plugin runs when its key is pressed, ignores the marker. A
@@ -157,7 +161,7 @@ The client sends the first frame. Its payload starts with the magic `XP` and a
 
 | Type | Payload after magic and version | Meaning |
 | --- | --- | --- |
-| `Q` | cwd: bytes32, argc: u32, argc × bytes32, envc: u32, envc × bytes32 | Evaluate. The arguments are those of the one-shot CLI, the environment entries have the form `NAME=value`. |
+| `Q` | build: bytes32, cwd: bytes32, argc: u32, argc × bytes32, envc: u32, envc × bytes32 | Evaluate. The arguments are those of the one-shot CLI, the environment entries have the form `NAME=value`. |
 | `S` | none | Status. |
 | `T` | none | Terminate: accept nothing new, let a running request finish, exit. |
 
@@ -184,27 +188,56 @@ The runtime closes the connection after `N` and `I`.
 | 4 | the runtime is stopping, also because its files on disk have changed |
 | 5 | malformed request |
 | 6 | limit exceeded; reserved, not sent by this version |
+| 7 | the client belongs to another build of expipe |
 
 `I` contains `protocol`, `version`, `os_pid`, `started_at` (Unix seconds),
 `uptime_ms`, `requests` (completed), `busy` (0 or 1), `idle_timeout_s`,
 `memory_bytes`, `atom_count`, `atom_limit`, `max_requests`, `max_memory_mb`,
-`max_atoms`, `session_pid` if a shell is watched, and `stopping=1` once the VM is
-ending. Readers must ignore unknown
-keys. `S` and `T` are answered while an expression runs.
+`max_atoms`, `session_pid` if a shell is watched, `ebin` (the directory of the compiled
+code, missing if its name has a line feed), and `stopping=1` once the VM is
+ending. Readers must ignore unknown keys and split a line at its first `=`. `S` and `T` are answered while an expression runs.
 
 ### Versions
 
 `S` and `T` keep their meaning in every version. A runtime answers them for any
 version number and ignores additional payload. Only `Q` is checked. A client
-that gets `N` with code 1 uses one-shot for this call and sends `T` on a new
-connection, so that the next call starts a matching runtime. No version is
+that gets `N` with code 1 uses one-shot for this call and makes room for a matching
+runtime, which the next call starts: it asks for the status on a new connection, and
+unless that says `busy=1` or the client's own `protocol`, it sends `T` on another one. A
+busy runtime is left alone because `T` can end a request that has blocked the file server
+([lifecycle](#lifecycle)); a later call finds it idle. A client of version 2 sends `T`
+without asking. No version is
 translated into another: a runtime that never sent `R` would leave a client of
 version 2 waiting, and a client of version 1 does not know the frame.
 
 | Version | Difference |
 | --- | --- |
 | 1 | The client sent standard input as soon as it had `A`, whether or not the runtime needed it. Never released. |
-| 2 | The runtime asks for standard input with `R`. |
+| 2 | The runtime asks for standard input with `R`. Used by 0.1.0-rc.1. |
+| 3 | `Q` begins with the id of the client's build, and there is the code 7. |
+
+### Builds
+
+Two builds of expipe can speak the same protocol and have the same version number. So `Q`
+names the build of the client, and the runtime compares it with the one that it was started
+with. The id is device and inode, in hexadecimal digits with a hyphen between them, of the
+client's own file. If that file has several hard links, or `EXPIPE_EBIN` or `EXPIPE_LIBEXEC`
+is set, it is that of the directory with the compiled code that the client's launchers would
+run: `$EXPIPE_EBIN`, `<libexec>/../ebin` or `<libexec>/../_build/prod/lib/expipe/ebin`, or
+`<libexec>` itself if there is none of them. The runtime only compares the bytes.
+
+If the ids differ, the runtime answers `N` with code 7 instead of giving the slot to the
+request. Nothing was read or evaluated, so the client runs one-shot, with its own build.
+
+- If no request holds the slot or waits for the warm-up, the runtime stops, and its socket is
+  gone before the client has the answer. The next call starts a runtime of its own build. The
+  client sends no `T`, which could reach that new runtime.
+- Otherwise the runtime stays as it is, and the request finishes, however long it takes. The
+  next call of another build that finds it idle ends it.
+
+`make build` and `make install` write a new client, so they change the id as well. New
+compiled code next to the same client does not; the runtime notices that by itself, see
+[lifecycle](#lifecycle).
 
 ## After acceptance
 
@@ -366,6 +399,7 @@ The VM stops accepting and ends
 - when no request arrived for the idle timeout; `S` does not count;
 - when the shell it serves no longer exists (checked every `EXPIPE_SESSION_CHECK`
   seconds); a running request finishes first, unless its client has gone as well;
+- when a client of [another build](#builds) asks for an evaluation and no request is running;
 - when a directory with the code of its Elixir, Erlang or expipe was changed. It looks when
   a request arrives, which it then refuses with code 4, and after a call that
   failed. Such a call gets no `X`: the runtime sends an explanation as `E` and

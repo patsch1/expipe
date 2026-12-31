@@ -187,9 +187,8 @@ result is right; only the call after it is slow.
 
 **A call behaves as if something old were still there.** State in the VM lasts
 until the runtime ends. `expipe --runtime stop` gives the next call a new one.
-The same helps if another version still answers after `EXPIPE_BIN` or `PATH` was changed
-([why](INSTALL.md#which-cli-the-plugin-uses)), or after an upgrade that
-[left the old version in place](INSTALL.md#shells-that-are-open).
+A runtime of another build does not answer any more after `EXPIPE_BIN` or `PATH` was changed;
+the exception is a [selected 0.1.0-rc.1](#another-build-is-selected-while-a-runtime-is-running).
 After a crash the socket file can remain; the next call replaces it.
 
 **"expipe: the resident runtime has not stopped yet", or `runtime: not answering` in
@@ -247,6 +246,7 @@ expipe: one-shot: the runtime directory is open to other users
 | `the runtime closed the connection`, `the runtime refused the request (code 4): ...` | The runtime was just ending, for example after Ctrl+C. A later call starts a new one |
 | `the runtime refused the request (code 2): ...` | It evaluates another call, or cleans up after one that was stopped with Ctrl+C |
 | `the runtime refused the request (code 1): ...` | Client and runtime are from versions that do not fit together. If it comes again, run `expipe --runtime stop` |
+| `the runtime refused the request (code 7): ...` | It belongs to [another build of expipe](#another-build-is-selected-while-a-runtime-is-running). If it was idle, it has ended, and the next call starts a new one |
 | `the runtime refused the request (code 3): ...` | The text says what the runtime could not take over, for example a directory that it cannot enter or an exported variable that is not valid UTF-8. Such a variable makes every call of the shell run one-shot |
 
 Other reasons name a system call and its error, such as `connect: ...` or `fork: ...`.
@@ -356,22 +356,31 @@ its own; the others are in the lists.
 
 #### Another build is selected while a runtime is running
 
-If `EXPIPE_BIN` or `PATH` selects another build of expipe while the resident runtime of the
-shell is running, that runtime goes on answering with the build it was started from. There is
-no message, because the client and the runtime compare only the version of their protocol.
+If `EXPIPE_BIN`, `PATH` or an upgrade selects another build of expipe while the resident
+runtime of the shell is running, that runtime does not answer the calls of the new one. The
+next call runs one-shot, with the selected build, and the old runtime ends; the call after it
+starts a new runtime. Both take as long as a first call. This also works for two builds with
+the same version number. What is left:
 
-- **How to recognize it:** `expipe --version` prints the version of the running build, and
-  `expipe --one-shot --version` that of the selected one. The line `version=` of
-  `expipe --runtime status` shows the running one, too. Two builds with the same version
-  number cannot be told apart this way. `expipe-zsh status` names the selected CLI and says
-  nothing about the difference.
-- **What to do:** run `expipe --runtime stop` after the switch. The next call starts the
-  selected build. If `expipe` is not on `PATH`, use the path in the line `cli:` of
-  `expipe-zsh status`.
+- While the old runtime is still evaluating, for example in the background, it is not
+  interrupted. Calls of the selected build run one-shot until a call finds it idle.
+- If you use two builds in turn in one shell, they replace each other's runtime each time, and
+  the calls stay slow. Use a shell for each build.
+- 0.1.0-rc.1 does not tell builds apart. Between it and a later build the switch works in both
+  directions, but if 0.1.0-rc.1 is selected while a later build is evaluating an expression that
+  waits for a file, such as a FIFO, that call can end with status 69. Between two
+  copies of 0.1.0-rc.1 the old one goes on answering.
+- Another Elixir or Erlang on `PATH` is not another build of expipe: a running runtime keeps
+  the one it was started with.
 
-A new build in the same place, by `make build` or `make install`, is noticed. More about both
-cases: [which CLI the plugin uses](INSTALL.md#which-cli-the-plugin-uses) and
-[shells that are open](INSTALL.md#shells-that-are-open).
+**How to see it:** `expipe-zsh status` shows the version of the selected CLI and that of the
+running runtime, and a warning if they are of different builds. To switch at once, run the
+command that it prints, `CLI --runtime stop`; then already the next call starts the new
+runtime. `EXPIPE_DEBUG=1` shows the refusal
+([why a call runs one-shot](#why-a-call-runs-one-shot)).
+
+A new build in the same place, by `make build` or `make install`, is
+[noticed as well](INSTALL.md#shells-that-are-open).
 
 #### The runtime ends some seconds after its shell
 

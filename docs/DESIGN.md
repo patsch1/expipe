@@ -665,6 +665,47 @@ that has only begun), reacting only to a failure (the first call after each upgr
 be lost), and following `PATH` to a new version whose files lie next to the old ones (the
 old one works, and the search would have to run for each call).
 
+**When another build is selected.** `EXPIPE_BIN`, `PATH` or a stable link of a package manager
+can lead to another build while the runtime of the old one is there. Until 0.1.0-rc.1 the old
+one went on answering, also `expipe --version`. Now the client says in its request which build it
+belongs to, and a runtime of another build refuses it, as it refuses another protocol version:
+the call runs one-shot with the selected build, and the old runtime ends if it is idle. The
+version of the protocol had to change for that, which is also what makes 0.1.0-rc.1 and later
+builds notice each other, in both directions.
+
+- *What a build is.* The file of the native client, by device and inode: each installation and
+  each checkout has its own. The version number is the same in two checkouts or in two states of
+  one. A path would need the same normalization on both sides; the inode is the same through
+  every link. The client computes the id for the runtime that it starts and for each request with
+  the same code, so the two cannot differ for one build because Erlang or the launcher writes
+  a path or a number in another way. Such a difference would make every call slow. If only the
+  compiled code changes, the look at the directories, above, covers that.
+- *Why not the directory with the compiled code,* which is what counts? To find it, the client
+  has to resolve its own path and that of the launcher, which it otherwise does only for a
+  one-shot call or a start. That made a warm call 0.06 to 0.07 ms longer. The client does so only if its file
+  has several hard links, because a package manager can join equal files of two builds that way,
+  and if variables for tests select other code.
+- *Who compares.* The process that would evaluate, in the step in which it gives away its slot.
+  So there is no moment between the check and the call, no file that can be out of date, and
+  no additional connection. A warm call costs the client one system call more
+  ([measured](ACCEPTANCE.md#cost-of-the-build-id-w24-2026-12-31)); no VM is started to ask for a
+  version.
+- *A running request.* A runtime that is told to stop finishes its request, but not one that
+  has blocked the file server for 3 seconds, because nobody could reach that VM later. Another
+  build being selected is no reason to end a request, so a busy runtime only refuses.
+- *Two builds in turn* replace each other's runtime again and again. Each call is then about as
+  slow as one-shot, and right. Rejected: a runtime for each build, because each costs memory
+  until its idle timeout and the plugin would have to stop them all.
+- *Limit:* the client of 0.1.0-rc.1 still tells a busy runtime of a later build to stop.
+
+| Alternative | Reason against it |
+| --- | --- |
+| Compare the version numbers | Misses two builds with the same number, which is the usual case in development |
+| A hash of the compiled files, or an id written by the build | Reading or shipping one more file; a copy of a build would count as the same, although one of the two can change |
+| The runtime leaves its id in a file beside the socket, and the client compares before it connects | No new protocol version, but the file can belong to another VM than the one that answers, and a client of 0.1.0-rc.1 would not look at it |
+| Ask for the status before every request | One more connection for each call |
+| Only show the difference in `expipe-zsh status` | The wrong build goes on answering until somebody looks |
+
 **A failed start.** Without a memory of it, every call would wait for the start
 timeout before it runs one-shot. The marker `SOCKET.nostart` makes that happen
 once a minute at most.

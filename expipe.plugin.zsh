@@ -923,7 +923,7 @@ _expipe_unload() {
   unfunction expipe-zsh _expipe_insert _expipe_term _expipe_literal _expipe_bind _expipe_unbind \
     _expipe_unload _expipe_cli _expipe_which _expipe_lower \
     _expipe_mark _expipe_isearch _expipe_recall _expipe_finish \
-    _expipe_status _expipe_warm _expipe_manage _expipe_prewarm \
+    _expipe_status _expipe_build _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete 2>/dev/null
   # The only function that stays. A user's widget can have taken its name from
@@ -944,17 +944,50 @@ _expipe_unload() {
   fi
 }
 
+# The compiled code that the CLI $1 runs, found as its launchers find it: REPLY is
+# the version, reply[1] the directory. Reads files and runs nothing. What a script
+# other than the one-shot launcher runs is not known.
+_expipe_build() {
+  local info= c= dir base=${1:A:h:h}
+  REPLY=unknown reply=()
+  [[ -r $1 ]] && read -rk 2 -u 0 c < $1 || :
+  [[ -n $c && ( $c != '#!' || ${1:A:t} == expipe-oneshot ) ]] || return 0
+  # The native client is in bin, the one-shot launcher in libexec.
+  local -a dirs=($base/lib/expipe/ebin $base/ebin $base/_build/prod/lib/expipe/ebin)
+  [[ -z $EXPIPE_EBIN ]] || dirs=($EXPIPE_EBIN)
+  for dir in $dirs; do
+    [[ -f $dir/expipe.app && -r $dir/expipe.app ]] || continue
+    reply=($dir) info=$(<$dir/expipe.app)
+    [[ $info != *'{vsn,'*'"'*'"'* ]] || REPLY=${${${info#*'{vsn,'}#*\"}%%\"*}
+    return 0
+  done
+}
+
 # The session lines of `expipe-zsh status`; the only place that asks the VM.
 _expipe_status() {
-  local info
+  local info cli version
   _expipe_cli || REPLY=
-  if ! _expipe_warm "$REPLY"; then
+  cli=$REPLY
+  _expipe_build "$cli"
+  version=$REPLY
+  local -a code=($reply)
+  print -r -- "cli version: $version"
+  if ! _expipe_warm "$cli"; then
     print -r -- "session: off ($_expipe_cold)"; return
   fi
   print -r -- "session: $_expipe_socket"
   if info=$($_expipe_client --runtime status 2>/dev/null); then
-    local -A i=(${(@s:=:)${(f)info}})
+    local -A i
+    local line
+    for line in ${(f)info}; do i[${line%%=*}]=${line#*=}; done
     print -r -- "runtime: running, process ${i[os_pid]}, ${i[requests]} calls"
+    print -r -- "runtime version: ${i[version]:-unknown}"
+    # An older runtime does not name its directory: then only the version counts.
+    if [[ -n ${i[version]} && $version != unknown && ${i[version]} != $version ]] ||
+       [[ -n ${i[ebin]} && $#code != 0 && ! ${i[ebin]} -ef $code[1] ]]; then
+      print -r -- "warning: the runtime belongs to another build than the CLI${i[ebin]:+: ${i[ebin]}}"
+      print -r -- "  to end it, so that the next call starts the selected build: ${(q-)cli} --runtime stop"
+    fi
   elif [[ $info != 'not running' ]]; then
     print -r -- "runtime: not answering"
   else

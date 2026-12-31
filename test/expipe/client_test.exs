@@ -72,19 +72,34 @@ defmodule Expipe.ClientTest do
       # A small environment of its own: a failure must not print the real one.
       script = ~S"""
       printf 'a\nb' | env -i MARK='x=y
-       z' EMPTY= PATH=/usr/bin:/bin EXPIPE_SOCKET="$EXPIPE_SOCKET" "$C" "$@"
+       z' EXPIPE_EBIN="$EXPIPE_EBIN" EMPTY= PATH=/usr/bin:/bin EXPIPE_SOCKET="$EXPIPE_SOCKET" "$C" "$@"
       """
 
       r = run(ctx, script, args)
       assert r == %{status: 0, out: "out put\n", err: "err\n"}
 
       assert_received {:request, request}
-      assert request.version == 2
+      assert request.version == 3
+      # EXPIPE_EBIN names the directory of the compiled code.
+      stat = File.stat!(Expipe.ProcessCase.ebin())
+
+      assert request.build ==
+               String.downcase(
+                 Integer.to_string(stat.major_device, 16) <>
+                   "-" <> Integer.to_string(stat.inode, 16)
+               )
+
       assert request.cwd == File.cd!(Path.join(ctx.dir, "work"), &File.cwd!/0)
       assert request.args == args
 
       assert Enum.sort(request.env) ==
-               ["EMPTY=", "EXPIPE_SOCKET=#{ctx.socket}", "MARK=x=y\n z", "PATH=/usr/bin:/bin"]
+               [
+                 "EMPTY=",
+                 "EXPIPE_EBIN=#{Expipe.ProcessCase.ebin()}",
+                 "EXPIPE_SOCKET=#{ctx.socket}",
+                 "MARK=x=y\n z",
+                 "PATH=/usr/bin:/bin"
+               ]
 
       assert_received {:input, "a\nb"}
 
@@ -468,7 +483,7 @@ defmodule Expipe.ClientTest do
         reply(s, <<"N", String.to_integer(code), "no\e[1m thanks\n">>)
       end)
 
-      for {code, n} <- Enum.with_index(2..6, 1) do
+      for {code, n} <- Enum.with_index(2..7, 1) do
         script = ~S(printf abc | "$C" x "$1")
 
         assert run(ctx, script, ["#{code}"]) ==
@@ -503,8 +518,40 @@ defmodule Expipe.ClientTest do
                err: "expipe: one-shot: the runtime refused the request (code 1): supported: 9\n"
              }
 
-      assert_received {:next, <<"TXP", 2::16>>}
+      assert_received {:next, <<"TXP", 3::16>>}
       assert count(ctx, "oneshot") == 1
+    end
+
+    # T could end a request that waits for a file, and a runtime of the client's own
+    # version was started by another call since.
+    test "N code 1: a runtime that is evaluating or already replaced is not told to stop", ctx do
+      test = self()
+
+      runtime(ctx, fn s ->
+        case receive_frame(s) do
+          "Q" <> _ ->
+            reply(s, <<"N", 1, "supported: 9">>)
+
+          <<type, _::binary>> ->
+            send(test, {:next, <<type>>})
+            reply(s, "I" <> File.read!(Path.join(ctx.dir, "work/info")))
+        end
+      end)
+
+      for {info, asked} <- [
+            {"protocol=9\nbusy=1\n", ["S"]},
+            {"protocol=3\nbusy=0\n", ["S"]},
+            {"protocol=9\nbusy=0\nmax_atoms=1\n", ["S", "T"]},
+            {"", ["S", "T"]}
+          ] do
+        File.write!(Path.join(ctx.dir, "work/info"), info)
+
+        assert run(ctx, ~S(printf abc | "$C" x)) ==
+                 %{status: 0, out: "one-shot [x] abc", err: ""}
+
+        for type <- asked, do: assert_received({:next, ^type})
+        refute_received {:next, _}
+      end
     end
 
     test "a closed connection, malformed and unexpected replies", ctx do
@@ -915,7 +962,7 @@ defmodule Expipe.ClientTest do
   describe "--runtime" do
     test "status prints the info block, whatever the calling process is", ctx do
       runtime(ctx, fn s ->
-        <<"SXP", 2::16>> = receive_frame(s)
+        <<"SXP", 3::16>> = receive_frame(s)
         reply(s, "Iprotocol=2\nbusy=0\n")
       end)
 
@@ -971,7 +1018,7 @@ defmodule Expipe.ClientTest do
       assert run(ctx, ~S("$C" --runtime stop; echo $?; [ -e "$EXPIPE_SOCKET" ] && echo there)).out ==
                "0\n"
 
-      assert_received {:frame, <<"TXP", 2::16>>}
+      assert_received {:frame, <<"TXP", 3::16>>}
       assert File.ls!(Path.join(ctx.dir, "rt")) == []
     end
 
@@ -1019,7 +1066,7 @@ defmodule Expipe.ClientTest do
       assert time in 4_900_000..9_000_000
       assert File.exists?(ctx.socket)
       # One at the beginning, and one when it looks whether the runtime is still there.
-      for _ <- 1..2, do: assert_received({:frame, <<"TXP", 2::16>>})
+      for _ <- 1..2, do: assert_received({:frame, <<"TXP", 3::16>>})
       refute_received {:frame, _}
     end
 
@@ -1100,12 +1147,12 @@ defmodule Expipe.ClientTest do
   end
 
   defp request(socket) do
-    <<"QXP", version::16, n::32, cwd::binary-size(n), argc::32, rest::binary>> =
-      receive_frame(socket)
+    <<"QXP", version::16, b::32, build::binary-size(b), n::32, cwd::binary-size(n), argc::32,
+      rest::binary>> = receive_frame(socket)
 
     {args, <<envc::32, rest::binary>>} = take(argc, rest)
     {env, ""} = take(envc, rest)
-    %{version: version, cwd: cwd, args: args, env: env}
+    %{version: version, build: build, cwd: cwd, args: args, env: env}
   end
 
   defp take(count, rest) do

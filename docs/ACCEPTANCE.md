@@ -148,6 +148,7 @@ and "one-shot" are defined in [SPEC section 6](SPEC.md#6-resident-runtime).
 | W21 | Hold the boot of the runtime; meanwhile press the key and unload, interrupt the first call with Ctrl+C and unload, unload after the start timeout, unload before the client of the key has taken the lock, load and unload three times, end the shell with end of input and with a hangup, run `expipe --runtime stop`. Unload, load again and call at once | Unload does not wait. Lock file and marker are gone before the boot goes on; the VM then ends without having served, and no VM and no file is left. A call that waited for that start runs one-shot. The new session is served by its own VM, which stays, whichever of the two boots first. Without a stop, the VM of an interrupted or slow start serves the next call. |
 | W22 | Pause the reader of a call until the call is over and the last of its output waits in the VM. Then let the VM end: the call left a process behind or the file server blocked, was the last one allowed, the idle timeout passes, the shell is killed, `expipe --runtime stop` runs. Wait 9 seconds and go on reading. Also end the client instead, send SIGTERM, keep a silent connection open | All output arrives, with status 0. `stop` returns at once, and the next call meanwhile has its own VM, whose files stay. The old VM ends as soon as the client has everything or is gone, and at once on SIGTERM. A silent connection does not keep it for longer than before |
 | W23 | Let an expression finish and leave an output device suspended, replaced or in a request that does not end; let it kill its own evaluation as well. Keep the client, end it, run `expipe --runtime stop`, end the shell. Also let the cleanup wait for a reader that pauses for 6.5 seconds, a stopped client, output that comes now and then, a silent log and a VM that was stopped for 4 seconds. Block an output device, the process that keeps the arguments, the code server or the file server between two calls and make the second | Stuck: the VM ends about 3 seconds later, the call has its output and exits 69, no file stays, and the next call has a new VM. The second call does not run its expression and exits 69 without reading its input; with the file server blocked it runs one-shot. Waiting: all output arrives with status 0, and the VM stays unless it was told to end or a process was left behind. When the client leaves, the slot is free at once |
+| W24 | Select another build while the runtime of the first is there: another prefix with the same version, with another version, there and back, a stable link that leads to a new directory; by `EXPIPE_BIN` and by `PATH`. Do so with a runtime that is idle, that evaluates an expression which waits for a FIFO for 4 seconds, with four calls at once, and with both builds in one pipeline. Let the clients of two builds be one file with two hard links. Reach one build through several links | No call is evaluated by the other build, each is evaluated once, and one that needs no input leaves it to the next program. The idle runtime is gone after the first call, the next one starts a new one. The waiting call ends normally. Through links the runtime stays. Another shell keeps its runtime. `expipe-zsh status` shows both versions and a warning only while the builds differ. |
 | W18 | With a warm runtime, call `exit` in a subshell, a command or process substitution, a function's subshell, a background job, a coprocess, a forked part of a pipeline and a child `zsh`. Then end the shell itself: `exit` in a function, a trap or the last part of a pipeline, end of input, `logout` after `exec zsh` | After each subshell the same VM serves the next call. Each real exit stops the VM through the exit hook; VM, socket and lock file are gone. `exec zsh` keeps the VM. |
 | W13 | Repeat the history, recall, replay, refusal and quoting cases with a live VM | As in sections B, H and N. |
 | W14 | Load the plugin with an inherited session, without a usable session, with unusual base directories, and after `exec zsh` | The export rules and the off reasons of SPEC section 6. Loading writes no file. |
@@ -605,12 +606,13 @@ each of these runs.
 | W21 | runtime.zsh: W21_real_unload_during_a_start, W21_real_unload_before_the_start_has_begun, W21_real_reload_during_a_start, W21_real_load_and_unload_cycles, W21_real_shell_ends_during_a_start · runtime_stop: W21 (12 tests) | pass | pass |
 | W22 | runtime_slow_reader: W22 (6 tests) | pass | pass |
 | W23 | runtime_cleanup: W23 (30 tests) | pass | pass |
+| W24 | runtime_build: W24 (10 tests) · runtime.zsh: W24_real_another_build_is_selected, W24_real_other_shells_keep_their_runtime | pass | pass |
 | W18 | runtime.zsh: W18_real_exit_in_a_subshell_keeps_the_runtime, W18_real_every_real_exit_stops_the_runtime | pass | pass |
 | W13 | runtime.zsh: W13_real_history_and_editor | pass | pass |
 | W14 | runtime.zsh: W14_real_session_export · client: the conditions that rule the runtime out | pass | pass |
 | W15 | runtime.zsh: W15_real_unusual_options | pass | pass |
 | W15, `ERR` trap | runtime.zsh: W15_real_err_trap | pass | pass |
-| W16 | client_runtime: W16 client of version 1, runtime of version 2 and W16 client of version 2, runtime of version 1: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop · runtime: Q of another version is refused, S and T are answered | pass | pass |
+| W16 | client_runtime: W16 client of version 2, runtime of version 3 and W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop; N code 1: a runtime that is evaluating or already replaced is not told to stop · runtime: Q of another version is refused, S and T are answered | pass | pass |
 | W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (4 tests) | pass | pass |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
@@ -1105,6 +1107,22 @@ No clear difference. Only the first call is outside the range of the two copies,
 in 18 samples, while the start alone shows nothing. Not measured on Linux. A later change
 made `expipe-zsh unload` slower: without a runtime it now takes about 4 ms, see
 [below](#cost-of-the-release-candidate-2026-12-29).
+
+#### Cost of the build id (W24, 2026-12-31)
+
+Paired, client process only: the builds without the build id (before) and with it in turn, the
+first one twice as noise control; `String.length()` with empty input, 3 rounds of 1,500 calls
+per build. macOS 27.2, Apple M1 Pro, Elixir 1.20.5 / OTP 29, load average about 6. Medians, and
+the medians of the paired differences:
+
+| Case | Before | Second copy | Id from the client's file | Id from the directory of the code, rejected |
+| --- | --- | --- | --- | --- |
+| warm call, client process | 3.16 to 3.32 ms | -0.003 to +0.013 ms | +0.029 to +0.044 ms | +0.056 to +0.069 ms |
+
+A warm call takes about 1 % longer. That is more than the noise of this measurement, but p95
+moved less than between two rounds, and the interactive benchmark (3 rounds of 60 calls per
+build, in turn) shows no difference: the medians of the case `upcase` were 9.5 to 11.9 ms before
+and 11.0 to 12.0 ms after, those of `a11` 6.5 to 7.3 ms and 6.9 to 7.4 ms. Not measured on Linux.
 
 #### Cost of the release candidate (2026-12-29)
 

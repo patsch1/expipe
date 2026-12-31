@@ -66,7 +66,7 @@
 extern char **environ;
 
 enum {
-    PROTOCOL = 2,
+    PROTOCOL = 3,
     MAX_PAYLOAD = EXPIPE_MAX_PAYLOAD,
     MAX_DATA = 64 * 1024, /* of a D frame */
     MAX_INFO = 32 * 1024, /* of an I frame; far above its real size */
@@ -82,6 +82,7 @@ enum {
     START_MAX_S = 3600,
     COOLDOWN_S = 60,      /* after a failed start, calls do not try again */
     START_ID = 64,        /* room for the id of a start */
+    BUILD_ID = 40,        /* room for the id of a build */
     RETRY_MS = 2,         /* between two connection attempts */
     STALE_TRIES = 5,      /* refused connections before a socket is stale */
     STALE_RETRY_MS = 10
@@ -256,6 +257,70 @@ static bool find_launcher(const char *argv0, const char *name,
             return true;
     }
     return false;
+}
+
+/* The file of the running executable, without resolving its path. */
+static bool executable_stat(struct stat *st)
+{
+#if defined(__APPLE__)
+    char raw[PATH_MAX];
+    uint32_t size = sizeof raw;
+
+    return _NSGetExecutablePath(raw, &size) == 0 && stat(raw, st) == 0;
+#elif defined(__linux__)
+    return stat("/proc/self/exe", st) == 0;
+#else
+    (void)st;
+    return false;
+#endif
+}
+
+static bool is_set(const char *name)
+{
+    const char *value = getenv(name);
+
+    return value != NULL && value[0] != '\0';
+}
+
+/* Which build of expipe this client belongs to: device and inode of its own
+ * file, which every build has for itself and which is the same through every
+ * link. This is part of each call, so it is one stat. Two cases need more:
+ * a file with several hard links, because a package manager may have joined
+ * equal clients of two builds, and variables that select other code. Then it
+ * is the directory with the compiled code that the launchers would run, or
+ * the launchers' own if there is none. New code beside the same client is
+ * noticed by the runtime itself. The empty id is that of no runtime. */
+static const char *build_id(const char *argv0)
+{
+    static const char *const places[] = { "/../ebin",
+                                          "/../_build/prod/lib/expipe/ebin",
+                                          "" };
+    static char id[BUILD_ID];
+    char launcher[PATH_MAX], libexec[PATH_MAX], dir[PATH_MAX];
+    struct stat st;
+    bool found = false;
+    size_t i;
+    int n;
+
+    if (is_set("EXPIPE_EBIN")) {
+        found = stat(getenv("EXPIPE_EBIN"), &st) == 0;
+    } else if (!is_set("EXPIPE_LIBEXEC") && executable_stat(&st) &&
+               st.st_nlink == 1) {
+        found = true;
+    } else if (find_launcher(argv0, "expipe-runtime", launcher) &&
+               realpath(launcher, libexec) != NULL) {
+        *strrchr(libexec, '/') = '\0';
+        for (i = 0; !found && i < sizeof places / sizeof places[0]; i++) {
+            n = snprintf(dir, sizeof dir, "%s%s", libexec, places[i]);
+            found = n > 0 && (size_t)n < sizeof dir && stat(dir, &st) == 0;
+        }
+    }
+    id[0] = '\0';
+    if (found)
+        (void)snprintf(id, sizeof id, "%llx-%llx",
+                       (unsigned long long)st.st_dev,
+                       (unsigned long long)st.st_ino);
+    return id;
 }
 
 /* Replaces this process with the one-shot launcher. ARGV[0] is overwritten;
@@ -555,7 +620,8 @@ static void drop_descriptors(void)
     }
 }
 
-static pid_t spawn_runtime(char *launcher, char *path, const char *id)
+static pid_t spawn_runtime(char *launcher, char *path, const char *id,
+                           const char *build)
 {
     static char start[] = "start";
     char *const args[] = { launcher, start, path, NULL };
@@ -566,7 +632,8 @@ static pid_t spawn_runtime(char *launcher, char *path, const char *id)
         (void)setsid();
         drop_descriptors();
         restore_sigpipe();
-        if (setenv("EXPIPE_START_ID", id, 1) == 0)
+        if (setenv("EXPIPE_START_ID", id, 1) == 0 &&
+            setenv("EXPIPE_START_BUILD", build, 1) == 0)
             (void)execv(launcher, args);
         _exit(EXIT_NOT_FOUND);
     }
@@ -677,7 +744,7 @@ static bool start_runtime(const char *argv0, const char *path, bool asked)
         goto done;
     }
     memcpy(socket_name, path, strlen(path) + 1);
-    pid = spawn_runtime(launcher, socket_name, id);
+    pid = spawn_runtime(launcher, socket_name, id, build_id(argv0));
     if (pid < 0) {
         because("fork: %s", strerror(errno));
         result = UNUSABLE;
@@ -872,7 +939,8 @@ static bool is_variable(const char *entry)
 }
 
 /* The Q frame for ARGS, in memory from malloc. NULL if there is none. */
-static unsigned char *build_request(char **args, size_t *frame_size)
+static unsigned char *build_request(const char *build, char **args,
+                                    size_t *frame_size)
 {
     char cwd[PATH_MAX];
     unsigned char *frame, *to;
@@ -885,7 +953,7 @@ static unsigned char *build_request(char **args, size_t *frame_size)
         because("the working directory has no path");
         return NULL;
     }
-    fits = grow(&total, 4 + strlen(cwd));
+    fits = grow(&total, 4 + strlen(build)) && grow(&total, 4 + strlen(cwd));
     for (i = 0; fits && args[i] != NULL; i++, argc++)
         fits = grow(&total, 4) && grow(&total, strlen(args[i]));
     for (i = 0; fits && environ != NULL && environ[i] != NULL; i++)
@@ -904,7 +972,8 @@ static unsigned char *build_request(char **args, size_t *frame_size)
     }
     put_header(frame, 'Q', total);
     put_magic(frame + HEADER);
-    to = put_bytes(frame + HEADER + 4, cwd);
+    to = put_bytes(frame + HEADER + 4, build);
+    to = put_bytes(to, cwd);
     put32(to, argc);
     to += 4;
     for (i = 0; i < argc; i++)
@@ -1055,6 +1124,43 @@ static int relay(const unsigned char *data, size_t left)
     }
 }
 
+/* Whether the info block of SIZE bytes has this line. */
+static bool info_has(size_t size, const char *line)
+{
+    const char *at = (const char *)conn.in + conn.pos, *end = at + size, *stop;
+    size_t length = strlen(line);
+
+    for (; at < end; at = stop + 1) {
+        stop = memchr(at, '\n', (size_t)(end - at));
+        if (stop == NULL)
+            stop = end;
+        if ((size_t)(stop - at) == length && memcmp(at, line, length) == 0)
+            return true;
+        if (stop == end)
+            break;
+    }
+    return false;
+}
+
+/* Stops a runtime of another protocol version, so that the next call starts
+ * ours. Not while it evaluates: a stop can end a request that waits for a
+ * file. Not if another call has replaced it since. */
+static void retire(const char *path)
+{
+    char ours[24];
+    size_t size;
+    bool stop;
+
+    if (path == NULL || try_connect(path) != CONNECTED ||
+        !control('S', REPLACE_MS, &size))
+        return;
+    (void)snprintf(ours, sizeof ours, "protocol=%d", (int)PROTOCOL);
+    stop = !info_has(size, "busy=1") && !info_has(size, ours);
+    disconnect();
+    if (stop && try_connect(path) == CONNECTED)
+        (void)control('T', REPLACE_MS, &size);
+}
+
 /* The runtime said N. Names the reason; its text is shown only to people who
  * asked for it, and without control characters. */
 static void refused(size_t size)
@@ -1078,14 +1184,11 @@ static void refused(size_t size)
     message[length] = '\0';
     because("the runtime refused the request (code %d): %s", code, message);
     if (code == 1) {
-        /* Another version. Stop it, so that the next call starts ours. */
         char kept[sizeof why];
-        const char *path = getenv("EXPIPE_SOCKET");
 
         memcpy(kept, why, sizeof kept);
         disconnect();
-        if (path != NULL && try_connect(path) == CONNECTED)
-            (void)control('T', REPLACE_MS, &size);
+        retire(getenv("EXPIPE_SOCKET"));
         memcpy(why, kept, sizeof why);
     }
 }
@@ -1134,7 +1237,7 @@ static bool evaluate(const char *argv0, char **args, int *status)
     char type = 0;
     bool accepted = false;
 
-    request = build_request(args, &left);
+    request = build_request(build_id(argv0), args, &left);
     if (request == NULL)
         return false;
     data = request;

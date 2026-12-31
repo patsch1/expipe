@@ -8,6 +8,21 @@ have no dates: the date of a release is the date of its tag, listed on the
 
 ## [Unreleased]
 
+### Added
+
+- `expipe-zsh status` shows the version of the CLI and of the resident runtime, and a warning
+  with the command to run if they are of different builds
+  ([#9](https://github.com/patsch1/expipe/issues/9)).
+
+### Fixed
+
+- When `EXPIPE_BIN`, `PATH` or an upgrade that keeps the old files selects another build of
+  expipe, the resident runtime of the old one no longer goes on answering, also if both have the
+  same version number. The next call runs one-shot with the selected build, and the one after it
+  starts a new runtime. A call that is running is not interrupted
+  ([#9](https://github.com/patsch1/expipe/issues/9),
+  [details](docs/TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)).
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

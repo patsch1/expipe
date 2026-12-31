@@ -110,9 +110,9 @@ defmodule Expipe.Runtime.Connection do
     end
   end
 
-  defp evaluate(socket, %{cwd: cwd, args: args, env: env}) do
+  defp evaluate(socket, %{build: build, cwd: cwd, args: args, env: env}) do
     with :ok <- check_args(args),
-         :ok <- Server.acquire() do
+         :ok <- Server.acquire(build) do
       # An earlier expression can have blocked what the preparation needs, also after its
       # call was over: the file server, an output device, the process that keeps the
       # arguments, the code server. Nothing here waits for a client. The evaluation has no deadline.
@@ -149,6 +149,7 @@ defmodule Expipe.Runtime.Connection do
     else
       {:error, :busy} -> reply(socket, Protocol.refused(:busy, "another request is running"))
       {:error, :stopping} -> reply(socket, Protocol.refused(:stopping, "the runtime is stopping"))
+      {:error, :build} -> reply(socket, Protocol.refused(:build, "it belongs to another build"))
       {:error, message} -> reply(socket, Protocol.refused(:context, message))
     end
   end

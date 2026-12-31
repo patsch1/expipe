@@ -220,6 +220,13 @@ daily use, which already had Elixir and Erlang from Homebrew. The tap was added 
 build and installation took 7 seconds; the Zsh integration, a pipeline and the resident runtime
 worked, and so did uninstall and untap.
 
+**The tap from the generator.** On 2026-12-31, in a container of
+`ghcr.io/homebrew/brew:7.0.24` (Ubuntu 24.04, arm64) with `python3` installed in it,
+`make-tap.sh local` wrote a complete tap for a development version, and the test script of that
+tap ran: 21 checks passed, 0 failed. The workflow file itself did not run there. An earlier run
+had failed in two checks, because Homebrew read the version `0.1.0-rc.2` from the name of
+an archive of `0.1.0-rc.2.dev`; since then the formula of a development version names its version.
+
 **Before the release.** The rest of this record is from the private development of expipe.
 Readers cannot inspect these runs. The commands [below](#test-with-a-real-homebrew) repeat
 most of them; they put the tap in place as a plain directory, so they do not show how Homebrew

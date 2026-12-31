@@ -343,7 +343,15 @@ defmodule Expipe.RuntimeBuildTest do
     true = is_reference(monitor)
     {:monitors, monitors} = Process.info(Process.whereis(server), :monitors)
     [warm_up] = for {:process, pid} <- monitors, do: pid
-    true = :erlang.suspend_process(warm_up)
+    # Not while it loads a module: a request that needs the same one would wait for it.
+    hold = fn hold ->
+      true = :erlang.suspend_process(warm_up)
+      {:current_stacktrace, stack} = Process.info(warm_up, :current_stacktrace)
+      loads? = Enum.any?(stack, &(elem(&1, 0) in [:code, :code_server, :error_handler]))
+      if loads?, do: :erlang.resume_process(warm_up) && hold.(hold)
+    end
+
+    hold.(hold)
     file = &to_charlist(Path.join(dir, &1))
     :ok = :file.write_file(file.("held"), "", [:raw])
     until.(until, fn -> :sys.get_state(server).waiting != [] end)
@@ -413,6 +421,82 @@ defmodule Expipe.RuntimeBuildTest do
     assert start.(b) == done
     assert %{status: 0, out: "ABC\n"} = result(conn, "abc")
     assert %{"os_pid" => ^second} = status(c.socket)
+  end
+
+  # Whatever the client can learn before a call: another build, and other code on disk.
+  test "W24 status and start say what the next call would get", %{tmp_dir: d} = c do
+    a = build(Path.join(d, "a"))
+    client = Path.join(a, "bin/expipe")
+    start = fn -> sh(c, ~S("$A" --runtime start), A: a) end
+    done = %{status: 0, out: "", err: ""}
+    busy = "expipe: cannot start the resident runtime: "
+
+    says = fn ->
+      %{status: 0, out: out} = sh(c, ~S("$A" --runtime status), A: a)
+
+      for line <- String.split(out, "\n", trim: true),
+          into: %{},
+          do: List.to_tuple(String.split(line, "="))
+    end
+
+    # The next call is warm, in the runtime with this process id.
+    ready = fn ->
+      assert start.() == done
+      assert %{"refuses" => "no", "os_pid" => pid} = says.()
+      assert through(c, a, [{"EXPIPE_DEBUG", "1"}]) == answer(a)
+      assert %{"os_pid" => ^pid} = says.()
+      pid
+    end
+
+    first = ready.()
+    File.chmod!(client, 0o700)
+    assert %{"refuses" => "build", "os_pid" => ^first} = says.()
+    second = ready.()
+    assert gone?(first)
+
+    # The runtime compares times with a resolution of one second.
+    change = fn name ->
+      Process.sleep(1_100)
+      File.write!(Path.join(Path.dirname(beam(a)), name), "")
+    end
+
+    change.("one")
+    assert %{"refuses" => "code", "os_pid" => ^second} = says.()
+    third = ready.()
+    assert gone?(second)
+
+    # A runtime that evaluates is ready for this build, but not after a change.
+    {:ok, conn} = connect(c.socket)
+    :ok = :gen_tcp.send(conn, request(["--", "String.upcase()"], build: says.()["build"]))
+    assert {:ok, "A"} = :gen_tcp.recv(conn, 0, 30_000)
+    assert start.() == done
+    assert %{"refuses" => "no", "busy" => "1"} = says.()
+    change.("two")
+
+    assert start.() == %{
+             status: 1,
+             out: "",
+             err: busy <> "one whose code was changed is evaluating a call\n"
+           }
+
+    assert %{status: 0, out: "ABC\n"} = result(conn, "abc")
+    assert %{"os_pid" => ^third} = says.()
+    ready.()
+    assert gone?(third)
+  end
+
+  test "W24 0.1.0-rc.1 can divide each line of the status at every =", %{tmp_dir: d} = c do
+    for name <- ["p=1", "line\nfeed"] do
+      a = build(Path.join(d, name))
+      assert through(c, a) == answer(a)
+      %{status: 0, out: out} = sh(c, ~S("$A" --runtime status), A: a)
+
+      for line <- String.split(out, "\n", trim: true),
+          do: assert([<<_, _::binary>>, <<_, _::binary>>] = String.split(line, "="))
+
+      refute out =~ "ebin="
+      assert sh(c, ~S("$A" --runtime stop), A: a).status == 0
+    end
   end
 
   test "W24 two builds in one pipeline", %{tmp_dir: d} = c do

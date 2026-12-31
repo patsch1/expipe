@@ -1004,7 +1004,7 @@ defmodule Expipe.ClientTest do
       opts = [env: [{"EXPIPE_SESSION_PID", "1"}, {"EXPIPE_ONESHOT", "1"}]]
 
       assert run(ctx, ~S("$C" --runtime status), [], opts) ==
-               %{status: 0, out: "protocol=2\nbusy=0\n", err: ""}
+               %{status: 0, out: "protocol=2\nbusy=0\nrefuses=protocol\n", err: ""}
     end
 
     test "status without a runtime: not running, status 1", ctx do

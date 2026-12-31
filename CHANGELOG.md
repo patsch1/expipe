@@ -21,8 +21,8 @@ have no dates: the date of a release is the date of its tag, listed on the
   [details](docs/TROUBLESHOOTING.md#troubleshooting)).
 - A hint for a misspelled helper: `line()` is followed by `did you mean lines()?`.
 - `expipe-zsh status` shows the version of the CLI and of the resident runtime, and a warning
-  with the command to run if they are of different builds
-  ([#9](https://github.com/patsch1/expipe/issues/9)).
+  with the command to run if the runtime would refuse the next call. The last two lines are still
+  `session:` and `runtime:` ([#9](https://github.com/patsch1/expipe/issues/9)).
 - [How to look at the plan](docs/INSTALL.md#look-at-the-plan-first) of an installation with
   Homebrew before it installs anything, and what its question about trust means.
 
@@ -79,8 +79,8 @@ have no dates: the date of a release is the date of its tag, listed on the
   ([#9](https://github.com/patsch1/expipe/issues/9),
   [details](docs/TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)).
 - `expipe --runtime start` no longer reports success for a runtime that does not answer or
-  that would refuse the next call. It replaces an idle one of another build, and otherwise
-  exits 1 with the reason ([#9](https://github.com/patsch1/expipe/issues/9)).
+  that would refuse the next call. It replaces an idle one of another build, or whose code on
+  disk was changed, and otherwise exits 1 with the reason ([#9](https://github.com/patsch1/expipe/issues/9)).
 
 ## [0.1.0-rc.1]
 

@@ -63,7 +63,7 @@ defmodule Expipe.Runtime.Connection do
       case Protocol.decode_first(frame) do
         {:evaluate, request} -> evaluate(socket, request)
         {:refuse, reason, message} -> reply(socket, Protocol.refused(reason, message))
-        :status -> reply(socket, Protocol.info(Server.info()))
+        :status -> reply(socket, Protocol.info(Server.info() ++ noticed()))
         :terminate -> reply(socket, Protocol.info(Server.stop()))
         :invalid -> :ok
       end
@@ -153,6 +153,9 @@ defmodule Expipe.Runtime.Connection do
       {:error, message} -> reply(socket, Protocol.refused(:context, message))
     end
   end
+
+  # What the next request would be told.
+  defp noticed, do: if(Toolchain.noticed?(), do: [code_changed: 1], else: [])
 
   # The files were there when the request was accepted, and the expression may
   # have run. Without an exit status the client reports a lost runtime.

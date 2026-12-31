@@ -212,7 +212,7 @@ test_W04_real_first_use_and_one_shot() {
   local st
   t_run 'expipe-zsh status > st'
   t_file st
-  [[ $REPLY == *$'\ncli version: '$W_INFO[version]$'\nsession: '$W_SOCKET$'\nruntime: running, process '${W_INFO[os_pid]}$', 1 calls\nruntime version: '$W_INFO[version]$'\n' ]] ||
+  [[ $REPLY == *$'\ncli version: '$W_INFO[version]$'\nruntime version: '$W_INFO[version]$'\nsession: '$W_SOCKET$'\nruntime: running, process '${W_INFO[os_pid]}$', 1 calls\n' ]] ||
     t_fail "status: $REPLY"
 }
 
@@ -773,7 +773,7 @@ test_W24_real_another_build_is_selected() {
   # EXPIPE_BIN, the same version. The status asks and changes nothing.
   t_run "export EXPIPE_BIN=$T/two/bin/expipe"
   _w_status
-  [[ $REPLY == *$'\ncli: '$T/two/bin/expipe$'\n'*$'\ncli version: '$version$'\n'*$'\nruntime version: '$version$'\nwarning: the runtime belongs to another build than the CLI: '$T/one/lib/expipe/ebin$'\n'*" $T/two/bin/expipe --runtime stop"$'\n' ]] ||
+  [[ $REPLY == *$'\ncli: '$T/two/bin/expipe$'\n'*$'\ncli version: '$version$'\nruntime version: '$version$'\nwarning: the runtime belongs to another build than the CLI: '$T/one/lib/expipe/ebin$'\n'*" $T/two/bin/expipe --runtime stop"$'\nsession: '$W_SOCKET$'\nruntime: running, process '$vm$', 1 calls\n' ]] ||
     t_fail "status after the switch: $REPLY"
   _w_running "after status"; t_eq $W_INFO[os_pid] $vm "status leaves the runtime alone"
   _w_answers two; _w_answers two
@@ -784,9 +784,9 @@ test_W24_real_another_build_is_selected() {
   # PATH, another version.
   t_run "unset EXPIPE_BIN; path=($T/three/bin \$path)"
   _w_status
-  [[ $REPLY == *$'\ncli version: 9.9.9\n'*$'\nruntime version: '$version$'\nwarning: '* ]] || t_fail "status: $REPLY"
+  [[ $REPLY == *$'\ncli version: 9.9.9\nruntime version: '$version$'\nwarning: '* ]] || t_fail "status: $REPLY"
   # The command that it recommends works as it is printed.
-  n=${${(f)REPLY}[-1]##*: }
+  n=${${(M)${(f)REPLY}:#  to end it,*}##*: }
   t_eq "$n" "$T/three/bin/expipe --runtime stop" "recommendation"
   t_run "$n"; _w_until 5 "the runtime has ended" _w_gone
   _w_answers three; _w_running "third build"
@@ -805,6 +805,49 @@ test_W24_real_another_build_is_selected() {
   t_run 'path=("${(@)path[2,-1]}")'
   _w_answers one; _w_answers one; _w_running "first build again"
   t_eq $W_INFO[ebin] $T/one/lib/expipe/ebin "the runtime of the first build"
+}
+
+# The warning says what the next call would get, also when version and directory are
+# the same, and whatever the name of the directory is.
+test_W24_real_status_compares_as_a_call_does() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  local name vm why refused=$'expipe: one-shot: the runtime refused the request'
+  for name in plain 'p=1' $'line\nfeed'; do
+    T= T_FD=
+    t_tmp; _w_build $name
+    ln -s $T/$name/bin/expipe $T/bin/expipe
+    _w_session -r 'export EXPIPE_DEBUG=1'
+    _w_run 'printf abc |> String.upcase()' $'ABC\n'; _w_running "$name"; vm=$W_INFO[os_pid]
+    _w_status; [[ $REPLY != *warning* ]] || t_fail "nothing has changed: $REPLY"
+    chmod 700 $T/$name/bin/expipe
+    # The runtime does not tell a directory whose name would break its answer.
+    why='the runtime belongs to another build than the CLI'
+    [[ $name != plain ]] || why='the client of this runtime was replaced or changed after the start'
+    _w_status; [[ $REPLY == *$'\nwarning: '$why$'\n'*$'\nruntime: running, process '$vm$', 1 calls\n' ]] ||
+      t_fail "a changed client: $REPLY"
+    _w_run 'printf abc |> String.upcase()' $refused$' (code 7): it belongs to another build\nABC\n'
+    _w_run 'printf abc |> String.upcase()' $'ABC\n'; _w_running "$name again"; vm=$W_INFO[os_pid]
+    sleep 1.1     # the resolution of the times that the runtime compares
+    : > $T/$name/lib/expipe/ebin/new
+    _w_status; [[ $REPLY == *$'\nwarning: a directory with the code of this runtime was changed'*$'\nruntime: running, process '$vm$', 1 calls\n' ]] ||
+      t_fail "changed code: $REPLY"
+    _w_run 'printf abc |> String.upcase()' $refused$' (code 4): a directory with the code of Elixir, Erlang or expipe was changed\nABC\n'
+    t_exit
+  done
+}
+
+# After an upgrade a shell that is open still has the plugin of 0.1.0-rc.1. It divides
+# the answer of the runtime at every `=`.
+test_W24_real_plugin_of_rc1_reads_the_status() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  t_tmp; _w_build 'p=1'
+  ln -s $T/p=1/bin/expipe $T/bin/expipe
+  T_PLUGIN=$T_ROOT/fixtures/plugin-0.1.0-rc.1.zsh _w_session
+  _w_run 'printf abc |> String.upcase()' $'ABC\n'; _w_running "new runtime"
+  t_run 'expipe-zsh status > st 2>&1; print -r -- $? >> st'
+  t_file st
+  [[ $REPLY == *$'\nsession: '$W_SOCKET$'\nruntime: running, process '$W_INFO[os_pid]$', 1 calls\n0\n' && $REPLY != *'cli version'* ]] ||
+    t_fail "status of the old plugin: $REPLY"
 }
 
 # The shell of another session keeps its runtime.

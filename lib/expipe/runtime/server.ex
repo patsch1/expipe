@@ -505,5 +505,7 @@ defmodule Expipe.Runtime.Server do
       if(state.stopping, do: [stopping: 1], else: [])
   end
 
-  defp line?(value), do: value != nil and not String.contains?(value, "\n")
+  # The plugin of 0.1.0-rc.1, which a shell can still have after an upgrade, divides all
+  # lines at every `=` and expects two parts.
+  defp line?(value), do: value not in [nil, ""] and not String.contains?(value, ["\n", "="])
 end

@@ -971,31 +971,47 @@ _expipe_build() {
 # The session lines of `expipe-zsh status`; the only place that asks the VM. What
 # comes from files, the environment or the VM is shown with (V): it can contain
 # sequences that control the terminal, and line feeds that look like lines of ours.
+# Its last line, and the `session:` line before it, are read by scripts and stay as they
+# were in 0.1.0-rc.1. New lines go before them.
 _expipe_status() {
-  local info cli version
+  local cli version info= line dir why=
+  local -A i
   _expipe_cli || REPLY=
   cli=$REPLY
   _expipe_build "$cli"
   version=$REPLY
-  local -a code=($reply)
   print -r -- "cli version: ${(V)version}"
   if ! _expipe_warm "$cli"; then
     print -r -- "session: off (${(V)_expipe_cold})"; return
   fi
-  print -r -- "session: ${(V)_expipe_socket}"
   if info=$($_expipe_client --runtime status 2>/dev/null); then
-    local -A i
-    local line
     for line in ${(f)info}; do i[${line%%=*}]=${line#*=}; done
-    print -r -- "runtime: running, process ${(V)i[os_pid]}, ${(V)i[requests]} calls"
     print -r -- "runtime version: ${(V)${i[version]:-unknown}}"
-    # An older runtime does not name its directory: then only the version counts.
-    if [[ -n ${i[version]} && $version != unknown && ${i[version]} != $version ]] ||
-       [[ -n ${i[ebin]} && $#code != 0 && ! ${i[ebin]} -ef $code[1] ]]; then
-      print -r -- "warning: the runtime belongs to another build than the CLI${i[ebin]:+: ${(V)i[ebin]}}"
+    dir=${i[ebin]:+: ${(V)i[ebin]}}
+    # The client says whether a call would be refused. That of 0.1.0-rc.1 does not:
+    # then only the versions count.
+    case ${i[refuses]-} in
+      (build)
+        if [[ -n ${i[ebin]} && $#reply != 0 && ${i[ebin]} -ef $reply[1] ]]; then
+          why="the client of this runtime was replaced or changed after the start"
+        else
+          why="the runtime belongs to another build than the CLI$dir"
+        fi ;;
+      (protocol) why="the runtime belongs to another build than the CLI$dir" ;;
+      (code) why="a directory with the code of this runtime was changed after the start" ;;
+      ('') [[ -z ${i[version]} || $version == (unknown|${(b)i[version]}) ]] ||
+        why="the runtime belongs to another build than the CLI$dir" ;;
+    esac
+    if [[ -n $why ]]; then
+      print -r -- "warning: $why"
       print -r -- "  to end it, so that the next call starts the selected build: ${(q+)cli} --runtime stop"
     fi
-  elif [[ $info != 'not running' ]]; then
+    print -r -- "session: ${(V)_expipe_socket}"
+    print -r -- "runtime: running, process ${(V)i[os_pid]}, ${(V)i[requests]} calls"
+    return
+  fi
+  print -r -- "session: ${(V)_expipe_socket}"
+  if [[ $info != 'not running' ]]; then
     print -r -- "runtime: not answering"
   else
     local -a failed=(${_expipe_socket}.nostart(Nms-60))

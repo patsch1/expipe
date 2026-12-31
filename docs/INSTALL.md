@@ -160,8 +160,8 @@ lines; that also stops its resident runtime.
 **A running runtime follows a switch to another build.** If `EXPIPE_BIN` or `PATH`
 selects another CLI while the resident runtime of the shell is running, the next call runs
 one-shot with the selected build and ends the old runtime; the call after it starts a new one.
-`expipe-zsh status` shows both versions, and a warning as long as they are of different
-builds. [Details and exceptions](TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running).
+`expipe-zsh status` shows both versions, and a warning as long as the runtime would refuse the
+next call. [Details and exceptions](TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running).
 For history entries that name the other CLI, see
 [History](USAGE.md#history).
 

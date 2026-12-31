@@ -242,7 +242,8 @@ request. Nothing was read or evaluated, so the client runs one-shot, with its ow
 busy, and the client starts its own. If the other one is busy, or does not answer within
 `EXPIPE_START_TIMEOUT`, the command exits 1 with the reason.
 
-`make build` and `make install` write a new client, so they change the id as well. New
+`make install` writes a new client, so it changes the id as well, also if the content is the
+same. `make build` replaces the client only if its content has changed. New
 compiled code next to the same client does not; the runtime notices that by itself, see
 [lifecycle](#lifecycle). A client that is reached through symbolic links keeps its id. A change
 of its status without new content, by `touch`, `chmod` or a new hard link, gives it another id,

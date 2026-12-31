@@ -238,6 +238,28 @@ CI runs behind them are not public, so readers cannot inspect them; a state is i
 date and by what it contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### The changes together (2026-12-31)
+
+The changes after 0.1.0-rc.1 in one tree: the first use (`--check`, the hints of `json()`,
+`dbg()`), the way a one-shot call reads its input, the build id in each request, the first
+start of a framework in the compatibility suite, and the packaging. The next two records are
+of trees with only one of these changes. Runs before this record and the links to it in the
+[coverage matrix](#coverage-matrix) were written:
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
+| --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), `make ci` | 5.9.3 | 1.20.5 / 29 | 703 passed | 274 passed, 0 failed, 0 skipped |
+| the same, build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 626 passed, 77 excluded | 237 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, `make build && make test` | 5.9 | 1.18.4 / 26.2.5.21 | 701 passed, 2 skipped | 274 passed, 0 failed, 0 skipped |
+
+On macOS the smoke test, which is part of `make ci`, passed, and so did
+`make test-client-sanitize` with 51 tests and `make test-compat-quick` with 49 passed,
+0 failed, 0 skipped. The two tests that the container skips need a git checkout and `python3`.
+
+Not run on this tree: `/bin/zsh` 5.9 of macOS, Linux with OTP 27 to 29, any other Linux
+distribution, x86_64, the complete compatibility suite, and GitHub Actions. The compatibility
+suite has not run on Linux with these changes.
+
 ### Input of a one-shot call (2026-12-31)
 
 The change of the way a one-shot call reads its input, and of its handling of SIGTERM during
@@ -654,22 +676,26 @@ tests that cover the behavior today.
 ## Coverage matrix
 
 Test files: `ci`, `cli`, `dbg`, `doc_commands`, `doc_links`, `eval`, `helpers`, `input`, `log`,
-`make_tap`, `process`, `process_case`, `render` and `install` are `test/expipe/<name>_test.exs`, and so are `client`,
-`client_runtime`, `makefile`, `runtime`, `runtime_blocked`, `runtime_cleanup`, `runtime_client`,
+`make_tap`, `one_shot_input`, `process`, `process_case`, `render` and `install` are `test/expipe/<name>_test.exs`, and so are `client`,
+`client_runtime`, `makefile`, `runtime`, `runtime_blocked`, `runtime_build`, `runtime_cleanup`, `runtime_client`,
 `runtime_context`, `runtime_endpoint`, `runtime_parity`, `runtime_session`,
 `runtime_slow_reader`, `runtime_stop`, `runtime_toolchain`, `runtime_unload`,
 `runtime_warm_up`, `upgrade` and `version`; `editor`, `history`, `e2e`, `scan`, `runner`,
 `cookbook`, `readme`, `runtime.zsh` and `install.zsh` are `test/zsh/<name>.test.zsh`
 (`runtime.zsh` is `test/zsh/runtime.test.zsh`, `install.zsh` is
-`test/zsh/install.test.zsh`). The compatibility suite, `test/compat/core.test.zsh`
-and `test/compat/editor.test.zsh`, is separate and run by `make test-compat`. Zsh
+`test/zsh/install.test.zsh`). The compatibility suite, `test/compat/core.test.zsh`,
+`test/compat/editor.test.zsh` and `test/compat/start.test.zsh`, is separate and run by `make test-compat`. Zsh
 test functions are named `test_<ID>_...`.
 
 Status columns: the runs on the
 [release candidate tree](#release-candidate-tree-2026-12-29). **macOS** = Elixir 1.20.5 /
 OTP 29 with Homebrew Zsh 5.9.3; the Zsh tests also ran with `/bin/zsh` 5.9. **Linux** = all
 four containers, with OTP 26, 27, 28 and 29. "pass" means that every listed test passed in
-each of these runs.
+each of these runs. A row with a link lists tests that were added or changed after them. Its
+results are those of the [linked run](#the-changes-together-2026-12-31) only: every listed test
+passed there, on macOS with Homebrew Zsh and in one Linux container, with OTP 26. These tests
+have not run together with the system Zsh, with OTP 27 to 29 on Linux, on x86_64 or on GitHub's
+runners.
 
 | ID | Tests | macOS | Linux |
 | --- | --- | --- | --- |
@@ -685,7 +711,7 @@ each of these runs.
 | A10 | eval, process: A10 then/2 ... · e2e: A10_real_then | pass | pass |
 | A11 | eval: A11 frequencies over decoded JSON · process: A11 API response to JSON · e2e: A11_real_api_json | pass | pass |
 | A12 | process: A12 4 MiB of input with and without trailing LF; data never in argv · editor: A12_input_never_in_argv_or_history · e2e: A12_real_large_input | pass | pass |
-| A15 | one_shot_input: every test (40) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass | pass |
+| A15 | one_shot_input: every test (40) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
 | B01 | editor: B01_one_key_workflow · e2e: B01_real_one_key_workflow, B01_real_bundled_cli_resolution | pass | pass |
 | B02 | editor: B02_typed_and_pasted_line | pass | pass |
 | B03 | editor: B03_marker_inside_string · e2e: B03_real_marker_in_string | pass | pass |
@@ -703,7 +729,7 @@ each of these runs.
 | C03 | cli: C03 (3 tests), a result whose Inspect implementation raises exits 1 with a bounded message · eval: C03 compile and runtime errors (10 tests, including C03 an exception carried in an exit reason shows no stack frames or arguments) · helpers: C03 invalid JSON · input: C03 rejects invalid UTF-8, read errors name the POSIX reason in words · log: a crash report whose exit reason carries an exception shows no stack frames or arguments · render: a raising Inspect implementation raises instead of printing #Inspect.Error · process: C03 invalid JSON, invalid UTF-8 bytes, raise/1, unknown local function, unknown remote function, undefined variable; C03 diagnostics are one line per problem; C03 stdin that cannot be read exits 1 with one short line; C03 the offset of an invalid byte counts the bytes of the input; C03 a result whose Inspect implementation raises exits 1 with nothing on stdout | pass | pass |
 | C04 | editor: C04_unsupported_producer_refused, C04_multiline_refused, C04_continuation_refusal_names_ctrl_c, C04_missing_cli_refused, C04_missing_elixir_refused, C04_near_miss_operator_refused, C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused, C04_direct_accept_line_refused | pass | pass |
 | C05 | editor: C05_pipeline_statuses · e2e: C05_real_pipeline_statuses · process: C07 ... pipestatus of a failing producer | pass | pass |
-| C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir, C06_real_ctrl_c_terminal_input · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143, SIGTERM before the VM starts, SIGTERM before Elixir starts | pass | pass |
+| C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir, C06_real_ctrl_c_terminal_input · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143, SIGTERM before the VM starts, SIGTERM before Elixir starts | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
 | C07 | editor: C07_noninteractive_source_is_noop · process: C07 explicit CLI in a zsh -f pipeline | pass | pass |
 | H2 | history: H2_event_after_expipe_line, H2_legacy_entry_plain_format, H2_legacy_entry_extended_format, H2_legacy_event_after_comment, H2_legacy_event_no_bang_hist, H2_continuations_like_stock · editor: C04_continuation_refusal_names_ctrl_c | pass | pass |
 | H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass | pass |
@@ -730,29 +756,29 @@ each of these runs.
 | W21 | runtime.zsh: W21_real_unload_during_a_start, W21_real_unload_before_the_start_has_begun, W21_real_reload_during_a_start, W21_real_load_and_unload_cycles, W21_real_shell_ends_during_a_start · runtime_stop: W21 (12 tests) | pass | pass |
 | W22 | runtime_slow_reader: W22 (6 tests) | pass | pass |
 | W23 | runtime_cleanup: W23 (30 tests) | pass | pass |
-| W24 | runtime_build: W24 (15 tests) · client: W24 (2 tests) · install: W24 make build leaves an unchanged native client alone · editor: X_status_shows_control_characters, X_status_ends_as_in_rc1 · runtime.zsh: W24_real_another_build_is_selected, W24_real_status_compares_as_a_call_does, W24_real_plugin_of_rc1_reads_the_status, W24_real_other_shells_keep_their_runtime | pass, [run of 2026-12-31](#another-build-is-selected-2026-12-31) | pass, [selection](#another-build-is-selected-2026-12-31) |
+| W24 | runtime_build: W24 (15 tests) · client: W24 (2 tests) · install: W24 make build leaves an unchanged native client alone · editor: X_status_shows_control_characters, X_status_ends_as_in_rc1 · runtime.zsh: W24_real_another_build_is_selected, W24_real_status_compares_as_a_call_does, W24_real_plugin_of_rc1_reads_the_status, W24_real_other_shells_keep_their_runtime | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
 | W18 | runtime.zsh: W18_real_exit_in_a_subshell_keeps_the_runtime, W18_real_every_real_exit_stops_the_runtime | pass | pass |
 | W13 | runtime.zsh: W13_real_history_and_editor | pass | pass |
 | W14 | runtime.zsh: W14_real_session_export · client: the conditions that rule the runtime out | pass | pass |
 | W15 | runtime.zsh: W15_real_unusual_options | pass | pass |
 | W15, `ERR` trap | runtime.zsh: W15_real_err_trap | pass | pass |
-| W16 | client_runtime: W16 client of version 2, runtime of version 3 and W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop; N code 1: a runtime that is evaluating or already replaced is not told to stop · runtime: Q of another version is refused, S and T are answered | pass | pass |
-| W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (6 tests) | pass | pass |
+| W16 | client_runtime: W16 client of version 2, runtime of version 3 and W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop; N code 1: a runtime that is evaluating or already replaced is not told to stop · runtime: Q of another version is refused, S and T are answered | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (6 tests) | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
-| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K03_start_that_hangs_fails, K03_other_starts_keep_the_usual_limit | pass | pass |
+| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K03_start_that_hangs_fails, K03_other_starts_keep_the_usual_limit | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31); K03 not run |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
 | U02 | cli: U02 (4 tests) · runtime_parity: U02 suggestions show no argument and no stack trace, one-shot and warm; the one-shot launcher and the runtime agree | pass | pass |
-| U03 | cli: U03 (6 tests) · eval: U03 a hint that cannot be made is left out · process: U03 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
+| U03 | cli: U03 (6 tests) · eval: U03 a hint that cannot be made is left out · process: U03 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
 | U04 | cli: U04 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U05 | editor: U05_multiline_paste_names_the_single_line_rule · scan: SCAN_boundary_table | pass | pass |
 | U06 | editor: U06_key_name_refused, U06_invalid_expipe_key_binds_nothing, U06_expipe_key_off | pass | pass |
 | U07 | cli: U07 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
-| U13 | cli: U13 (7 tests) · eval: U13 (4 tests) · doc_commands: U13 the documented look at the byte offset of an error starts at that byte · runtime_parity: U13 no error of json() shows what it has read, one-shot and warm; Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass | pass |
-| U14 | cli: U14 (5 tests) · one_shot_input: U14 (2 tests) · process: U14 --check with the client, with --one-shot and with the launcher alone, U14 a check does not run behind a launcher that does not know --check; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U14 a failed check keeps its status although the code directory was changed · install: U14 the launchers are installed after the compiled code · runtime_build: W24 U14 --check is not answered by a build that does not know it · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass | pass |
-| U15 | cli: U15 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
-| U16 | dbg: U16 (7 tests) · process: U16 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
+| U13 | cli: U13 (7 tests) · eval: U13 (4 tests) · doc_commands: U13 the documented look at the byte offset of an error starts at that byte · runtime_parity: U13 no error of json() shows what it has read, one-shot and warm; Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| U14 | cli: U14 (5 tests) · one_shot_input: U14 (2 tests) · process: U14 --check with the client, with --one-shot and with the launcher alone, U14 a check does not run behind a launcher that does not know --check; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U14 a failed check keeps its status although the code directory was changed · install: U14 the launchers are installed after the compiled code · runtime_build: W24 U14 --check is not answered by a build that does not know it · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| U15 | cli: U15 · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
+| U16 | dbg: U16 (7 tests) · process: U16 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-2026-12-31) | pass, [OTP 26 only](#the-changes-together-2026-12-31) |
 
 ### Further tests beyond the listed cases
 
@@ -760,7 +786,10 @@ All of these passed in the runs on the
 [release candidate tree](#release-candidate-tree-2026-12-29), on macOS and Linux, except those
 that were added after them: `readme`, `doc_links`, `doc_commands`, `make_tap` and the test of
 `make-tap.sh` in `install`, all on 2026-12-30, and the test of `sh/3` in `process_case`, later
-on 2026-12-29. One test of the row "Install", for `local-formula.sh`, needs a git checkout and
+on 2026-12-29. Tests that came with the changes after 0.1.0-rc.1, in the rows "CLI lookup and
+generated line", "Launcher", "Install" and "Homebrew tap generator", passed in the
+[run of 2026-12-31](#the-changes-together-2026-12-31), on macOS and in one Linux container.
+One test of the row "Install", for `local-formula.sh`, needs a git checkout and
 ran on macOS only.
 
 | Area | Tests |
@@ -794,7 +823,7 @@ ran on macOS only.
 | Modules after a call | runtime_unload: a module that is just being loaded from disk stays; the next call finds no module from a file that is gone (except of the installation), that was compiled into a directory which is removed again, that took the place of another one, or that it would report as redefined; modules are compared by name, whatever their number (7 exchanges in one test) |
 | Test helpers | process_case: the paths of the helpers do not depend on the working directory, `sh/3` gives a start of the runtime more time, and a test can change it; runtime_client: wait/2 counts the time that the function takes, returns the first truthy value, and asks at least once |
 | Install | install: install, run from elsewhere and through a symlink, uninstall; DESTDIR stages exactly the expected files; uninstall leaves unrelated files alone; upgrade over v0.1; without and with a C compiler; Homebrew layout: runs through the links, also after an upgrade; ELIXIR_PATH, also: one-shot and warm calls see the caller's PATH; with and without ELIXIR_PATH, one-shot and warm calls see the caller's environment; a prefix that is not absolute; a prefix without write permission, also with DESTDIR and ELIXIR_PATH; directories that are there keep their mode; the closing message; quiet recipes and a quote in the prefix; nothing to remove; uninstall without an installation, twice, of a partial installation, and one that fails (4 tests), each with PREFIX and DESTDIR; without Elixir; an old checkout with a tracked bin/expipe; damaged and moved installations, for every module; an Elixir without JSON, one-shot and warm; the Homebrew template and `local-formula.sh` (2 tests) |
-| Homebrew tap generator | make_tap: targets with files of others, symbolic links, bad arguments, the source checkout, a new and an existing release tap, a failure half-way, a local test tap, the published tap of 0.1.0-rc.1, the workflow files, the usage text, a repository that is not new, two runs at the same time, the locale, the modes of the files, signals and read-only directories · install: make-tap.sh release: the complete tap, only for an https address |
+| Homebrew tap generator | make_tap: targets with files of others, symbolic links, bad arguments, the source checkout, a new and an existing release tap, a failure half-way, a local test tap, the published tap of 0.1.0-rc.1, the workflow files, the usage text, a repository that is not new, two runs at the same time, the locale, the modes of the files, signals and read-only directories · install: make-tap.sh release: the complete tap, only for an https address; install-test.sh of the tap: the typed lines with the installed plugin (needs `python3`, so it ran on macOS only) |
 | Native client | client: arguments, environment, streams and statuses of a warm call; several MiB in both directions; slow and unread producers; closed descriptors, too large requests; a runtime that closes, answers nonsense or not at all; descriptors of the started VM; lock and start timeout; `--runtime` status, start and stop |
 | Runtime, protocol and lifecycle | runtime: malformed, partial and oversized first frames; the slot is free as soon as X was read; SIGTERM; files of a newer VM are left alone; a VM whose socket file disappeared ends; private directory and socket; no distribution; recycling after requests, memory, atoms and leaked processes or ports; leaks with unchanged counts (8 tests): processes and ports left in place of ended ones, a restarted process, connections that open and close, ended processes of the VM, ordinary requests, after a cancelled request |
 | Runtime, context and privacy | client_runtime: one-shot and warm calls see the caller's environment, call by call; variables with the names that the launchers use reach the expression; OLDPWD; a working directory whose name ends in a line feed; an exported SHELLOPTS, also with allexport; runtime_context: directory, environment, protected names, invalid UTF-8, modules, no code from the request's directory; runtime: nothing of a request is written, a crash leaves no dump, no log without EXPIPE_KEEP_LOG |

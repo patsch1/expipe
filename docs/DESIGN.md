@@ -857,7 +857,7 @@ the kind of input:
 | Other socket, or one whose type is not known | in blocking mode with one read of up to 256 MiB, else with the module `socket` | the same |
 | FIFO | as a pipe | neither is possible: in pieces of 64 KiB in blocking mode, else byte by byte. Only the native client can ask for the mode, and marks it with a `+` in `__EXPIPE_STDIN` |
 
-**Sockets with messages.** On a datagram or seqpacket socket a read that asks for less than the
+**Sockets with messages.** This is how a one-shot call reads them. On a datagram or seqpacket socket a read that asks for less than the
 next message drops the rest of it, without an error. So one byte must never be read there to
 wait for more, and no piece may end inside a message. In blocking mode one large read takes
 message after message until the end. If it comes back full, the last message may have been cut,
@@ -885,8 +885,10 @@ takes about 7 seconds for 1 MB. What remains are inputs that become non-blocking
 read: a FIFO on macOS, and a socket, except a stream on macOS with the native client; and on
 macOS a FIFO in this mode in a build without the client. There the call can fail with `resource
 temporarily unavailable` ([known
-limitation](TROUBLESHOOTING.md#one-shot-calls-and-large-input)). It never computes with a part
-of the input. On Linux a FIFO is opened for writing as well for a moment, because to open it
+limitation](TROUBLESHOOTING.md#one-shot-calls-and-large-input)). A one-shot
+call never computes with a part of the input. A warm call does in one case: the client reads at
+most 64 KiB at a time, so it [cuts a longer message of a
+socket](TROUBLESHOOTING.md#a-long-message-from-a-socket-is-cut). On Linux a FIFO is opened for writing as well for a moment, because to open it
 for reading waits for a writer if there is none any more.
 
 A launcher of 0.1.0-rc.1 passes the input as standard input. For it `Expipe.Input` still reads

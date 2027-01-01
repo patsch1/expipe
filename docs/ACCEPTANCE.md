@@ -81,7 +81,9 @@ SIGHUP ends it. Set a pipe to non-blocking mode while the call waits. Nothing is
 Send messages of 3 bytes, and longer ones (1,500 bytes on macOS, 100,000 on Linux), through a
 datagram socket and on Linux also a seqpacket socket, before the call reads and while it waits,
 in both modes, through the client and through the launcher alone. Expect every byte, and the
-same mode after the call. An empty message is the end of the input.
+same mode after the call. An empty message is the end of the input. This is the one-shot path
+only; a warm call cuts a message above 64 KiB ([known
+limitation](TROUBLESHOOTING.md#a-long-message-from-a-socket-is-cut)).
 
 Call it at the end of a file of 1 TiB (sparse) with a limit of 64 GiB of memory. Expect the rest.
 

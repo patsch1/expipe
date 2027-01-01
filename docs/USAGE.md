@@ -503,7 +503,7 @@ Recommended: framework and prompt, then expipe, then the syntax highlighter.
 | 1 | Input not valid UTF-8 or not readable, compile error, runtime error, the result's `Inspect` implementation raised, stdout closed or not writable |
 | 2 | Usage error, empty expression, syntax error, more than one top-level expression |
 | 69 | The resident runtime was lost after it had accepted the call; see below |
-| 127 | A launcher, `elixir` or the compiled code cannot be found; in a one-shot call also: Elixir is older than 1.18, or the compiled code is incomplete or was built for a newer Erlang/OTP |
+| 127 | A launcher, `elixir` or the compiled code cannot be found; in a one-shot call also: Elixir is older than 1.18, or the compiled code is incomplete, belongs to another version of expipe or was built for a newer Erlang/OTP |
 | 141 | The reader of stdout went away (`expipe ... \| head -c 1`); no message |
 | 130 | Interrupted with Ctrl+C (reported by the shell) |
 | 143 | Terminated with SIGTERM (`kill`); no message (reported by the shell). While the VM of a one-shot call boots, [the signal can have another effect](TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts) |
@@ -700,21 +700,20 @@ runtime. The method, earlier figures and those for Linux are in
 ### Larger input
 
 expipe is meant for input up to a few megabytes. Larger input works as long as it fits in
-memory, but it takes much longer than with awk. Measured on 2026-12-30 with an invented log
-(56 bytes per line), read from a file by `expipe --one-shot`, as in a script; median of three
-runs:
+memory. Reading it takes little time, but an expression that divides it into lines and fields
+takes longer than awk, and much more memory. Measured on 2026-12-30 with an invented log
+(about 55 bytes per line), read from a file by `expipe --one-shot`, as in a script; median of
+three runs:
 
 | Input | Count matching lines: expipe | awk | Sum per group: expipe | awk |
 | --- | --- | --- | --- | --- |
-| 1 MB, 17,868 lines | 0.32 s, 97 MB | 0.03 s | 0.44 s, 129 MB | 0.02 s |
-| 10 MB, 178,650 lines | 1.84 s, 215 MB | 0.28 s | 3.37 s, 462 MB | 0.23 s |
-| 30 MB, 535,916 lines | 7.77 s, 401 MB | 0.85 s | 12.09 s, 901 MB | 0.71 s |
+| 1 MB, 18,108 lines | 0.25 s, 92 MB | 0.03 s | 0.37 s, 113 MB | 0.03 s |
+| 10 MB, 181,093 lines | 0.41 s, 184 MB | 0.28 s | 1.67 s, 408 MB | 0.24 s |
+| 30 MB, 543,265 lines | 0.83 s, 370 MB | 0.84 s | 5.23 s, 995 MB | 0.70 s |
 
-The second figure of expipe is its largest resident size. Time and size are those of
-`/usr/bin/time -l` (Apple M1 Pro with 16 GB, macOS 27.2, Elixir 1.20.5 / OTP 29, awk
-20200816). The machine was not idle: the load average was 7 to 9. These are single
-measurements on one machine, not a benchmark, and the resident runtime was not measured with
-such input. A line of the log looks like `2026-12-01T10:00:00Z ERROR db 3915 ms request
+The second figure of expipe is its largest resident size; awk needed about 1 MB (Apple M1 Pro
+with 16 GB, macOS 27.2, Elixir 1.20.5 / OTP 29, awk 20200816). The machine was not idle: the
+load average was 5 to 9. These are few measurements on one machine, not a benchmark. A line of the log looks like `2026-12-01T10:00:00Z ERROR db 3915 ms request
 finished`. The commands were:
 
 ```sh
@@ -724,5 +723,9 @@ awk '/ ERROR /{n++} END{print n}' < FILE
 expipe --one-shot 'lines() |> Enum.map(&String.split/1) |> Enum.group_by(&Enum.at(&1, 2), &String.to_integer(Enum.at(&1, 3))) |> Map.new(fn {s, ms} -> {s, Enum.sum(ms)} end) |> Enum.sort() |> Enum.map_join("\n", fn {s, n} -> "#{s} #{n}" end)' < FILE
 awk '{s[$3]+=$4} END{for(k in s) print k, s[k]}' < FILE
 ```
+
+Reading alone, with the expression `byte_size()`, took 0.29 seconds for 21 MB and 0.54 seconds
+for 100 MB in a one-shot call, the start of the VM included, and 0.10 and 0.49 seconds in a warm
+call ([all sizes](ACCEPTANCE.md#time-to-read-the-input-of-a-one-shot-call-2026-12-30)).
 
 To make large input smaller, filter it first, for example with `grep` or `jq`.

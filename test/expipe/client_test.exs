@@ -34,8 +34,10 @@ defmodule Expipe.ClientTest do
     File.chmod!(Path.join(dir, "rt"), 0o700)
     ctx = %{dir: dir, socket: Path.join(dir, "rt/s.sock")}
 
-    # Shows the arguments and that stdin is complete.
+    # Shows the arguments and that stdin is complete. Like the real one it takes one
+    # --one-shot away.
     launcher(ctx, "expipe-oneshot", ~S"""
+    [ "${1-}" != --one-shot ] || shift
     echo x >>"$COUNT/oneshot"
     printf 'one-shot'
     printf ' [%s]' "$@"

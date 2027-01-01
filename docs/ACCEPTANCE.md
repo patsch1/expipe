@@ -54,6 +54,44 @@ Parse stdout as JSON and assert the object equals `{"Running":2,"Failed":1}` reg
 
 Pipe 4 MiB of ASCII data to `byte_size()`. Expect `4194304`. Check that the input never appears in argv or history. Include one fixture with a trailing LF and one without.
 
+### A15 · Input of a one-shot call
+
+Call `expipe --one-shot` with a syntax error, and with an expression of Unicode whitespace
+only, on a file, a file and a pipe that were read in part, a pipe and a FIFO. Expect that the
+call leaves all of its input to the next program, on every supported OTP release.
+
+Evaluate an expression with input from each of these, from a terminal (to Ctrl+D), from a pipe
+in non-blocking mode and from a slow producer, and with several megabytes. Expect the input
+from the current position of the caller's descriptor to its end, byte for byte, and that the
+expression runs only then.
+
+Call it with a stdin that is closed (empty input) or not open for reading (exit 1 with a
+message), and with the descriptors 3 to 9 of the caller open. Expect that the expression can
+read those, and sees nothing of the way that its input takes. With all of them open, and a
+syntax error or Unicode whitespace, the input stays; a build without the native client
+refuses every such call that needs input.
+
+Call it with a directory as stdin: exit 1 with a message for a valid expression, but exit 2 for
+a usage error, also of Unicode whitespace, and for a syntax error.
+
+Let the caller keep the pipe, socket, FIFO or terminal open, in blocking and in non-blocking
+mode. Expect the complete input, and the same mode after the call, also if SIGTERM, SIGINT or
+SIGHUP ends it. Set a pipe to non-blocking mode while the call waits. Nothing is lost.
+
+Send messages of 3 bytes, and longer ones (1,500 bytes on macOS, 100,000 on Linux), through a
+datagram socket and on Linux also a seqpacket socket, before the call reads and while it waits,
+in both modes, through the client and through the launcher alone. Expect every byte, and the
+same mode after the call. An empty message is the end of the input. This is the one-shot path
+only; a warm call cuts a message above 64 KiB ([known
+limitation](TROUBLESHOOTING.md#a-long-message-from-a-socket-is-cut)).
+
+Call it at the end of a file of 1 TiB (sparse) with a limit of 64 GiB of memory. Expect the rest.
+
+Run the launcher with compiled code of an interface that reads standard input, and with code
+that does not find the function to read a descriptor. Expect exit 127, one line, untouched
+input and no evaluation. Code of this version works with a launcher that passes the input as
+standard input.
+
 ## B · Zsh editor and isolation
 
 | ID | Action | Acceptance condition |
@@ -196,6 +234,37 @@ on the states of the tree at the dates given. The commits and CI runs behind the
 public, so readers cannot inspect them; a state is identified by its date and by what it
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
+
+### Input of a one-shot call (2026-12-31)
+
+The change of the way a one-shot call reads its input, and of its handling of SIGTERM during
+the start. Complete local runs on the changed tree:
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
+| --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), `make ci` | 5.9.3 | 1.20.5 / 29 | 630 passed | 266 passed, 0 failed, 0 skipped |
+| macOS 27.2 arm64 (Apple M1 Pro), build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 570 passed, 60 excluded | 233 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 629 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 28 | 5.9 | 1.19.5 / 28.5.0.5 | 629 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 27 | 5.9 | 1.18.4 / 27.3.4.16 | 629 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 26 | 5.9 | 1.18.4 / 26.2.5.21 | 629 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+
+Each container ran `make build && make test`. `make ci` includes the smoke test. The client
+under ASan and UBSan (`make test-client-sanitize`) passed its 48 tests on macOS and was not run
+in the containers. The compatibility suite was not repeated, because the plugin is unchanged.
+
+Afterwards the reading of sockets with messages, the modules that a call loads and the count of
+`--one-shot` were changed. The runs on that tree:
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
+| --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), `make ci` | 5.9.3 | 1.20.5 / 29 | 638 passed | 266 passed, 0 failed, 0 skipped |
+| macOS 27.2 arm64 (Apple M1 Pro), build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 578 passed, 60 excluded | 233 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 29 | 5.9 | 1.20.4 / 29.1.1 | 642 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, OTP 26 | 5.9 | 1.18.4 / 26.2.5.21 | 642 passed, 1 skipped | 266 passed, 0 failed, 0 skipped |
+
+The client under ASan and UBSan passed its 48 tests on macOS. With OTP 27 and 28 only three
+files with tests of the input and the launcher ran in the containers, 121 tests, all passed.
 
 ### Release preparation (2026-12-30)
 
@@ -561,6 +630,7 @@ each of these runs.
 | A10 | eval, process: A10 then/2 ... · e2e: A10_real_then | pass | pass |
 | A11 | eval: A11 frequencies over decoded JSON · process: A11 API response to JSON · e2e: A11_real_api_json | pass | pass |
 | A12 | process: A12 4 MiB of input with and without trailing LF; data never in argv · editor: A12_input_never_in_argv_or_history · e2e: A12_real_large_input | pass | pass |
+| A15 | one_shot_input: every test (44, on Linux 49) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass | pass |
 | B01 | editor: B01_one_key_workflow · e2e: B01_real_one_key_workflow, B01_real_bundled_cli_resolution | pass | pass |
 | B02 | editor: B02_typed_and_pasted_line | pass | pass |
 | B03 | editor: B03_marker_inside_string · e2e: B03_real_marker_in_string | pass | pass |
@@ -578,7 +648,7 @@ each of these runs.
 | C03 | cli: C03 (3 tests), a result whose Inspect implementation raises exits 1 with a bounded message · eval: C03 compile and runtime errors (10 tests, including C03 an exception carried in an exit reason shows no stack frames or arguments) · helpers: C03 invalid JSON · input: C03 rejects invalid UTF-8, read errors name the POSIX reason in words · log: a crash report whose exit reason carries an exception shows no stack frames or arguments · render: a raising Inspect implementation raises instead of printing #Inspect.Error · process: C03 invalid JSON, invalid UTF-8 bytes, raise/1, unknown local function, unknown remote function, undefined variable; C03 diagnostics are one line per problem; C03 stdin that cannot be read exits 1 with one short line; C03 the offset of an invalid byte counts the bytes of the input; C03 a result whose Inspect implementation raises exits 1 with nothing on stdout | pass | pass |
 | C04 | editor: C04_unsupported_producer_refused, C04_multiline_refused, C04_continuation_refusal_names_ctrl_c, C04_missing_cli_refused, C04_missing_elixir_refused, C04_near_miss_operator_refused, C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused, C04_direct_accept_line_refused | pass | pass |
 | C05 | editor: C05_pipeline_statuses · e2e: C05_real_pipeline_statuses · process: C07 ... pipestatus of a failing producer | pass | pass |
-| C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143 | pass | pass |
+| C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir, C06_real_ctrl_c_terminal_input · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143, SIGTERM before the VM starts, SIGTERM before Elixir starts | pass | pass |
 | C07 | editor: C07_noninteractive_source_is_noop · process: C07 explicit CLI in a zsh -f pipeline | pass | pass |
 | H2 | history: H2_event_after_expipe_line, H2_legacy_entry_plain_format, H2_legacy_entry_extended_format, H2_legacy_event_after_comment, H2_legacy_event_no_bang_hist, H2_continuations_like_stock · editor: C04_continuation_refusal_names_ctrl_c | pass | pass |
 | H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass | pass |
@@ -611,7 +681,7 @@ each of these runs.
 | W15 | runtime.zsh: W15_real_unusual_options | pass | pass |
 | W15, `ERR` trap | runtime.zsh: W15_real_err_trap | pass | pass |
 | W16 | client_runtime: W16 client of version 1, runtime of version 2 and W16 client of version 2, runtime of version 1: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop · runtime: Q of another version is refused, S and T are answered | pass | pass |
-| W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (4 tests) | pass | pass |
+| W17 | client_runtime: W17 (7 tests) · client: W17 (6 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (6 tests) | pass | pass |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
@@ -1161,6 +1231,143 @@ The check for the shell every 5 seconds is most of the idle load: with one runti
 of CPU time per minute, 0.2 % of one core.
 
 Not measured: Linux, and more than five shells.
+
+#### Time to read the input of a one-shot call (2026-12-30)
+
+macOS, the same machine (Apple M1 Pro, macOS 27.2, Elixir 1.20.5 / OTP 29), not idle. Before is
+0.1.0-rc.1, after is the build that reads the input from a descriptor of its own
+([design](DESIGN.md#input-and-output)) and restores the default action of SIGTERM earlier. The two were
+called in turn, `expipe --one-shot 'byte_size()'` with synthetic text, from a file or from `cat`
+through a pipe. Each cell is median / p95 in milliseconds over n calls, the first pair of calls
+left out; with few calls the p95 is the slowest one. Memory is the median of the largest
+resident size of the VM. 200 MB was not measured, to spare the memory (16 GB)
+of the machine.
+
+With the native client:
+
+| Input | From | n | Before | After | Difference | Memory before / after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| empty | file | 30 | 217.5 / 228.3 | 218.2 / 256.8 | +0.6 (+0.3 %) | 80 / 80 MB |
+| empty | pipe | 30 | 220.0 / 231.4 | 222.3 / 233.3 | +2.3 (+1.1 %) | 80 / 80 MB |
+| 100 bytes | file | 30 | 223.3 / 271.9 | 227.3 / 245.8 | +4.0 (+1.8 %) | 79 / 80 MB |
+| 100 bytes | pipe | 30 | 223.7 / 238.0 | 224.7 / 242.2 | +1.0 (+0.4 %) | 80 / 80 MB |
+| 4 KiB | file | 30 | 225.6 / 240.2 | 222.6 / 240.8 | -3.0 (-1.3 %) | 79 / 80 MB |
+| 4 KiB | pipe | 30 | 225.3 / 240.3 | 223.9 / 238.4 | -1.4 (-0.6 %) | 80 / 80 MB |
+| 64 KiB | file | 30 | 227.3 / 237.5 | 225.1 / 246.1 | -2.2 (-1.0 %) | 80 / 80 MB |
+| 64 KiB | pipe | 30 | 225.9 / 260.5 | 225.6 / 251.8 | -0.3 (-0.1 %) | 80 / 80 MB |
+| 1 MiB | file | 30 | 292.2 / 312.8 | 225.5 / 239.8 | -66.7 (-22.8 %) | 92 / 81 MB |
+| 1 MiB | pipe | 30 | 298.7 / 326.7 | 228.9 / 250.5 | -69.7 (-23.4 %) | 93 / 81 MB |
+| 21 MB | file | 10 | 4155.3 / 4301.6 | 288.0 / 299.8 | -3867.3 (-93.1 %) | 157 / 100 MB |
+| 21 MB | pipe | 10 | 4194.7 / 4314.6 | 292.4 / 307.9 | -3902.4 (-93.0 %) | 162 / 119 MB |
+| 100 MB | file | 3 | 67597.9 / 69490.6 | 537.0 / 548.9 | -67060.9 (-99.2 %) | 255 / 174 MB |
+| 100 MB | pipe | 3 | 66150.5 / 67827.2 | 584.9 / 613.4 | -65565.7 (-99.1 %) | 243 / 269 MB |
+
+In a build without it, where `expipe` is the launcher:
+
+| Input | From | n | Before | After | Difference | Memory before / after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| empty | file | 20 | 220.7 / 240.0 | 224.7 / 231.3 | +4.1 (+1.8 %) | 79 / 80 MB |
+| empty | pipe | 20 | 223.3 / 232.0 | 227.8 / 274.2 | +4.5 (+2.0 %) | 80 / 80 MB |
+| 100 bytes | file | 20 | 221.1 / 234.2 | 224.8 / 234.1 | +3.7 (+1.7 %) | 80 / 80 MB |
+| 100 bytes | pipe | 20 | 232.7 / 260.6 | 233.0 / 263.1 | +0.3 (+0.1 %) | 79 / 80 MB |
+| 4 KiB | file | 20 | 229.2 / 248.0 | 233.2 / 262.7 | +4.0 (+1.7 %) | 79 / 80 MB |
+| 4 KiB | pipe | 20 | 225.9 / 233.1 | 223.4 / 233.0 | -2.5 (-1.1 %) | 80 / 80 MB |
+| 64 KiB | file | 20 | 229.2 / 243.4 | 230.5 / 254.1 | +1.3 (+0.6 %) | 80 / 80 MB |
+| 64 KiB | pipe | 20 | 232.8 / 248.7 | 232.4 / 257.9 | -0.4 (-0.2 %) | 80 / 80 MB |
+| 1 MiB | file | 20 | 291.8 / 303.5 | 224.2 / 236.0 | -67.6 (-23.2 %) | 92 / 81 MB |
+| 1 MiB | pipe | 20 | 294.7 / 304.2 | 228.7 / 246.7 | -66.0 (-22.4 %) | 93 / 81 MB |
+| 21 MB | file | 5 | 4128.4 / 4276.7 | 274.0 / 291.1 | -3854.4 (-93.4 %) | 160 / 100 MB |
+| 21 MB | pipe | 5 | 4161.5 / 4220.9 | 292.7 / 318.5 | -3868.9 (-93.0 %) | 159 / 119 MB |
+
+Warm calls, one resident runtime for each build. This path has not changed:
+
+| Input | From | n | Before | After | Difference |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 100 bytes | file | 30 | 4.5 / 11.9 | 4.7 / 6.6 | +0.2 (+3.5 %) |
+| 100 bytes | pipe | 30 | 6.2 / 9.8 | 6.1 / 12.0 | -0.1 (-1.2 %) |
+| 4 KiB | file | 30 | 4.2 / 6.2 | 4.3 / 7.8 | +0.1 (+1.2 %) |
+| 4 KiB | pipe | 30 | 5.8 / 7.7 | 5.9 / 6.7 | +0.1 (+1.3 %) |
+| 64 KiB | file | 30 | 4.6 / 5.2 | 4.5 / 5.1 | -0.1 (-1.9 %) |
+| 64 KiB | pipe | 30 | 6.1 / 6.9 | 6.0 / 6.8 | -0.0 (-0.7 %) |
+| 1 MiB | file | 30 | 9.5 / 10.7 | 9.6 / 12.7 | +0.1 (+0.6 %) |
+| 1 MiB | pipe | 30 | 10.9 / 11.3 | 10.8 / 11.6 | -0.1 (-0.9 %) |
+| 21 MB | file | 10 | 104.0 / 117.4 | 103.0 / 105.3 | -1.0 (-1.0 %) |
+| 21 MB | pipe | 10 | 107.0 / 112.3 | 108.0 / 112.4 | +1.0 (+1.0 %) |
+| 100 MB | file | 5 | 491.3 / 503.4 | 486.2 / 496.5 | -5.1 (-1.0 %) |
+| 100 MB | pipe | 5 | 488.5 / 491.0 | 494.8 / 500.5 | +6.3 (+1.3 %) |
+
+Up to 64 KiB, 20 or 30 calls are too few to tell a difference of a few milliseconds from the
+spread. With more calls there is one: [cost for small input](#cost-for-small-input-2026-12-31).
+
+The way to read was changed again after these measurements, so that it does not touch the mode
+of a shared input. Repeated on 2026-12-31 with that build, on the same machine with the native
+client (load average 5 to 23):
+
+| Input | From | n | Before | After | Difference | Memory before / after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| empty | file | 30 | 226.9 / 246.7 | 228.4 / 246.1 | +1.5 (+0.7 %) | 83 / 84 MB |
+| empty | pipe | 30 | 224.2 / 262.8 | 228.4 / 304.8 | +4.2 (+1.9 %) | 83 / 84 MB |
+| 100 bytes | file | 30 | 221.6 / 262.6 | 221.1 / 239.0 | -0.5 (-0.2 %) | 83 / 84 MB |
+| 100 bytes | pipe | 30 | 220.8 / 239.4 | 224.2 / 250.3 | +3.3 (+1.5 %) | 84 / 84 MB |
+| 64 KiB | file | 30 | 222.9 / 234.5 | 224.0 / 246.0 | +1.1 (+0.5 %) | 84 / 84 MB |
+| 64 KiB | pipe | 30 | 224.8 / 248.6 | 222.8 / 254.6 | -2.0 (-0.9 %) | 84 / 84 MB |
+| 21 MB | file | 8 | 4143.4 / 4573.1 | 281.5 / 286.9 | -3861.9 (-93.2 %) | 169 / 105 MB |
+| 21 MB | pipe | 8 | 4141.2 / 4375.7 | 290.8 / 304.9 | -3850.3 (-93.0 %) | 166 / 125 MB |
+| 100 MB | file | 1 | 66852.8 / 66852.8 | 531.3 / 531.3 | -66321.4 (-99.2 %) | 245 / 184 MB |
+| 100 MB | pipe | 1 | 65325.6 / 65325.6 | 596.7 / 596.7 | -64728.9 (-99.1 %) | 232 / 284 MB |
+
+The tables for the build without the client, for warm calls and for Linux were not repeated.
+
+Linux, Debian 13 aarch64 in a container with 3 CPUs on the same machine, the same two builds
+called in turn. Medians of 12 calls, for 21 MB of 4. Memory is the peak that the VM reports
+about itself (`VmHWM`):
+
+| Input | From | OTP 26 before | OTP 26 after | OTP 29 before | OTP 29 after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| empty | file | 209 ms, 72 MB | 212 ms, 71 MB | 196 ms, 79 MB | 197 ms, 80 MB |
+| empty | pipe | 196 ms, 71 MB | 195 ms, 71 MB | 201 ms, 79 MB | 199 ms, 80 MB |
+| 100 bytes | file | 199 ms, 71 MB | 199 ms, 71 MB | 196 ms, 79 MB | 198 ms, 80 MB |
+| 100 bytes | pipe | 200 ms, 72 MB | 200 ms, 72 MB | 197 ms, 79 MB | 199 ms, 80 MB |
+| 64 KiB | file | 205 ms, 72 MB | 202 ms, 71 MB | 219 ms, 81 MB | 208 ms, 80 MB |
+| 64 KiB | pipe | 205 ms, 72 MB | 204 ms, 71 MB | 206 ms, 81 MB | 200 ms, 80 MB |
+| 21 MB | file | 3279 ms, 137 MB | 275 ms, 92 MB | 4683 ms, 133 MB | 267 ms, 101 MB |
+| 21 MB | pipe | 3169 ms, 133 MB | 284 ms, 110 MB | 4564 ms, 136 MB | 388 ms, 120 MB |
+
+Not measured on Linux: 1 MiB, 100 MB, warm calls, and OTP 27 and 28.
+
+##### Cost for small input (2026-12-31)
+
+A one-shot call with small input takes about 1.4 ms (0.6 %) longer than with 0.1.0-rc.1. The
+same machine with macOS and OTP 29, not idle (load average 5 to 7), `String.upcase()` with 3
+bytes from a pipe. In each round every build was called once, in changing order; two runs with
+240 rounds each through the native client, and two with `libexec/expipe-oneshot` called
+directly ("launcher"). The difference is the median of the differences within a round, with a
+95 % interval from resampling. 0.1.0-rc.1 was there twice, to see what two equal builds differ
+by; the others are compared with the mean of the two.
+
+| Build | Client, median / p95 | Launcher, median / p95 | Difference, client | Difference, launcher | All 960 rounds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.1.0-rc.1 | 222.9 / 241.7 | 221.4 / 239.2 | | | |
+| a copy of it, compared with it | 223.0 / 242.8 | 221.5 / 244.3 | +0.1 (-0.8 to +0.8) | +0.8 (-0.1 to +1.6) | +0.4 (-0.1 to +1.0) |
+| the change as first written | 225.3 / 247.2 | 224.3 / 240.7 | +2.0 (+1.1 to +3.1) | +2.3 (+1.7 to +3.4) | +2.2 (+1.6 to +2.9) |
+| the change now | 225.1 / 243.3 | 223.7 / 244.5 | +1.4 (+0.7 to +2.3) | +1.4 (+0.7 to +2.3) | +1.4 (+0.9 to +2.1) |
+| now, without the early SIGTERM switch | 223.9 / 247.6 | 223.1 / 243.8 | +0.4 (-0.4 to +1.4) | +0.4 (-0.2 to +1.7) | +0.4 (-0.1 to +1.2) |
+
+All in milliseconds. Between the runs of one kind the client and the reading of sockets
+changed; neither is part of what a call with a pipe does in the VM.
+
+- The first version loaded the module `Integer` to parse the number of the descriptor. Without
+  it a call is 1.3 ms (0.5 to 2.0) faster. A test now compares the loaded modules.
+- 1.1 ms (0.4 to 1.5) is the price for SIGTERM: the switch `-eval` that restores its default
+  action before Elixir starts ([design](DESIGN.md#sigterm-during-the-start)).
+- The rest is no larger than what two equal builds differ by. The launcher takes 0.14 to
+  0.19 ms more until it starts `elixir`, measured with a stand-in, 400 pairs; it starts no
+  further program. For the check that the code takes the input no cost could be measured: 0.4
+  (-2.0 to +1.8) ms, 180 pairs.
+
+On Linux, in a container with 3 CPUs, 180 rounds through the client gave no clear difference:
+with OTP 26 +1.6 ms (-0.3 to +2.8), where the copy gave -0.2 ms (-1.4 to +1.3), and with OTP 29
++0.3 ms (-0.9 to +2.6), where the copy gave -2.1 ms (-4.0 to +0.7).
 
 ### Cold start of the first implementation (2026-12-27)
 

@@ -175,6 +175,60 @@ _t_real_interrupt() {  # line delay
 test_C06_real_ctrl_c_slow_producer() { _t_real_interrupt 'sleep 30 |> String.upcase()' 0.5 }
 test_C06_real_ctrl_c_slow_elixir()   { _t_real_interrupt 'printf x |> then(fn _ -> Process.sleep(30_000) end)' 2 }
 
+# A call without a pipe reads the terminal, up to Ctrl+D. The text is typed when
+# the VM is there; what it does then is the same as for text typed earlier.
+_t_real_terminal_call() {  # expression
+  t_real_session -r 'tty > $T/ctl/tty'
+  local tty=$(<$T/ctl/tty)
+  t_type "\"\$EXPIPE_REAL\" --one-shot '$1' > result"$'\r'
+  local -F deadline=$(( EPOCHREALTIME + 30 ))
+  until [[ $(ps -t ${tty#/dev/} -o comm= 2>/dev/null) == *beam* ]]; do
+    (( EPOCHREALTIME > deadline )) && t_fail "the BEAM did not start"
+    _t_drain 5
+  done
+}
+test_A15_real_terminal_input() {
+  _t_real_terminal_call 'then(fn s -> [s, IO.read(:stdio, :eof)] end)'
+  t_ready_count; local -i n=$REPLY
+  t_type $'one\nzwei ä\n'
+  t_settle 0.5
+  t_type $'\C-D'
+  t_wait_ready $(( n + 1 ))
+  t_last_status; t_eq "$REPLY" '0|0' "status"
+  t_file result; t_eq "$REPLY" $'["one\\nzwei ä\\n", :eof]\n' "input"
+}
+# The open file of the terminal belongs to every program that uses it. Two times
+# Ctrl+D ends input that does not end with a line feed. Standard error goes to a file,
+# because on OTP 26 and 27 the VM itself changes the mode of that.
+test_A15_real_terminal_nonblocking() {
+  t_real_session
+  print -r -- 'use Fcntl; sub f { fcntl STDIN, F_GETFL, 0 }
+    fcntl STDIN, F_SETFL, f() | O_NONBLOCK or die; system @ARGV;
+    open F, ">", "mode"; print F f() & O_NONBLOCK ? "non-blocking" : "blocking"; close F;
+    fcntl STDIN, F_SETFL, f() & ~O_NONBLOCK or die; exit $? >> 8' > $T/work/hold.pl
+  t_type "perl hold.pl \"\$EXPIPE_REAL\" --one-shot 'String.upcase()' > result 2> errors"$'\r'
+  t_ready_count; local -i n=$REPLY
+  t_settle 1.5
+  t_type $'one\ntwo'
+  t_settle 0.5
+  t_type $'\C-D\C-D'
+  t_wait_ready $(( n + 1 ))
+  t_last_status; t_eq "$REPLY" '0|0' "status"
+  t_file result; t_eq "$REPLY" $'ONE\nTWO\n' "input"
+  t_file mode; t_eq "$REPLY" 'non-blocking' "mode of the terminal"
+}
+test_C06_real_ctrl_c_terminal_input() {
+  _t_real_terminal_call 'then(fn _ -> File.write!("ran", "") end)'
+  t_ready_count; local -i n=$REPLY
+  t_type $'one\n'
+  t_settle 1
+  t_type $'\C-C'
+  t_wait_ready $(( n + 1 ))
+  t_last_status; t_eq "$REPLY" '130|130' "status"
+  t_eq "$(<$T/work/result)" '' "output"
+  [[ ! -e $T/work/ran ]] || t_fail "the expression ran"
+}
+
 # First use: the pasted newline is not part of the call.
 test_U01_real_pasted_trailing_newline() {
   t_real_session

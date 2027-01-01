@@ -6,6 +6,43 @@ have no dates: the date of a release is the date of its tag, listed on the
 [releases page](https://github.com/patsch1/expipe/releases). The project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- One-shot calls, which scripts use, read large input much faster: a call with 21 MB took 0.29
+  seconds instead of 4.2 (median, Apple M1 Pro, macOS, OTP 29). A call with small input takes
+  about 1.4 ms (0.6 %) longer, most of it for the handling of SIGTERM below
+  ([#10](https://github.com/patsch1/expipe/issues/10),
+  [figures](docs/USAGE.md#larger-input)). While an expression runs, the standard input of
+  the VM is now empty, as in the resident runtime.
+- A launcher and compiled code of different versions, for example with an old `EXPIPE_EBIN`,
+  are refused with status 127 if the code would not find the input.
+- In a build without the native client, a one-shot call that needs input is refused if the
+  caller has all of the descriptors 3 to 9 open. A named pipe in non-blocking mode on macOS is
+  read slowly, and the call can fail if another program sets a socket or a named pipe to this
+  mode while it is read ([details](docs/TROUBLESHOOTING.md#one-shot-calls-and-large-input)).
+
+### Fixed
+
+- On OTP 26 and 27, a one-shot call with a syntax error, or with an expression of Unicode
+  whitespace only, no longer consumes the input that the next program was meant to read
+  ([#1](https://github.com/patsch1/expipe/issues/1)).
+- On OTP 26 and 27, a one-shot call whose stdin is open but not readable reports this
+  instead of hanging. A pipe that is open only for writing is reported on every release.
+- A one-shot call with an expression of Unicode whitespace only, or with a syntax error, ends
+  with status 2 also if stdin is a directory.
+- A one-shot call takes the messages of a datagram or seqpacket socket as its input completely.
+  A message above 1,024 bytes was cut.
+- `--one-shot` given twice is a usage error in every build. With the native client the second
+  one was ignored, and the expression ran.
+- SIGTERM shortly before a one-shot call evaluates its expression ends the call with status
+  143 and without output, and no longer with status 0 and a message of the Erlang VM. This
+  is a part of the start only: earlier, while the VM boots, it still ignores the signal, or,
+  for a few milliseconds, ends with status 0
+  ([#2](https://github.com/patsch1/expipe/issues/2),
+  [details](docs/TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts)).
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

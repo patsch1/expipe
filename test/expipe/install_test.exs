@@ -727,7 +727,7 @@ defmodule Expipe.InstallTest do
 
     source = """
     defmodule Expipe.CLI do
-      def main(argv) do
+      def one_shot(argv) do
         :io.format("~0p~n", [argv])
         for {m, _} <- :code.all_loaded(), do: :io.format("~s~n", [m])
         :erlang.halt(0)
@@ -740,7 +740,7 @@ defmodule Expipe.InstallTest do
 
     env = [{"EXPIPE_EBIN", ebin}, {"HOME", tmp}, {"LC_ALL", "C"}]
     launcher = Path.join(@root, "libexec/expipe-oneshot")
-    plain = ["-pa", ebin, "-e", "Expipe.CLI.main(System.argv())", "--", "x"]
+    plain = ["-pa", ebin, "-e", "Expipe.CLI.one_shot(System.argv())", "--", "x"]
     erl = ["--erl", "+Bd +fnu -kernel standard_io_encoding latin1"]
     assert {expected, 0} = System.cmd("elixir", erl ++ plain, env: env)
     assert {actual, 0} = System.cmd(launcher, ["x"], env: env)
@@ -752,6 +752,10 @@ defmodule Expipe.InstallTest do
     # Elixir asks elixir_utils whether it is an operator. Elixir 1.20 has loaded
     # this small module by then in every call, Elixir 1.18 has not.
     allowed = if Version.match?(System.version(), "< 1.20.0"), do: ["elixir_utils"], else: []
+
+    # The launcher evaluates a call of os:set_signal/2 before Elixir starts. Elixir
+    # evaluates every expression in the same way, so these come only earlier, too.
+    allowed = allowed ++ ["otp_internal", "sets"]
     assert (actual -- expected) -- allowed == []
     assert expected -- actual == []
   end

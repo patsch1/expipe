@@ -271,6 +271,23 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### Groups and several lines with both displays (2027-01-01)
+
+The tree with [groups before `|>` and expressions over several lines](#g--groups-and-several-lines), on
+top of the one in the next section with later corrections to the key question and to tests. New since the
+[earlier runs](#groups-and-several-lines-2026-12-31): most G cases run with both values of
+`EXPIPE_DISPLAY`, and the search finds a text with a newline after `|> `. All keys went through a
+pseudo-terminal; no real terminal program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make test-zsh` | 396 passed, 0 failed, 0 skipped |
+| the same, `/bin/zsh` 5.9 | the tests of the files syntax, scan, editor and search | 149 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat-quick`, with K02 syntax in one configuration | 63 passed, 0 failed, 0 skipped |
+
+Not run on this tree: `make ci` with the ExUnit tests of the code, the other Zsh tests with `/bin/zsh`, Linux, OTP 26 to 28, the
+complete compatibility suite, and the timings.
+
 ### True messages and the last word (2026-12-31)
 
 The tree of the next section after corrections to the [typed display](#d--what-the-screen-shows); D15 and
@@ -807,7 +824,7 @@ each of these runs.
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
 | D01 to D16 | display: D01_... to D16_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
 | S01 to S06 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_..., S06_... | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
-| G01 to G09 | syntax: G01_... to G09_... · scan: SCAN_boundary_table, SCAN_braces_follow_user_options | [pass](#groups-and-several-lines-2026-12-31) | [pass](#groups-and-several-lines-2026-12-31) |
+| G01 to G09 | syntax: G01_... to G09_... · scan: SCAN_boundary_table, SCAN_braces_follow_user_options | [pass](#groups-and-several-lines-with-both-displays-2027-01-01) | [pass](#groups-and-several-lines-with-both-displays-2027-01-01) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |

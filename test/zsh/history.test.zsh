@@ -505,7 +505,7 @@ test_H6_replay_widgets() {
   t_type $'\C-Xa'; t_wait_ready $(( n + 1 )); _h_call 2 String.upcase
   t_type $'\C-Xb'; t_wait_ready $(( n + 2 )); _h_call 3 String.upcase
   t_type $'\e[A'; t_expect_buffer 'printf abc |> String.upcase'
-  t_type $'\C-Xb'; t_settle
+  t_type $'\C-Xb'; t_wait_ready $(( n + 3 ))
   _h_sentinel_check
 }
 

@@ -24,20 +24,24 @@ _w_path() {
   REPLY+=:/usr/bin:/bin
 }
 
-# What the VM says about itself -> W_INFO; status 1 if there is none.
+# What the VM says about itself -> W_INFO; status 1 if there is none. The client waits up
+# to 2 seconds for an answer, and a limit must count them: see t_clock in lib.zsh.
 typeset -gA W_INFO
 _w_info() {
   local out
-  out=$(EXPIPE_SOCKET=$W_SOCKET $T_REAL_BIN --runtime status 2>/dev/null) || { W_INFO=(); return 1 }
+  local -i failed=0
+  out=$(EXPIPE_SOCKET=$W_SOCKET $T_REAL_BIN --runtime status 2>/dev/null) || failed=1
+  (( t_clock(3) ))
+  (( ! failed )) || { W_INFO=(); return 1 }
   W_INFO=(${(@s:=:)${(f)out}})
 }
 _w_running() { _w_info || t_fail "no runtime: $1" }
 _w_no_vm()   { _t_vms $T_RT && t_fail "a VM is running: $1"; return 0 }
 _w_until() {  # seconds message command...
-  local -F deadline=$(( EPOCHREALTIME + $1 ))
+  local -F deadline=$(( t_clock() + $1 ))
   local what=$2; shift 2
   until "$@"; do
-    (( EPOCHREALTIME > deadline )) && t_fail "timeout: $what"
+    (( t_clock() > deadline )) && t_fail "timeout: $what"
     _t_drain 2
   done
 }
@@ -48,6 +52,22 @@ _w_gone() { ! _t_vms $T_RT }
 # or is out of the way of the next start already.
 _w_settled() { { _w_info && [[ $W_INFO[busy] == 0 ]] } || _w_gone }
 _w_clean() { local -a left=($T_RT/expipe-*/*(ND)); (( ! $#left )) && _w_gone }
+
+# A runtime that does not answer holds each look at it for 2 seconds. That must not make
+# the limit of the wait longer. The stand-in client counts the looks: 2 of them use up 3
+# seconds.
+test_R04_wait_for_a_runtime_that_does_not_answer() {
+  t_tmp
+  print -rl -- '#!/bin/sh' "echo look >> ${(qq)T}/looks" 'sleep 2; exit 1' > $T/bin/silent
+  chmod +x $T/bin/silent
+  mkdir $T/result
+  local T_REAL_BIN=$T/bin/silent
+  ( T_RESULT_DIR=$T/result; _w_until 3 "the VM answers" _w_info ) > $T/out 2>&1
+  t_eq $? 1 "status of the wait"
+  [[ $(<$T/out) == *'FAIL: timeout: the VM answers'* ]] || t_fail "message: $(<$T/out)"
+  local -a looks=(${(f)"$(<$T/looks)"})
+  (( $#looks <= 2 )) || t_fail "a wait of 3 seconds looked $#looks times, 2 seconds each"
+}
 
 # Run a line at the prompt; its output (stdout and stderr) must be $2, the
 # statuses $3 ("<$?>|<pipestatus>").
@@ -292,10 +312,10 @@ test_W06_real_ctrl_c() {
     t_type "$line"$'\r'
     if [[ $line == printf* ]]; then _w_until 20 "the expression runs" test -e $T/work/running
     else t_settle 0.5; fi
-    t0=$EPOCHREALTIME
+    t0=$(( t_clock() ))
     t_type $'\C-C'
     t_wait_ready $(( n + 1 ))
-    (( EPOCHREALTIME - t0 < 1.5 )) || t_fail "prompt returned after $(( EPOCHREALTIME - t0 ))s"
+    (( t_clock() - t0 < 1.5 )) || t_fail "prompt returned after $(( t_clock() - t0 ))s"
     t_last_status; [[ $REPLY == 130\|* ]] || t_fail "status after ^C: $REPLY"
     _w_run 'printf next |> String.upcase()' $'NEXT\n'
     t_type $'\e[A\e[A'; t_expect_buffer "$line"; t_type $'\e>\C-U'
@@ -313,14 +333,14 @@ test_W06_real_ctrl_c() {
 test_W07_real_reader_closes_early() {
   _w_session
   _w_run 'printf abc |> String.upcase()' $'ABC\n'
-  local -F t0=$EPOCHREALTIME
+  local -F t0=$(( t_clock() ))
   # SIGPIPE ends a stock filter with 141 as well.
   _w_run 'printf "line\n" | yes | head -n 1' $'y\n' '0|0 141 0'
   _w_run "printf 'line\\n' | expipe 'String.duplicate(2_000_000)' | head -n 1" $'line\n' '0|0 141 0'
   t_run 'setopt pipefail'
   _w_run "printf 'line\\n' | expipe 'String.duplicate(2_000_000)' | head -n 1" $'line\n' '141|0 141 0'
   t_run 'unsetopt pipefail'
-  (( EPOCHREALTIME - t0 < 8 )) || t_fail "took $(( EPOCHREALTIME - t0 ))s"
+  (( t_clock() - t0 < 8 )) || t_fail "took $(( t_clock() - t0 ))s"
   # The runtime replaces a VM whose request was cancelled. A call before that VM has
   # given up its slot would run one-shot and start none.
   _w_until 5 "the runtime has settled after the cancelled calls" _w_settled
@@ -438,9 +458,9 @@ test_W12_real_stops_with_the_shell() {
     case $how in
       (exit)
         t_type $'exit 3\r'
-        local -F t0=$EPOCHREALTIME
-        while zpty -t $T_NAME; do _t_drain 1; (( EPOCHREALTIME - t0 < 5 )) || t_fail "the shell hangs"; done
-        (( EPOCHREALTIME - t0 < 1 )) || t_fail "exit took $(( EPOCHREALTIME - t0 ))s"
+        local -F t0=$(( t_clock() ))
+        while zpty -t $T_NAME; do _t_drain 1; (( t_clock() - t0 < 5 )) || t_fail "the shell hangs"; done
+        (( t_clock() - t0 < 1 )) || t_fail "exit took $(( t_clock() - t0 ))s"
         _t_ended; zpty -d $T_NAME ;;
       (unload)
         t_run 'expipe-zsh unload'

@@ -25,9 +25,9 @@ _f_interrupt_unseen() {  # t_session-argument...
     -r 'zle -N _f_arm; bindkey "^Xb" _f_arm'
   t_visible PROMPT
   t_type $'\C-Xb'
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while [[ ! -e $T/ctl/busy ]]; do
-    (( EPOCHREALTIME > deadline )) && t_fail "the handler did not run"
+    (( t_clock() > deadline )) && t_fail "the handler did not run"
     _t_drain 1
   done
 }
@@ -51,6 +51,34 @@ test_bad_slow_start_without_one() { _f_slow_start }
 # The limit of the start is not the one of the steps after it.
 test_bad_slow_step() { local T_START_LIMIT=20; t_session; t_run 'sleep 6' }
 
+# A wall clock that somebody sets. With F_CLOCK=SECONDS, EPOCHREALTIME is no longer the
+# parameter of Zsh but an expression with another clock in it, which goes on by itself and
+# which SIGUSR1 steps by that many seconds. The runner and the test read it as they read
+# the real one; each of them is a process with a clock of its own.
+if [[ -n $F_CLOCK ]]; then
+  zmodload -F zsh/datetime -p:EPOCHREALTIME
+  typeset -F SECONDS
+  typeset -gF F_OFFSET=0
+  typeset -g EPOCHREALTIME='(SECONDS + F_OFFSET)'
+  TRAPUSR1() { (( F_OFFSET += F_CLOCK )) }
+fi
+_f_step_soon() { ( zselect -t 100; kill -USR1 $1 ) & }    # process id; $$ is the runner
+test_clock_step_seen_by_the_runner() { t_session; _f_step_soon $$; t_run 'sleep 2'; t_visible PROMPT }
+test_clock_step_seen_by_a_wait() { t_session; _f_step_soon $sysparams[pid]; t_run 'sleep 2'; t_visible PROMPT }
+test_bad_clock_step_and_no_end() { _f_step_soon $$; t_eq 1 1; while :; do t_settle 1; done }
+test_bad_clock_step_and_no_prompt() { t_session; _f_step_soon $sysparams[pid]; t_run 'sleep 618' }
+# As when a computer sleeps: for F_PAUSE seconds of the real clock the runner and the test do
+# not get to look at it. What the test waits for comes only afterwards. (Not with SIGSTOP:
+# Zsh reports a child that was stopped with that status, also when it has ended well.)
+[[ -z $F_PAUSE ]] || TRAPUSR2() { sleep $F_PAUSE }
+test_computer_sleeps() {
+  TRAPUSR2() { sleep $F_PAUSE }
+  t_session
+  ( zselect -t 50; kill -USR2 $$ $sysparams[ppid]; sleep $F_PAUSE; zselect -t 100; print > $T/ctl/late ) &
+  _t_wait_lines $T/ctl/late 1 "the line after the sleep"
+  t_visible PROMPT
+}
+
 test_bad_multiline_left_in_the_editor() {
   t_session
   t_type $'\e[200~echo first\necho second\e[201~'
@@ -62,9 +90,9 @@ test_bad_multiline_left_in_the_editor() {
 _f_stubborn() {
   t_session
   t_run "trap '' HUP TERM; setopt ignoreeof nohup; sh -c 'echo \$\$ >> pids; exec sleep 611' & sh -c 'echo \$\$ >> pids; exec sleep 612' &"
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while _t_lines $T/work/pids; (( REPLY < 2 )); do
-    (( EPOCHREALTIME > deadline )) && t_fail "the children did not start"
+    (( t_clock() > deadline )) && t_fail "the children did not start"
     _t_drain 2
   done
   t_run 'echo $$ >> pids'
@@ -83,9 +111,9 @@ test_bad_foreground_program() {
   t_session
   t_visible PROMPT
   t_type $'sh -c \'trap "" INT HUP; echo $$ >> pids; exec sleep 613\'\r'
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while _t_lines $T/work/pids; (( REPLY < 1 )); do
-    (( EPOCHREALTIME > deadline )) && t_fail "the program did not start"
+    (( t_clock() > deadline )) && t_fail "the program did not start"
     _t_drain 2
   done
   cat $T/work/pids >> $F_PIDS
@@ -101,9 +129,9 @@ test_bad_leaves_early() { t_eq 1 1; exit 0 }
 _f_dies() {  # signal [t_dies]; the pty is closed when this returns
   t_session; $2; t_run 'echo x'; t_visible x
   t_type "kill -$1 \$\$"$'\r'
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while zpty -t $T_NAME; do
-    (( EPOCHREALTIME > deadline )) && t_fail "the shell lives on after SIG$1"
+    (( t_clock() > deadline )) && t_fail "the shell lives on after SIG$1"
     _t_drain 2
   done
 }
@@ -158,9 +186,9 @@ test_waits() {
   local d; d=$(mktemp -d ${TMPDIR:-/tmp}/expipe-own.XXXXXX); _t_own $d
   t_run "trap '' HUP TERM; sh -c 'echo \$\$ >> pids; exec sleep 614' &"
   t_run 'echo $$ >> pids'
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while _t_lines $T/work/pids; (( REPLY < 2 )); do
-    (( EPOCHREALTIME > deadline )) && t_fail "the child did not start"
+    (( t_clock() > deadline )) && t_fail "the child did not start"
     _t_drain 2
   done
   cat $T/work/pids >> $F_PIDS

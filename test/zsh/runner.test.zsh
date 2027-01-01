@@ -117,9 +117,9 @@ _t_harness() {  # [VAR=value ...] -- test-name...
     EXPIPE_TEST_TIMEOUT=4 $vars \
     ${commands[zsh]:-$T_ZSH} $T/suite/run.zsh "$@" > $T/out 2>&1 &
   local -i runner=$!
-  local -F deadline=$(( EPOCHREALTIME + 60 ))
+  local -F deadline=$(( t_clock() + 60 ))
   while kill -0 $runner 2>/dev/null; do
-    if (( EPOCHREALTIME > deadline )); then
+    if (( t_clock() > deadline )); then
       _t_procs $runner; kill -KILL ${(k)T_PROCS} 2>/dev/null
       t_fail "the runner hangs: $(<$T/out)"
     fi
@@ -168,7 +168,7 @@ test_runner_shell_that_does_not_exit_fails() {
 # A shell that never becomes ready is a failure, whatever limit its start has, and the
 # message says how far it came and what it was doing.
 test_runner_start_that_hangs_fails() {
-  local -F t0=$EPOCHREALTIME
+  local -F t0=$(( t_clock() ))
   _t_harness_fails bad_start_hangs_in_zshrc \
     '*timeout waiting for editor ready ?#1?: the shell did not start within 4s*.zshrc began after *s*alive: *sleep 615*'
   local -a pids=(${=$(<$T/pids)})
@@ -176,7 +176,7 @@ test_runner_start_that_hangs_fails() {
   [[ $R_OUT != *'.zshrc ended'* ]] || t_fail "a phase that was not reached: $R_OUT"
   _t_harness_fails bad_start_hangs_in_a_hook \
     '*timeout waiting for editor ready ?#1?: the shell did not start within 6s*.zshrc ended after *s*first prompt hook after *s*alive: *sleep 616*'
-  (( EPOCHREALTIME - t0 < 40 )) || t_fail "the limits were not applied"
+  (( t_clock() - t0 < 40 )) || t_fail "the limits were not applied"
   _t_harness_fails bad_start_ends '*the shell ended before its editor was ready*'
 }
 test_runner_limit_of_the_start_is_separate() {
@@ -186,6 +186,25 @@ test_runner_limit_of_the_start_is_separate() {
     t_fail "unexpected output: $R_OUT"
   _t_harness_fails bad_slow_start '*the shell did not start within 4s*'
   _t_harness_fails bad_slow_step '*timeout waiting for editor ready ?#2?*'
+}
+
+# The limits count the time that the harness has watched. Somebody sets the clock eight hours
+# forward: that is no time that a test has taken. Backward: a limit is still a limit.
+test_runner_clock_step_forward_ends_no_test() {
+  _t_harness F_CLOCK=28800 -- test_clock_step
+  t_eq $R_RC 0 "exit status, output: $R_OUT"
+  [[ $R_OUT == *'# pass 2, fail 0, skip 0' ]] || t_fail "unexpected output: $R_OUT"
+}
+test_runner_clock_step_backward_extends_no_limit() {
+  _t_harness_fails bad_clock_step_and_no_prompt '*timeout waiting for editor ready ?#2?*' \
+    F_CLOCK=-28800 EXPIPE_TEST_LIMIT=20
+  _t_harness_fails bad_clock_step_and_no_end '*the test did not end within 6s*' \
+    F_CLOCK=-28800 EXPIPE_TEST_LIMIT=6
+}
+test_runner_sleep_of_the_computer_ends_no_test() {
+  _t_harness F_PAUSE=11 EXPIPE_TEST_LIMIT=10 -- computer_sleeps
+  t_eq $R_RC 0 "exit status, output: $R_OUT"
+  [[ $R_OUT == *'# pass 1, fail 0, skip 0' ]] || t_fail "unexpected output: $R_OUT"
 }
 
 test_runner_failed_test_leaves_no_process() {
@@ -272,18 +291,18 @@ _t_interrupted() {  # key|INT|TERM|HUP status
   # In a terminal, where Ctrl+C reaches the whole foreground group.
   zpty -b expipe_inner "print \$sysparams[pid] > ${(qq)T}/runner; ${(j: :)${(@qq)cmd}} > ${(qq)T}/out 2>&1; print \$? > ${(qq)T}/rc" ||
     t_fail "cannot start zpty"
-  local -F deadline=$(( EPOCHREALTIME + 20 ))
+  local -F deadline=$(( t_clock() + 20 ))
   until [[ -s $T/pids ]]; do
-    (( EPOCHREALTIME > deadline )) && t_fail "the test did not start: $(<$T/out)"
+    (( t_clock() > deadline )) && t_fail "the test did not start: $(<$T/out)"
     zselect -t 5
   done
   local pids=($(<$T/pids)) runner
   runner=$(ps -A -o pid=,ppid=,command= | awk -v p=$(<$T/runner) '$2 == p && /run.zsh waits/ { print $1; exit }')
   [[ -n $runner ]] || t_fail "no runner"
   if [[ $1 == key ]]; then zpty -w -n expipe_inner $'\C-C'; else kill -$1 $runner; fi
-  deadline=$(( EPOCHREALTIME + 20 ))
+  deadline=$(( t_clock() + 20 ))
   while kill -0 $runner 2>/dev/null; do
-    (( EPOCHREALTIME > deadline )) && { kill -KILL $runner; t_fail "the runner goes on after $1: $(<$T/out)" }
+    (( t_clock() > deadline )) && { kill -KILL $runner; t_fail "the runner goes on after $1: $(<$T/out)" }
     zselect -t 5
   done
   zselect -t 20

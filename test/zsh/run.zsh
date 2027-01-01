@@ -52,8 +52,8 @@ _run_interrupted() {  # status
   print -r -- "# interrupted"
   if [[ -n $RUN_PID ]]; then
     kill -TERM $RUN_PID 2>/dev/null
-    deadline=$(( EPOCHREALTIME + 10 ))
-    while kill -0 $RUN_PID 2>/dev/null && (( EPOCHREALTIME < deadline )); do zselect -t 5; done
+    deadline=$(( t_clock() + 10 ))
+    while kill -0 $RUN_PID 2>/dev/null && (( t_clock() < deadline )); do zselect -t 5; done
     kill -KILL $RUN_PID 2>/dev/null
   fi
   if [[ -n $T_PROBE_DIR && -d $T_PROBE_DIR ]]; then
@@ -157,14 +157,14 @@ for t in $selected; do
     _t_finish
   ) > $res/log 2>&1 &
   pid=$! RUN_PID=$pid
-  deadline=$(( EPOCHREALTIME + T_LIMIT ))
+  deadline=$(( t_clock() + T_LIMIT ))
   while kill -0 $pid 2>/dev/null; do
-    if (( EPOCHREALTIME > deadline )); then
+    if (( t_clock() > deadline )); then
       print -r -- "# FAIL: the test did not end within ${T_LIMIT}s" >> $res/log
       : > $res/failed
       kill -TERM $pid 2>/dev/null
-      deadline=$(( EPOCHREALTIME + 10 ))
-      while kill -0 $pid 2>/dev/null && (( EPOCHREALTIME < deadline )); do zselect -t 5; done
+      deadline=$(( t_clock() + 10 ))
+      while kill -0 $pid 2>/dev/null && (( t_clock() < deadline )); do zselect -t 5; done
       kill -KILL $pid 2>/dev/null
       break
     fi

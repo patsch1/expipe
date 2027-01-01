@@ -243,10 +243,12 @@ test_S06_same_as_every_entry() {
   t_file n; (( REPLY > 300 )) || t_fail "too few comparisons: $REPLY"
 }
 typeset -g _s_cmp='_t_corpus() {
-  local p a c=${(qq)EXPIPE_BIN}
+  local p a nl c=${(qq)EXPIPE_BIN}; printf -v nl "\n"
   for p in "cat x " "printf '\''a b'\'' " "true && cat x " "cat x | jq . " "repeat 3 cat x " "coproc cat x " "time " "noglob cat x " "cat x" "  " \
-      "{ cat x } " "cat <(ls) " "print '\''|>'\'' " "print \"a |> b\" " "cat x; cat y " "a=1 cat x " "./x-y_z.sh a:b,c%d+e@f~ " "! cat x " "[[ -f x ]] " "- cat x "; do
-    for a in "'\''f()'\''" "'\''f(\"x\") |> g()'\''" "'\'' f()'\''" "'\'''\''" "'\'' '\''" "'\''f('\''\\'\'''\''x'\''\\'\'''\'')'\''" "'\''f'\''\"x\"'\''y'\''" "'\''f('\''" "'\''f() # c'\''"; do
+      "{ cat x } " "cat <(ls) " "print '\''|>'\'' " "print \"a |> b\" " "cat x; cat y " "a=1 cat x " "./x-y_z.sh a:b,c%d+e@f~ " "! cat x " "[[ -f x ]] " "- cat x " \
+      "(cat x; cat y) " "{ cat x; } "; do
+    for a in "'\''f()'\''" "'\''f(\"x\") |> g()'\''" "'\'' f()'\''" "'\'''\''" "'\'' '\''" "'\''f('\''\\'\'''\''x'\''\\'\'''\'')'\''" "'\''f'\''\"x\"'\''y'\''" "'\''f('\''" "'\''f() # c'\''" \
+        "'\''$nl  f() |>$nl  g()'\''" "'\'' ${nl}f()'\''" "'\''f()$nl  |> g(1)'\''"; do
       print -rs -- "$p| $c '\''|>'\'' $a"
     done
   done
@@ -254,10 +256,11 @@ typeset -g _s_cmp='_t_corpus() {
 }
 _t_compare() {
   emulate -L zsh; setopt extendedglob
-  local -a _expipe_on=(${(k)options[(R)on]}) reply; local REPLY _expipe_off _expipe_msg pattern literal x q i want got; local -A shown; local -i _expipe_hit n=0 max=$((HISTCMD+1))
+  local -a _expipe_on=(${(k)options[(R)on]}) reply; local REPLY _expipe_off _expipe_msg pattern literal x q i want got; local -A shown; local nl; printf -v nl "\n"; local -i _expipe_hit n=0 max=$((HISTCMD+1))
   for i in ${(k)history}; do _expipe_view "$history[$i]" || REPLY=$history[$i]; shown[$i]=$REPLY; done
   for q in "f()" "|> f()" "x |> f" "'\''|>'\'' '\''f" "'\''|>'\'' " "| '\''" spy "spy'\'' " "() |> g" "cat x |" "cat x " "> f" "> " "|>" "'\''" "'\'''\''" "|>  f" "'\'' f()'\''" "f('\''x" "f('\''\\" \
-      "# c" "&& cat" "repeat" "b'\'' |> f" "print \"a |> b\" |> f" expipe plain "/bin/echo'\'' '\''|>" "\"x\"" " " "a b" "[" "{ cat" "time |"; do
+      "# c" "&& cat" "repeat" "b'\'' |> f" "print \"a |> b\" |> f" expipe plain "/bin/echo'\'' '\''|>" "\"x\"" " " "a b" "[" "{ cat" "time |" \
+      "|>$nl" "|> $nl" "|> ${nl}f" "x |>$nl  f" "x; } |> $nl" ">$nl" "> $nl" " $nl" "f() |>$nl  g" "$nl  |> g(" "cat y) |> f"; do
     for i in $max 150 60 5; do
       # backward and forward from i
       for x in -1 1; do

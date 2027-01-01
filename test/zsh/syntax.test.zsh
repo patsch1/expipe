@@ -3,9 +3,10 @@
 
 # Run lines in a shell with the plugin and, with `|> f()` written as the pipeline that it
 # stands for, in a stock shell. All that the user can observe must be the same.
-_g_like_stock() {  # producer...
-  local p with without; local -i n
-  t_tmp; t_session -p "$T/stub:$T/bin:/usr/bin:/bin" -r 'mkdir sub; v=0'
+_g_like_stock() {  # display producer...
+  local p with without display=$1; local -i n
+  shift
+  t_tmp; t_session -e EXPIPE_DISPLAY=$display -p "$T/stub:$T/bin:/usr/bin:/bin" -r 'mkdir sub; v=0'
   for p; do t_run "$p |> f()"; t_run 'print -r -- "$v ${PWD:t}" >> state'; done
   t_spy_calls; t_eq $REPLY $# "one call for each line"
   t_exit; with=$T
@@ -23,8 +24,10 @@ _g_like_stock() {  # producer...
   t_eq "$(ls $with/work)" "$(ls $without/work)" "files"
 }
 
-test_G01_groups_like_stock() {
-  _g_like_stock '(printf a; printf b)' '{ printf a; printf b; }' '{ printf a; printf b }' \
+test_G01_groups_like_stock()       { _g01 command }
+test_G01_groups_like_stock_typed() { _g01 typed }
+_g01() {  # display
+  _g_like_stock $1 '(printf a; printf b)' '{ printf a; printf b; }' '{ printf a; printf b }' \
     '{ counting-producer; }' '(counting-producer)' '(counting-producer && printf b || printf c)' \
     '{ v=1; cd sub; print $v ${PWD:t}; }' '(v=1; cd sub; print $v ${PWD:t})' '{ false && printf a; printf b; }' \
     '{ printf a; status7-producer; }' '(exit 3)' '{ exit 4; }' '{ return 5; }' '! (exit 3)' \
@@ -43,23 +46,30 @@ test_G01_group_pipefail_and_traps() {
   t_eq "$(<$T/err)" E "and not for the plugin"
 }
 
-test_G02_group_key_and_recall() {
-  t_session
-  local l='(printf a; printf b) |> String.upcase()'
+test_G02_group_key_and_recall()       { _g02 command }
+test_G02_group_key_and_recall_typed() { _g02 typed }
+_g02() {  # display
+  t_session -e EXPIPE_DISPLAY=$1
+  local l='(printf a; printf b) |> String.upcase()' shown
+  _h_low '(printf a; printf b) ' 'String.upcase()'; shown=$REPLY
+  [[ $1 == command ]] || shown=$l
   t_type '(printf a; printf b)§String.upcase()'; t_expect_buffer "$l"
   t_run ''
   _h_call 1 'String.upcase()' ab
-  t_rows 200 "PROMPT% $l" SPY-OUT-1
+  t_rows 200 "PROMPT% $shown" SPY-OUT-1
   t_type $'\e[A'; t_expect_buffer "$l" $#l
   t_run ''; _h_call 2 'String.upcase()' ab
+  t_rows 200 "PROMPT% $shown" SPY-OUT-2
   _h_again -n
   t_type $'\e[A'; _h_low '(printf a; printf b) ' 'String.upcase()'; t_expect_buffer "$REPLY"
   t_run ''; _h_call 3 'String.upcase()' ab
 }
 
 # Nothing of a refused line runs, and it stays in the editor.
-test_G03_refused_groups_are_harmless() {
-  t_tmp; t_session -p "$T/stub:$T/bin:/usr/bin:/bin" -r 'print precious > victim'
+test_G03_refused_groups_are_harmless()       { _g03 command }
+test_G03_refused_groups_are_harmless_typed() { _g03 typed }
+_g03() {  # display
+  t_tmp; t_session -e EXPIPE_DISPLAY=$1 -p "$T/stub:$T/bin:/usr/bin:/bin" -r 'print precious > victim'
   local p=counting-producer
   t_refused "($p |> victim)" 'must stand after the closing )'
   t_refused "{ $p |> victim; }" 'must stand after the closing }'
@@ -117,8 +127,10 @@ _g_lines=(
   $'(cat app.log; cat app.log) |> \n\n  f("a\n  b",\n    \'c\')'
   $'cat app.log |>\n\tjson()'
 )
-test_G05_expression_over_several_lines() {
-  t_tmp; print -n abc > $T/work/app.log; t_session
+test_G05_expression_over_several_lines()       { _g05 command }
+test_G05_expression_over_several_lines_typed() { _g05 typed }
+_g05() {  # display
+  t_tmp; print -n abc > $T/work/app.log; t_session -e EXPIPE_DISPLAY=$1
   local l arg low; local -i n=0
   local -a lows
   for l in "$_g_lines[@]"; do
@@ -135,7 +147,7 @@ test_G05_expression_over_several_lines() {
     t_run ''; t_spy_calls; t_eq $REPLY $(( 2 * n )) "run again"
     t_spy_arg $(( 2 * n )) 2; t_eq "$REPLY" "$arg" "the same expression"
   done
-  _h_again
+  _h_again -e EXPIPE_DISPLAY=$1
   for (( n = $#_g_lines; n; n-- )); do
     [[ $n == $#_g_lines ]] || t_type $'\e<'
     t_type $'\C-P'; t_expect_buffer "$_g_lines[n]"
@@ -158,9 +170,10 @@ test_G05_history_options() {
   t_spy_arg 3 2; t_eq "$REPLY" "${l#*\|\> }" "the same expression"
 }
 
-# The screen keeps all lines as they were typed; the command is never drawn.
+# With the typed display the screen keeps all lines as they were typed, and the command is
+# never drawn. By default the command takes their place, once.
 test_G06_display_of_several_lines() {
-  t_tmp; print -n abc > $T/work/app.log; t_session
+  t_tmp; print -n abc > $T/work/app.log; t_session -e EXPIPE_DISPLAY=typed
   local l=$_g_lines[1]
   _t_paste "$l"; t_run ''
   t_rows 200 'PROMPT% cat app.log |>' '  lines() |>' '  Enum.map(& &1["name"])' SPY-OUT-1
@@ -169,9 +182,21 @@ test_G06_display_of_several_lines() {
   t_rows 200 'PROMPT% cat app.log |>' '  lines() |>' '  Enum.map(& &1["name"])' SPY-OUT-2
 }
 
+test_G06_command_of_several_lines() {
+  t_tmp; print -n abc > $T/work/app.log; t_session
+  local l=$_g_lines[1]; local -a rows
+  rows=("PROMPT% cat app.log | '$T/bin/spy' '|>' '" '  lines() |>' "  Enum.map(& &1[\"name\"])'")
+  _t_paste "$l"; t_run ''
+  t_rows 200 "$rows[@]" SPY-OUT-1
+  t_type $'\e[A'; t_expect_buffer "$l" $#l; t_run ''
+  t_rows 200 "$rows[@]" SPY-OUT-2
+}
+
 # The next line of a paste can be the next command, and a paste can be cut off.
-test_G07_unclear_lines_are_refused() {
-  t_tmp; t_session -p "$T/stub:$T/bin:/usr/bin:/bin" -r 'print precious > victim'
+test_G07_unclear_lines_are_refused()       { _g07 command }
+test_G07_unclear_lines_are_refused_typed() { _g07 typed }
+_g07() {  # display
+  t_tmp; t_session -e EXPIPE_DISPLAY=$1 -p "$T/stub:$T/bin:/usr/bin:/bin" -r 'print precious > victim'
   local p=counting-producer l
   for l in "$p |> f()"$'\n'"$p |> victim" "$p |> f()"$'\n'"$p > victim" "$p |> f()"$'\n'"&& $p" \
            "$p |> f() |>"$'\n'"  g() |>" "$p |> f("$'\n'"  1," "$p |> f(\"a"$'\n'"$p" \
@@ -204,8 +229,10 @@ test_G08_real_groups_and_lines() {
 }
 
 # Typed with Alt+Enter for a new line, with the key, and accepted by a widget of others.
-test_G09_typed_lines_and_key() {
-  t_tmp; print -n abc > $T/work/app.log; t_session -r $_t_direct_rc
+test_G09_typed_lines_and_key()       { _g09 command }
+test_G09_typed_lines_and_key_typed() { _g09 typed }
+_g09() {  # display
+  t_tmp; print -n abc > $T/work/app.log; t_session -e EXPIPE_DISPLAY=$1 -r $_t_direct_rc
   t_type $'cat app.log§\e\rlines()§\e\rlength()'
   t_expect_buffer $'cat app.log |> \nlines() |> \nlength()'
   t_type $'§g(1)\e\r|> h(x§'

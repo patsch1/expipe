@@ -153,12 +153,13 @@ Added 2026-12-30.
 | S03 | Ask the strategy for zsh-autosuggestions for the start of a typed line, of an ordinary line and of none, and with an ignore pattern | The newest line that begins so, as typed, or nothing |
 | S04 | Choose a key, then search for a text that it completed, and add a stage to a hit with it; choose the key of a search widget | The search and the key do not disturb each other. `expipe-zsh key` names the search widget and `expipe-zsh key off` gives it the key back. |
 | S05 | 3,000 and 20,200 entries from expipe; a text that every stored entry contains and no typed line does; the same line 300 times; a text that begins or ends inside ` \|> ` | The number of entries that are converted stays small (counted, not timed). A suggestion looks at the newest 20,000 entries, also if the texts at that distance come again later, and never suggests an ignored entry; a search looks at all. |
-| S06 | 230 entries that look like a match and are none, before a real one; every kind of entry that recall shows as stored although it has the shape of one of expipe, with 34 search texts, compared with a look at each entry | The search stops after 100, says that it can go on, and does so at the next press. Search and suggestions find exactly what the comparison finds. |
+| S06 | 230 entries that look like a match and are none, before a real one; every kind of entry that recall shows as stored although it has the shape of one of expipe, with 45 search texts, also with groups and newlines, compared with a look at each entry | The search stops after 100, says that it can go on, and does so at the next press. Search and suggestions find exactly what the comparison finds. |
 
 ## G · Groups and several lines
 
 Added 2026-12-31 ([#3](https://github.com/patsch1/expipe/issues/3)); the reasons are in
-[DESIGN.md](DESIGN.md#groups-lists-and-several-lines).
+[DESIGN.md](DESIGN.md#groups-lists-and-several-lines). G01 to G03, G05 to G07 and G09 run with
+both values of `EXPIPE_DISPLAY`, but for the options of the shell in G01 and G05 and vi mode in G09.
 
 | ID | Action | Acceptance condition |
 | --- | --- | --- |
@@ -167,7 +168,7 @@ Added 2026-12-31 ([#3](https://github.com/patsch1/expipe/issues/3)); the reasons
 | G03 | `\|>` in a group, an unclosed group, a list after a group, jobs, loops and `always` in or after one, words after one | Refused, nothing runs, no file changes, the line stays. |
 | G04 | Random token sequences that the scanner accepts, run in Zsh | Each one is a pipeline that calls the CLI once, in the shell itself. |
 | G05 | Paste an expression over several lines, with `\|>` at the ends or starts of lines, `fn` over lines, a string over lines, tabs and empty lines; recall, a new shell, a shell without the plugin; `HIST_REDUCE_BLANKS`, `SHARE_HISTORY`, `r` | The paste runs nothing. The CLI gets the text byte for byte, once per Enter. Up shows the lines as typed. |
-| G06 | Look at the screen after Enter on such an expression | All lines stay as typed, once; the generated command is not drawn. |
+| G06 | Look at the screen after Enter on such an expression, with both values of `EXPIPE_DISPLAY` | `typed`: all lines stay as typed, once; the generated command is not drawn. `command`: the generated command, with the same line breaks, takes the place of the line, once. |
 | G07 | Paste two commands, an unfinished expression, one with a comment, a shell command over several lines | Refused, nothing runs, no file changes, the text stays. |
 | G08 | The examples of the issue with the real CLI | The results of the expressions. |
 | G09 | Type such an expression with Alt+Enter and §; accept one with a widget that calls `zle .accept-line` | § inserts the operator after a complete term; the line is lowered as with Enter. |
@@ -350,8 +351,9 @@ widget that has a key was deleted. Both were corrected before the runs above.
 ### Groups and several lines (2026-12-31)
 
 The tree with [groups before `|>` and expressions over several lines](#g--groups-and-several-lines),
-on top of the one in the next section and without the corrections of the sections above. All keys went through a pseudo-terminal; no real terminal
-program and no keyboard was used.
+on top of the one in the next section and without the corrections of the sections above. The typed
+line on the screen was the default then, and the tests of this section ran only with it. All keys went
+through a pseudo-terminal; no real terminal program and no keyboard was used.
 
 | Where | What | Result |
 | --- | --- | --- |
@@ -1459,8 +1461,9 @@ of the display can be seen.
 #### Cost of groups and several lines (2026-12-31)
 
 The time in the plugin's functions, without the editor and without a call, for the plugin before
-this change and with it, both as they were before the corrections to the typed display of the same day. Each sample is the mean of 200 (ordinary line) or 50 calls in a fresh shell;
-40 samples each, the two plugins alternating; Apple M1 Pro, macOS 27.2. Median / p95 in microseconds:
+this change and with it, both without the later corrections to the display and the search; it was not
+measured again after them. Each sample is the mean of 200 (ordinary line) or 50 calls in a fresh
+shell; 40 samples each, the two plugins alternating; Apple M1 Pro, macOS 27.2. Median / p95 in microseconds:
 
 | Line | Zsh 5.9.3, before | after | Zsh 5.9, before | after |
 | --- | ---: | ---: | ---: | ---: |

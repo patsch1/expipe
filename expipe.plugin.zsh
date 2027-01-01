@@ -1166,13 +1166,15 @@ _expipe_pattern() {
     alt+=("*$own*${(b)quoted}*")                 # in the expression
     # From the middle of the `|> `, which the command does not have.
     [[ $1 != (\>|)' '* && $1 != '>' ]] || alt+=("*$own${(b)${quoted#>}# }*")
+    # It does have the blank if a newline follows (see _expipe_lower).
+    [[ $1 != '>'(|' ')$'\n'* ]] || alt+=("*$own${(b)${quoted#>}}*")
   fi
   # Across the boundary, which any |> in the text can be, or up to its middle.
   [[ $1 != *'|' ]] || alt+=("$any${(b)1%|}$own*")
   pre=${1%%'|>'*}
   while [[ $pre != "$1" ]]; do
     suf=${1[$#pre+3,-1]}
-    [[ $suf != ' '(|[^$' \t']*) ]] || suf=${suf[2,-1]}
+    [[ $suf != ' '(|[^$' \t\n']*) ]] || suf=${suf[2,-1]}
     quoted=${suf//\'/\'\\\'\'}
     alt+=("$any${(b)pre}$own${(b)quoted}*")
     suf=${1[$#pre+3,-1]}

@@ -341,15 +341,26 @@ just begun to appear; probably the machine was busy for a moment.
 [run 53074636896](https://github.com/patsch1/expipe/actions/runs/53074636896), failed.** In all four
 Ubuntu jobs one of the 721 ExUnit tests failed, the same in each: the typed part of the install test of the
 Homebrew tap. `make ci` stops there, so the Zsh suite and the smoke test did not run in these jobs, and
-so they have not run on x86_64 with these changes. The job "Zsh plugins, macos-latest" passed; for the other jobs
-see the run. The cause was not in expipe. That test starts a Zsh with the startup files of the system. Ubuntu's
+so they have not run on x86_64 with these changes. The cause was not in expipe. That test starts a Zsh with the startup files of the system. Ubuntu's
 call `compinit`, and on the runner others may write to a directory in which Zsh looks for functions; so
 `compinit` asked whether to go on, and took the first typed key as the answer. The containers used here have
 no `python3` and skip the test, and macOS has no such startup file. The same failure, with the
 same output, came in the Debian container when it had Ubuntu's `/etc/os-release` (Debian's startup file has
 the same lines and looks there), such a directory and a `python3`. Now the test sets `skip_global_compinit`,
 the variable that this startup file provides for the purpose. In that container it then passed, and it
-failed when the line that loads the plugin was taken away. It has not run on GitHub since.
+failed when the line that loads the plugin was taken away. The complete `make ci` passed there, too: 720 ExUnit tests (1 skipped)
+and the 391 tests of the Zsh suite without a failure, and the smoke test. None of this has run on GitHub since.
+
+The job "Zsh plugins, ubuntu-24.04" of that run failed as well: 451 tests passed and 66 failed. Six first starts
+of a shell reached their time limit, four with zinit (K03 chosen and typed) and two with
+zsh-autocomplete (K03 real core zac); the other 60 tests need one of these starts and were not
+started. It was the same question, this time from the `compinit` that zinit and zsh-autocomplete call
+themselves. These shells do not read the startup files of the system.
+
+The two jobs on macOS passed: "Zsh plugins, macos-latest", which has the core cases, and "macOS, Homebrew
+Elixir" with `make ci` and the sanitizers. The latter took 27 minutes 22 seconds, 25 minutes 45 seconds
+of them for `make ci`, and had a limit of 30 minutes. With 0.1.0-rc.1 it took 11 minutes. The limit of this job
+and of the Ubuntu jobs is now 45 minutes.
 
 Not run: a real terminal program.
 

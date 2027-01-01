@@ -992,7 +992,9 @@ old one works, and the search would have to run for each call).
 the same time. On macOS `poll` does not report that all writers of a named pipe have gone, so
 the end of the input would never come; `select` does report it. So on macOS, and only if stdin
 is a named pipe, that one wait uses `select`. A pipe of the shell and every other input keep
-`poll`, which has no limit for the number of a descriptor.
+`poll`, which has no limit for the number of a descriptor. Neither reports an end for a named pipe
+that was opened in non-blocking mode and has had no writer yet, although `read` returns 0 there;
+the client then waits ([limitation](TROUBLESHOOTING.md#the-resident-runtime)).
 
 **When another build is selected.** `EXPIPE_BIN`, `PATH` or a stable link of a package manager
 can lead to another build while the runtime of the old one is there. Until 0.1.0-rc.1 the old

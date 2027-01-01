@@ -447,6 +447,13 @@ its own; the others are in the lists.
 - If a shell ended without expipe's exit hook and its process number is given to a new process
   within the next seconds, the runtime stays until that process ends, or until its idle timeout
   (10 minutes by default). There is nothing to do; it ends by itself.
+- A call waits for good if its input is a named pipe (`mkfifo`) that a program opened in
+  non-blocking mode and that no writer has opened yet: the system does not report an end there.
+  If a writer comes, the call goes on and reads what it writes. A one-shot call does not wait; it
+  ends at once with empty input, also if a writer would have come later. 0.1.0-rc.1 waits in
+  both cases. Let the writer open the pipe before the call starts, or open the pipe in the
+  ordinary, blocking way, as `< PIPE` in the shell does: that waits for a writer before expipe
+  starts. Ctrl+C ends a call that waits.
 - Programs that an expression started are not signaled when you stop the call with Ctrl+C, in a
   one-shot call neither. End them yourself, for example with `kill`.
 - The runtime needs a file system that can hard-link a socket. On another one, calls

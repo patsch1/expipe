@@ -330,7 +330,28 @@ runs two more tests of the display and one of the history were changed so that t
 when a key arrives, and documents were changed. All 113 tests of these two files then passed on
 macOS with each Zsh. The plugin and the other code stayed the same.
 
-Not run: x86_64, GitHub Actions, a real terminal program.
+With this record in the tree, `make ci` passed again on the same Mac, with the same numbers. So did an
+upgrade from 0.1.0-rc.1 while its runtime and a shell with its plugin were running, and the removal
+afterwards, in a prefix with a space and in one with `=` (a script that is not in the repository).
+`EXPIPE_NATIVE=0 make test` had one failure this time, D06_never_raw: 349 of the 350 tests of the Zsh suite
+passed. Ten runs of that test alone passed. It gives the next prompt a fixed 0.3 seconds, and the prompt had
+just begun to appear; probably the machine was busy for a moment.
+
+**The complete run on GitHub's runners,
+[run 53074636896](https://github.com/patsch1/expipe/actions/runs/53074636896), failed.** In all four
+Ubuntu jobs one of the 721 ExUnit tests failed, the same in each: the typed part of the install test of the
+Homebrew tap. `make ci` stops there, so the Zsh suite and the smoke test did not run in these jobs, and
+so they have not run on x86_64 with these changes. The job "Zsh plugins, macos-latest" passed; for the other jobs
+see the run. The cause was not in expipe. That test starts a Zsh with the startup files of the system. Ubuntu's
+call `compinit`, and on the runner others may write to a directory in which Zsh looks for functions; so
+`compinit` asked whether to go on, and took the first typed key as the answer. The containers used here have
+no `python3` and skip the test, and macOS has no such startup file. The same failure, with the
+same output, came in the Debian container when it had Ubuntu's `/etc/os-release` (Debian's startup file has
+the same lines and looks there), such a directory and a `python3`. Now the test sets `skip_global_compinit`,
+the variable that this startup file provides for the purpose. In that container it then passed, and it
+failed when the line that loads the plugin was taken away. It has not run on GitHub since.
+
+Not run: a real terminal program.
 
 ### All changes together (2026-12-31)
 

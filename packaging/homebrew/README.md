@@ -60,6 +60,10 @@ Formula/expipe.rb                 formula of the latest release
   everything. It publishes nothing. `brew tap-new` would add workflows that build bottles,
   publish them and look for new versions; one formula that changes with a release does not
   need them.
+- **A limit of the install test.** Its typed part starts a Zsh with the startup files of the
+  system. With Ubuntu's own Zsh these can ask a question first (`compinit`, if others may write to a
+  directory of `fpath`), which takes the first typed key, and the test fails. With
+  `skip_global_compinit=1` in the environment they do not ask.
 
 ## Where make-tap.sh writes
 

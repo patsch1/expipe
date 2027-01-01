@@ -1109,6 +1109,10 @@ defmodule Expipe.InstallTest do
             {"HOME", tmp},
             {"TMPDIR", run},
             {"EXPIPE_START_TIMEOUT", Expipe.ProcessCase.start_timeout()},
+            # The Zsh of this test reads the startup files of the system. Ubuntu's runs
+            # compinit, which asks a question if others may write to a directory of fpath, as
+            # on GitHub's runners. The answer would be the first key of the first typed line.
+            {"skip_global_compinit", "1"},
             {"PATH", Enum.join([bin, Path.join(prefix, "bin"), System.get_env("PATH")], ":")}
           ]
 

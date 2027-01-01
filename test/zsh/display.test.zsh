@@ -280,6 +280,13 @@ test_D06_hook_edits_the_line() {
   t_spy_calls; t_eq $REPLY 1 "refused"
 }
 
+# Ctrl+C alone, and the prompt after it. t_cancel sends Ctrl+U, too, and if that arrives at the new
+# prompt, it deletes a line that expipe has given back there.
+_d_interrupt() {
+  t_ready_count; local -i n=$REPLY
+  t_type $'\C-C'; t_wait_ready $(( n + 1 ))
+}
+
 # A widget below accept-line that does not accept: nothing is lost, nothing lingers.
 test_D07_not_accepted() {
   _d_session -r '_t_a() { [[ -n $T_GO ]] || { T_GO=1; return 0 }; T_GO=; zle .accept-line }; zle -N accept-line _t_a'
@@ -614,7 +621,7 @@ test_D07_undo_of_a_recalled_line() {
     t_type $'\C-Xr'; t_expect_buffer "$l"
     t_type $'x\C-Xu'; t_expect_buffer "$l"
     t_type $'\C-Xk\C-Xu\C-Xk'; t_settle 0.1; t_file state; [[ $REPLY != *'[ ]'* ]] || t_fail "a blank line: $REPLY"
-    t_type $'\C-C'; t_settle
+    _d_interrupt
   done
   # Text that is there from the start, as in a shell without expipe.
   t_run 'print -rz -- "printf ab""c |> f()"'
@@ -631,7 +638,7 @@ test_D07_refused_and_changed() {
   for x in 'BUFFER="print OK"' 'BUFFER=' 'BUFFER+=x' 'zle -U Q; BUFFER=$save' 'zle -N zle-line-finish _t_n; BUFFER="print OK"'; do
     T=; _d_session -r "$_d_no" -a '_t_n() { : }; zle -A accept-line _t_o; _t_w() { local save=$BUFFER; zle _t_o; [[ $save != *abc* ]] || { '"$x"' } }; zle -N accept-line _t_w'
     t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2
-    if [[ $x == *_t_n* ]]; then t_type $'\C-C'; t_settle      # it may have been accepted: the next line has it
+    if [[ $x == *_t_n* ]]; then _d_interrupt      # it may have been accepted: the next line has it
     elif [[ $x == *' Q'* ]]; then t_expect_buffer 'printf abc |> fQ'; t_type $'\C-?'; fi
     t_expect_buffer 'printf abc |> f'
     [[ $x == *' Q'* ]] || t_visible 'expipe: this line was not run: another widget changed it after Enter'
@@ -645,7 +652,7 @@ test_D07_refused_and_the_editor_goes_on() {
   _d_session -r "$_d_no" -a '_t_n() { : }; zle -A accept-line _t_o; _t_w() { local save=$BUFFER; zle _t_o; [[ $save != *abc* ]] || { zle -N zle-line-finish _t_n; BUFFER="print OK" } }; zle -N accept-line _t_w'
   t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2; t_type 'xy'; t_expect_buffer 'xy'
   t_visible 'expipe: this line was not run: another widget changed it after Enter'
-  t_cancel; t_expect_buffer 'printf abc |> f'
+  _d_interrupt; t_expect_buffer 'printf abc |> f'
   t_type $'\C-U'; t_run 'print x'; t_spy_calls; t_eq $REPLY 0 "nothing ran"
 }
 # The hook for the redraw is gone, and the line was not accepted: there is no key that could

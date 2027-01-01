@@ -688,7 +688,7 @@ _m_init() { [[ $_m_on != 1 ]] || _m_vars prompt }; autoload -Uz add-zle-hook-wid
 functions[_m_search]=$functions[_expipe_search]; _expipe_search() { _m_search "$@"; _m_vars search }'
   t_run 'printf MARKER |> f()'; t_run 'print z'; t_run '_m_on=1'
   t_type 'MARKER'; t_type $'\C-Xp'; t_expect_buffer 'printf MARKER |> f()'
-  t_type 'x'; t_type $'\C-Xv'; t_settle 0.1; t_cancel
+  t_type 'x'; t_type $'\C-Xv'; t_expect_buffer 'printf MARKER |> f()x'; t_cancel
   t_type $'MARKER\C-Xp'; t_expect_buffer 'printf MARKER |> f()'; t_cancel
   t_run '_m_on='
   t_file vars; local -a l=(${${(f)REPLY}[2,-1]})       # without the first prompt

@@ -24,11 +24,15 @@ _w_path() {
   REPLY+=:/usr/bin:/bin
 }
 
-# What the VM says about itself -> W_INFO; status 1 if there is none.
+# What the VM says about itself -> W_INFO; status 1 if there is none. The client waits up
+# to 2 seconds for an answer, and a limit must count them: see t_clock in lib.zsh.
 typeset -gA W_INFO
 _w_info() {
   local out
-  out=$(EXPIPE_SOCKET=$W_SOCKET $T_REAL_BIN --runtime status 2>/dev/null) || { W_INFO=(); return 1 }
+  local -i failed=0
+  out=$(EXPIPE_SOCKET=$W_SOCKET $T_REAL_BIN --runtime status 2>/dev/null) || failed=1
+  (( t_clock(3) ))
+  (( ! failed )) || { W_INFO=(); return 1 }
   W_INFO=(${(@s:=:)${(f)out}})
 }
 _w_running() { _w_info || t_fail "no runtime: $1" }
@@ -48,6 +52,22 @@ _w_gone() { ! _t_vms $T_RT }
 # or is out of the way of the next start already.
 _w_settled() { { _w_info && [[ $W_INFO[busy] == 0 ]] } || _w_gone }
 _w_clean() { local -a left=($T_RT/expipe-*/*(ND)); (( ! $#left )) && _w_gone }
+
+# A runtime that does not answer holds each look at it for 2 seconds. That must not make
+# the limit of the wait longer. The stand-in client counts the looks: 2 of them use up 3
+# seconds.
+test_R04_wait_for_a_runtime_that_does_not_answer() {
+  t_tmp
+  print -rl -- '#!/bin/sh' "echo look >> ${(qq)T}/looks" 'sleep 2; exit 1' > $T/bin/silent
+  chmod +x $T/bin/silent
+  mkdir $T/result
+  local T_REAL_BIN=$T/bin/silent
+  ( T_RESULT_DIR=$T/result; _w_until 3 "the VM answers" _w_info ) > $T/out 2>&1
+  t_eq $? 1 "status of the wait"
+  [[ $(<$T/out) == *'FAIL: timeout: the VM answers'* ]] || t_fail "message: $(<$T/out)"
+  local -a looks=(${(f)"$(<$T/looks)"})
+  (( $#looks <= 2 )) || t_fail "a wait of 3 seconds looked $#looks times, 2 seconds each"
+}
 
 # Run a line at the prompt; its output (stdout and stderr) must be $2, the
 # statuses $3 ("<$?>|<pipestatus>").

@@ -473,7 +473,9 @@ Name it `test_ID_what_it_shows`, and run it alone with `zsh test/zsh/run.zsh ID_
   passes its own `EXPIPE_START_TIMEOUT`.
 - A wait in the Zsh suite takes its limit from `t_clock()`, not from `EPOCHREALTIME` or
   `SECONDS`, which jump when the clock is set or the computer has slept. `t_clock()` leaves
-  such a jump out, but it is right only in a loop that looks often.
+  such a jump out, but it is right only in a loop that looks often: a longer pause between
+  two looks counts as one second. A poll that can block for longer says so right after it,
+  as `_w_info` does with `t_clock(3)`.
 - No network access in tests. Use synthetic fixtures only; never real logs,
   credentials or API responses.
 - Interactive behavior is tested in a real `zsh -d -i` inside a pseudo-terminal

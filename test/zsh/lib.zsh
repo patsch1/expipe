@@ -34,16 +34,19 @@ typeset -gF T_START_AT       # when the last shell was started, by the wall cloc
 # (SECONDS follows it, too), and that can jump: somebody sets it, or the computer or a
 # virtual machine has slept. So this adds up the time between one look and the next, and a
 # step back counts as nothing, a longer pause as one second. Not zero, so that a loop ends
-# even if each round takes longer. It is right only for loops that look often, as all waits
-# here do, and not for the duration of one long command.
+# even if each round takes longer. It is right only for loops that look often, as the waits
+# in this file do, and not for the duration of one long command. What can hold a round for
+# longer than a second says so right after it: t_clock(3) counts up to 3 seconds of the
+# time since the last look.
 typeset -gF T_CLOCK=0 T_CLOCK_SEEN=$EPOCHREALTIME
 _t_clock() {
   local -F now=$EPOCHREALTIME
   local -F passed=$(( now - T_CLOCK_SEEN ))
   T_CLOCK_SEEN=$now
-  (( T_CLOCK += passed > 1 ? 1 : passed > 0 ? passed : 0 ))
+  local -F most=${1:-1}
+  (( T_CLOCK += passed > most ? most : passed > 0 ? passed : 0 ))
 }
-functions -M t_clock 0 0 _t_clock
+functions -M t_clock 0 1 _t_clock
 typeset -g T T_FD T_OUT T_NAME=expipe_t
 typeset -ga T_ALL
 typeset -gi T_DUMPS=0

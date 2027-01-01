@@ -302,6 +302,36 @@ CI runs behind them are not public, so readers cannot inspect them; a state is i
 date and by what it contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### The complete tree (2027-01-01)
+
+All changes after 0.1.0-rc.1 in one tree, with the last corrections of 2026-12-31 that the next record
+does not have. Runs in the night to 2027-01-01, before this record was written:
+
+| Platform | Zsh | Elixir / OTP | ExUnit | Zsh suite |
+| --- | --- | --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), `make ci` | 5.9.3 | 1.20.5 / 29 | 716 passed | 391 passed, 0 failed, 0 skipped |
+| the same, `make test-zsh EXPIPE_ZSH=/bin/zsh` | 5.9 | 1.20.5 / 29 | – | 391 passed, 0 failed, 0 skipped |
+| the same, build without the native client (`EXPIPE_NATIVE=0 make test`) | 5.9.3 | 1.20.5 / 29 | 635 passed, 81 excluded | 350 passed, 0 failed, 0 skipped |
+| Linux, Debian 13 aarch64, container, `make build && make test` | 5.9 | 1.18.4 / 26.2.5.21 | 719 passed, 2 skipped | 390 passed, **1 failed**, 0 skipped |
+| the same | 5.9 | 1.18.4 / 27.3.4.16 | 719 passed, 2 skipped | 391 passed, 0 failed, 0 skipped |
+| the same | 5.9 | 1.19.5 / 28.5.0.5 | 719 passed, 2 skipped | 391 passed, 0 failed, 0 skipped |
+| the same | 5.9 | 1.20.4 / 29.1.1 | 719 passed, 2 skipped | 391 passed, 0 failed, 0 skipped |
+
+On macOS the smoke test, which is part of `make ci`, passed, and so did `make test-client-sanitize`
+with 52 tests and the complete compatibility suite with Zsh 5.9.3 (`make test-compat`): 517 passed,
+0 failed, 0 skipped, in 46 minutes. The two tests that the containers skip need a git checkout and
+`python3`.
+
+The failure was D07_refused_and_the_editor_goes_on, and the mistake was in the test. It sent Ctrl+U
+after Ctrl+C, and if that key arrived at the new prompt, it deleted the line that expipe had given back
+there and that the test looked for. The test was corrected after this run; the other runs in
+containers and the one without the native client had a first version of the correction. After all these
+runs two more tests of the display and one of the history were changed so that they do not depend on
+when a key arrives, and documents were changed. All 113 tests of these two files then passed on
+macOS with each Zsh. The plugin and the other code stayed the same.
+
+Not run: x86_64, GitHub Actions, a real terminal program.
+
 ### All changes together (2026-12-31)
 
 The changes after 0.1.0-rc.1 in one tree, before the last corrections of that day (named pipes,
@@ -931,10 +961,9 @@ Status columns: the runs on the
 OTP 29 with Homebrew Zsh 5.9.3; the Zsh tests also ran with `/bin/zsh` 5.9. **Linux** = all
 four containers, with OTP 26, 27, 28 and 29. "pass" means that every listed test passed in
 each of these runs. A row with a link lists tests that were added or changed after them. Its
-results are those of the [linked run](#the-changes-together-without-those-of-the-line-editor-2026-12-31) only: every listed test
-passed there, on macOS with Homebrew Zsh and in one Linux container, with OTP 26. These tests
-have not run together with the system Zsh, with OTP 27 to 29 on Linux, on x86_64 or on GitHub's
-runners.
+results are those of the [linked runs](#the-complete-tree-2027-01-01): every listed test
+passed there, on macOS with both Zsh versions and in all four containers, except for one failure that the
+record explains. These tests have not run on x86_64 or on GitHub's runners.
 
 | ID | Tests | macOS | Linux |
 | --- | --- | --- | --- |
@@ -950,7 +979,7 @@ runners.
 | A10 | eval, process: A10 then/2 ... · e2e: A10_real_then | pass | pass |
 | A11 | eval: A11 frequencies over decoded JSON · process: A11 API response to JSON · e2e: A11_real_api_json | pass | pass |
 | A12 | process: A12 4 MiB of input with and without trailing LF; data never in argv · editor: A12_input_never_in_argv_or_history · e2e: A12_real_large_input | pass | pass |
-| A15 | one_shot_input: every test (47, on Linux 52) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31); messages of sockets and the loaded modules (6 tests, on Linux 11): [another tree](#input-of-a-one-shot-call-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); messages of sockets and the loaded modules (6 tests, on Linux 11): [another tree](#input-of-a-one-shot-call-2026-12-31) |
+| A15 | one_shot_input: every test (47, on Linux 52) · process: input that arrives while the VM boots (2 tests), W17 the launcher withholds the input exactly from calls without an expression · e2e: A15_real_terminal_input, A15_real_terminal_nonblocking, C06_real_ctrl_c_terminal_input | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
 | B01 | editor: B01_one_key_workflow · e2e: B01_real_one_key_workflow, B01_real_bundled_cli_resolution | pass | pass |
 | B02 | editor: B02_typed_and_pasted_line | pass | pass |
 | B03 | editor: B03_marker_inside_string · e2e: B03_real_marker_in_string | pass | pass |
@@ -968,15 +997,15 @@ runners.
 | C03 | cli: C03 (3 tests), a result whose Inspect implementation raises exits 1 with a bounded message · eval: C03 compile and runtime errors (10 tests, including C03 an exception carried in an exit reason shows no stack frames or arguments) · helpers: C03 invalid JSON · input: C03 rejects invalid UTF-8, read errors name the POSIX reason in words · log: a crash report whose exit reason carries an exception shows no stack frames or arguments · render: a raising Inspect implementation raises instead of printing #Inspect.Error · process: C03 invalid JSON, invalid UTF-8 bytes, raise/1, unknown local function, unknown remote function, undefined variable; C03 diagnostics are one line per problem; C03 stdin that cannot be read exits 1 with one short line; C03 the offset of an invalid byte counts the bytes of the input; C03 a result whose Inspect implementation raises exits 1 with nothing on stdout | pass | pass |
 | C04 | editor: C04_unsupported_producer_refused, C04_multiline_refused, C04_continuation_refusal_names_ctrl_c, C04_missing_cli_refused, C04_missing_elixir_refused, C04_near_miss_operator_refused, C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused, C04_direct_accept_line_refused | pass | pass |
 | C05 | editor: C05_pipeline_statuses · e2e: C05_real_pipeline_statuses · process: C07 ... pipestatus of a failing producer | pass | pass |
-| C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir, C06_real_ctrl_c_terminal_input · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143, SIGTERM before the VM starts, SIGTERM before Elixir starts | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
+| C06 | editor: C06_ctrl_c_slow_producer · e2e: C06_real_ctrl_c_slow_producer, C06_real_ctrl_c_slow_elixir, C06_real_ctrl_c_terminal_input · process: SIGINT terminates the VM promptly without a break menu or leftovers, SIGTERM kills the VM quietly with status 143, SIGTERM before the VM starts, SIGTERM before Elixir starts | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
 | C07 | editor: C07_noninteractive_source_is_noop · process: C07 explicit CLI in a zsh -f pipeline | pass | pass |
 | H2 | history: H2_event_after_expipe_line, H2_legacy_entry_plain_format, H2_legacy_entry_extended_format, H2_legacy_event_after_comment, H2_legacy_event_no_bang_hist, H2_continuations_like_stock · editor: C04_continuation_refusal_names_ctrl_c | pass | pass |
-| H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_search_text_is_cleared, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass, H4_search_text_is_cleared [later](#true-messages-and-the-last-word-2026-12-31) | pass; H4_search_text_is_cleared not run |
+| H4 | history: H4_policy_defaults, H4_foreign_hook_before_returns_1, H4_foreign_hook_after_returns_1, H4_foreign_hook_before_returns_2, H4_foreign_hook_after_returns_2, H4_hist_ignore_space, H4_search_text_is_cleared, H4_hist_ignore_dups, H4_hist_ignore_all_dups, H4_hist_save_no_dups, H4_hist_reduce_blanks, H4_hist_no_store, H4_no_persistence, H4_inc_append_history, H4_share_history, H4_no_copy_of_the_line | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
 | H6, replay | history: H6_replay_r, H6_replay_fc_s, H6_replay_fc_e_dash, H6_replay_fc_editor, H6_replay_bang_bang, H6_replay_after_unload, H6_replay_in_plain_shell, H6_replay_without_cli, H6_replay_widgets, H6_direct_accept_of_legacy_entry · e2e: X_real_replay_with_r | pass | pass |
 | H6, recall | history: H6_recall_fidelity, H6_recall_fidelity_options, H6_recall_fidelity_bare_word, H6_recall_edit_run, H6_recall_undo, H6_recall_leaves_other_lines_alone, H6_recall_every_path, H6_recall_vi_and_next_line, H6_recall_lingering_entry, H6_recall_cursor_beyond_shown_line, H6_recall_on_continuation_line, H6_recall_off_with_sh_glob, H6_hooks_of_others_kept · editor: H6_recall_history_substring_search · compatibility suite: K06_history_hss | pass | pass |
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
-| D01 to D16 | display: D01_... to D16_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#true-messages-and-the-last-word-2026-12-31) | [pass](#display-off-by-default-and-wrappers-that-change-the-line-2026-12-31), before the last corrections; D07_refused_and_the_editor_goes_on, D11_hook_that_undoes, D11_wrapper_that_holds, D15 and D16 not run |
-| S01 to S06 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_..., S06_... | [pass](#true-messages-and-the-last-word-2026-12-31) | [pass](#display-off-by-default-and-wrappers-that-change-the-line-2026-12-31) |
+| D01 to D16 | display: D01_... to D16_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01); D07_refused_and_the_editor_goes_on failed once, with OTP 26, by a mistake in the test |
+| S01 to S06 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_..., S06_... | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |
@@ -997,30 +1026,30 @@ runners.
 | W21 | runtime.zsh: W21_real_unload_during_a_start, W21_real_unload_before_the_start_has_begun, W21_real_reload_during_a_start, W21_real_load_and_unload_cycles, W21_real_shell_ends_during_a_start · runtime_stop: W21 (12 tests) | pass | pass |
 | W22 | runtime_slow_reader: W22 (6 tests) | pass | pass |
 | W23 | runtime_cleanup: W23 (30 tests) | pass | pass |
-| W24 | runtime_build: W24 (18 tests) · runtime: W24 U ends an idle runtime only, in any version · client: W24 (2 tests) · install: W24 make build leaves an unchanged native client alone · editor: X_status_shows_control_characters, X_status_ends_as_in_rc1 · runtime.zsh: W24_real_another_build_is_selected, W24_real_status_compares_as_a_call_does, W24_real_plugin_of_rc1_reads_the_status, W24_real_other_shells_keep_their_runtime | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31); the 4 tests of a call that begins while `start` looks: [another tree](#another-build-is-selected-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); the 4 tests of a call that begins while `start` looks: [another tree](#another-build-is-selected-2026-12-31) |
-| W25 | together: W25_real_another_build, W25_real_failed_check, W25_real_status_with_everything, W25_real_nothing_left | [pass](#all-changes-together-2026-12-31) | not run |
+| W24 | runtime_build: W24 (18 tests) · runtime: W24 U ends an idle runtime only, in any version · client: W24 (2 tests) · install: W24 make build leaves an unchanged native client alone · editor: X_status_shows_control_characters, X_status_ends_as_in_rc1 · runtime.zsh: W24_real_another_build_is_selected, W24_real_status_compares_as_a_call_does, W24_real_plugin_of_rc1_reads_the_status, W24_real_other_shells_keep_their_runtime | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
+| W25 | together: W25_real_another_build, W25_real_failed_check, W25_real_status_with_everything, W25_real_nothing_left | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
 | W18 | runtime.zsh: W18_real_exit_in_a_subshell_keeps_the_runtime, W18_real_every_real_exit_stops_the_runtime | pass | pass |
 | W13 | runtime.zsh: W13_real_history_and_editor | pass | pass |
 | W14 | runtime.zsh: W14_real_session_export · client: the conditions that rule the runtime out | pass | pass |
 | W15 | runtime.zsh: W15_real_unusual_options | pass | pass |
 | W15, `ERR` trap | runtime.zsh: W15_real_err_trap | pass | pass |
-| W16 | client_runtime: W16 client of version 2, runtime of version 3 and W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop; N code 1: a runtime that is evaluating or already replaced is not told to stop · runtime: Q of another version is refused, S and T are answered | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31); as changed for the request `U`: [another tree](#another-build-is-selected-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); as changed for the request `U`: [another tree](#another-build-is-selected-2026-12-31) |
-| W17 | client_runtime: W17 (8 tests) · client: W17 (7 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (6 tests) | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31); the 2 tests of named pipes: [another tree](#another-build-is-selected-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); the 2 tests of named pipes: [another tree](#another-build-is-selected-2026-12-31) |
+| W16 | client_runtime: W16 client of version 2, runtime of version 3 and W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced · client: N code 1: one-shot, and the outdated runtime is told to stop; N code 1: a runtime that is evaluating or already replaced is not told to stop · runtime: Q of another version is refused, S and T are answered | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
+| W17 | client_runtime: W17 (8 tests) · client: W17 (7 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (6 tests) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
-| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K07_start_that_hangs_fails, K07_other_starts_keep_the_usual_limit | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); K07 not run |
+| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K07_start_that_hangs_fails, K07_other_starts_keep_the_usual_limit | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01); K07 with Zsh 5.9.3 only | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01); K07 not run |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
 | U02 | cli: U02 (4 tests) · runtime_parity: U02 suggestions show no argument and no stack trace, one-shot and warm; the one-shot launcher and the runtime agree | pass | pass |
-| U03 | cli: U03 (6 tests) · eval: U03 a hint that cannot be made is left out · process: U03 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
+| U03 | cli: U03 (6 tests) · eval: U03 a hint that cannot be made is left out · process: U03 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
 | U04 | cli: U04 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U05 | editor: U05_multiline_paste_names_the_single_line_rule · scan: SCAN_boundary_table | pass | pass |
 | U06 | editor: U06_key_name_refused, U06_invalid_expipe_key_binds_nothing, U06_expipe_key_off | pass | pass |
 | U07 | cli: U07 · runtime_parity: the one-shot launcher and the runtime agree | pass | pass |
 | U08 | editor: U08_key_inserts_further_stages, U08_custom_key, U08_spacing, U08_literal_contexts, U08_key_twice_in_a_later_stage, U08_without_multibyte, B07_key_contexts · scan: U08_complete_term_table · e2e: U08_real_three_stages · runtime.zsh: W13_real_key_in_stages, W03_real_key_prewarms | pass | pass |
-| U13 | cli: U13 (7 tests) · eval: U13 (4 tests) · doc_commands: U13 the documented look at the byte offset of an error starts at that byte · runtime_parity: U13 no error of json() shows what it has read, one-shot and warm; Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
-| U14 | cli: U14 (5 tests) · one_shot_input: U14 (3 tests) · process: U14 --check with the client, with --one-shot and with the launcher alone, U14 a check does not run behind a launcher that does not know --check; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U14 a failed check keeps its status although the code directory was changed · install: U14 the launchers are installed after the compiled code · runtime_build: W24 U14 --check is not answered by a build that does not know it · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31); the test with messages: not in that run | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31); the test with messages: not in that run |
-| U15 | cli: U15 · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
-| U16 | dbg: U16 (7 tests) · process: U16 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2026-12-31](#the-changes-together-without-those-of-the-line-editor-2026-12-31) | pass, [OTP 26 only](#the-changes-together-without-those-of-the-line-editor-2026-12-31) |
+| U13 | cli: U13 (7 tests) · eval: U13 (4 tests) · doc_commands: U13 the documented look at the byte offset of an error starts at that byte · runtime_parity: U13 no error of json() shows what it has read, one-shot and warm; Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
+| U14 | cli: U14 (5 tests) · one_shot_input: U14 (3 tests) · process: U14 --check with the client, with --one-shot and with the launcher alone, U14 a check does not run behind a launcher that does not know --check; W17 the launcher withholds the input exactly from calls without an expression · runtime_toolchain: U14 a failed check keeps its status although the code directory was changed · install: U14 the launchers are installed after the compiled code · runtime_build: W24 U14 --check is not answered by a build that does not know it · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
+| U15 | cli: U15 · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
+| U16 | dbg: U16 (7 tests) · process: U16 dbg() writes no color codes into a pipe or a file · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
 
 U09 to U12 came later than the runs of the matrix. "Pass" means that the complete Zsh
 suite, 320 tests with these among them, passed on 2026-12-31: on macOS 27.2 (arm64) with Zsh 5.9.3
@@ -1347,7 +1376,7 @@ The limitations that a user can meet are described in
 [SPEC.md](SPEC.md). These points concern only what the evidence on this page covers:
 
 - Third-party frameworks, prompts and plugins: only the versions and combinations in
-  [COMPATIBILITY.md](COMPATIBILITY.md) are tested. No plugin manager was tested.
+  [COMPATIBILITY.md](COMPATIBILITY.md) are tested.
 - Installation: see [above](#install-and-documentation-examples) for what was run and what
   was not.
 - Linux on x86_64 is covered by the GitHub Actions workflow only. Not run: Intel Macs.

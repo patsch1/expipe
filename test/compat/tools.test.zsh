@@ -53,8 +53,9 @@ _c_fzf_history() {  # configuration order [t_session option...]
   t_type "$l"; c_tool $'\C-R' "'|>' 'String.upcase()'"; c_tool_end $'\r'
   t_expect_buffer "$s"
   c_clear
-  # Esc leaves the line as it was, and Enter runs it.
-  t_type 'printf abc |> f()'; c_tool $'\C-R' '0/'; c_tool_end $'\e'
+  # Esc leaves the line as it was, and Enter runs it. (Here, too, wait for the entry that
+  # fzf finds: the count of 0 before that is not always drawn.)
+  t_type 'printf abc |> f()'; c_tool $'\C-R' "'|>' 'String.upcase()'"; c_tool_end $'\e'
   t_expect_buffer 'printf abc |> f()'
   t_run ''; t_spy_calls; t_eq $REPLY 3 "the line that was kept"
   t_spy_arg 3 2; t_eq "$REPLY" 'f()' "its expression"

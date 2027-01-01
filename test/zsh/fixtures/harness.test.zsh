@@ -67,12 +67,14 @@ test_clock_step_seen_by_the_runner() { t_session; _f_step_soon $$; t_run 'sleep 
 test_clock_step_seen_by_a_wait() { t_session; _f_step_soon $sysparams[pid]; t_run 'sleep 2'; t_visible PROMPT }
 test_bad_clock_step_and_no_end() { _f_step_soon $$; t_eq 1 1; while :; do t_settle 1; done }
 test_bad_clock_step_and_no_prompt() { t_session; _f_step_soon $sysparams[pid]; t_run 'sleep 618' }
-# As when a computer sleeps: the real clock goes on, and the processes do not. What the
-# test waits for comes only afterwards.
+# As when a computer sleeps: for F_PAUSE seconds of the real clock the runner and the test do
+# not get to look at it. What the test waits for comes only afterwards. (Not with SIGSTOP:
+# Zsh reports a child that was stopped with that status, also when it has ended well.)
+[[ -z $F_PAUSE ]] || TRAPUSR2() { sleep $F_PAUSE }
 test_computer_sleeps() {
+  TRAPUSR2() { sleep $F_PAUSE }
   t_session
-  ( zselect -t 50; kill -STOP $$ $sysparams[ppid]; zselect -t 1100
-    kill -CONT $$ $sysparams[ppid]; zselect -t 100; print > $T/ctl/late ) &
+  ( zselect -t 50; kill -USR2 $$ $sysparams[ppid]; sleep $F_PAUSE; zselect -t 100; print > $T/ctl/late ) &
   _t_wait_lines $T/ctl/late 1 "the line after the sleep"
   t_visible PROMPT
 }

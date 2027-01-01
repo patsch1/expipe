@@ -202,7 +202,7 @@ test_runner_clock_step_backward_extends_no_limit() {
     F_CLOCK=-28800 EXPIPE_TEST_LIMIT=6
 }
 test_runner_sleep_of_the_computer_ends_no_test() {
-  _t_harness EXPIPE_TEST_LIMIT=10 -- computer_sleeps
+  _t_harness F_PAUSE=11 EXPIPE_TEST_LIMIT=10 -- computer_sleeps
   t_eq $R_RC 0 "exit status, output: $R_OUT"
   [[ $R_OUT == *'# pass 1, fail 0, skip 0' ]] || t_fail "unexpected output: $R_OUT"
 }

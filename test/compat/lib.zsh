@@ -37,6 +37,19 @@ c_sh()  { c_has 'sh|*_full|antidote*' }             # zsh-syntax-highlighting
 # Oh My Zsh.)
 c_isearch() { { ! c_vi || c_has 'omz*' } && ! c_has 'fzf|atuin*|zac' }
 
+# The directories of the shell's own fpath that compaudit calls insecure, for example
+# because others can write to them. For these, compinit asks a question and waits for a key:
+# zsh-autocomplete runs it, and so does zinit when it sets up its directory, before any
+# option for it in the startup file counts. So c_session takes them out of fpath. On most
+# machines there are none, and then the startup file has no line for it. The directory with
+# Zsh's own functions stays in any case: nothing works without it.
+typeset -ga C_INSECURE=(${(f)"$(env -i PATH=$PATH HOME=$HOME $T_ZSH -dfc '
+  autoload -Uz +X compaudit
+  for d in $fpath; do
+    [[ -e $d/compinit ]] || ( fpath=($d); compaudit ) >/dev/null 2>&1 || print -r -- $d
+  done')"})
+(( ! $#C_INSECURE )) || print -r -- "# not in the fpath of the sessions, because insecure: $C_INSECURE"
+
 # Startup file lines of a configuration -> C_TOP (must be first in the file),
 # C_BODY (the frameworks).
 typeset -g C_CONF C_ORDER
@@ -192,6 +205,7 @@ c_session() {
   local -a args=(-e TERM=xterm-256color -e STARSHIP_CONFIG=$T/home/starship.toml -e STARSHIP_CACHE=$T/home/.cache/starship)
   local l
   for l in $C_TOP; do args+=(-r "$l"); done
+  (( ! $#C_INSECURE )) || args+=(-r "fpath=(\${fpath:#(${(j:|:)${(@b)C_INSECURE}})})")
   case $C_ORDER in
     (before) for l in $C_BODY; do args+=(-a "$l"); done ;;
     (*)      for l in $C_BODY; do args+=(-r "$l"); done ;;

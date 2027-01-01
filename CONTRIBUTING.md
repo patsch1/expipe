@@ -213,6 +213,10 @@ Linux. fzf asks the terminal for the cursor position, and `c_tool` in
 Say in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#what-the-results-mean) what of a new test
 is real and what is simulated.
 
+`c_session` takes directories that `compaudit` calls insecure out of `fpath`, and the run names
+them at its start. Otherwise `compinit`, which zinit and zsh-autocomplete call, would ask a question
+and wait for a key, as it did on GitHub's Ubuntu runner.
+
 `make test` needs neither the network nor this cache. A defect found here also
 gets a regression test in `test/zsh/` that reproduces it without the plugin.
 To update a version, change `test/compat/manifest` and the versions in

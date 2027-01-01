@@ -153,7 +153,8 @@ compiled files next to their code, so each test uses its own copy of them; the
 others are read from the cache. Oh My Zsh: no update check,
 no check of the owner of completion directories. Powerlevel10k: `gitstatus` is
 off, because it would download a program; the transient prompt is set to `always`.
-Starship: an empty configuration file.
+Starship: an empty configuration file. Every configuration: directories that Zsh's `compaudit`
+calls insecure, for example because every user can write to them, are not in `fpath`.
 
 ### Plugin managers and history tools
 

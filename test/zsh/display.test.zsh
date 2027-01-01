@@ -215,9 +215,7 @@ _d_fail_safe() {  # _d_session options
   _d_session "$@"
   local l='printf abc |> f' n
   for n in 1 2; do
-    t_ready_count; local -i r=$REPLY
-    t_type "$l"; t_type $'\r'; t_settle 0.3
-    t_ready_count; (( REPLY > r )) || t_fail "no prompt"
+    t_run "$l"         # the next prompt comes after everything that Zsh has run
     t_eq "$(<$T/work/f)" keep "no redirection"
     t_spy_calls; (( REPLY == n * D_CALLS )) || t_fail "calls: $REPLY"
   done
@@ -603,9 +601,9 @@ test_D07_undo_after_a_refusal() {
   for m in none typed; do
     T=; if [[ $m == none ]]; then t_session -n -r "$_d_no" -r "$_d_undo"; else _d_session -r "$_d_no" -a "$_d_undo"; fi
     t_type $'start\C-Uprintf abc |> f\C-B\C-Xk\r'; t_settle 0.2
-    t_type $'\C-Xk\C-Xu\C-Xk\C-Xu\C-Xk\C-Xr\C-Xk\C-Xr\C-Xk\C-Xr\C-Xk'; t_settle 0.1
+    t_type $'\C-Xk\C-Xu\C-Xk\C-Xu\C-Xk\C-Xr\C-Xk\C-Xr\C-Xk\C-Xr\C-Xk'; t_buffer
     # Twice, with an edit in between.
-    t_type $'\C-E()\r'; t_settle 0.2; t_type $'\r'; t_settle 0.2; t_type $'\C-Xk\C-Xu\C-Xk\C-Xu\C-Xk\C-Xu\C-Xk'; t_settle 0.2
+    t_type $'\C-E()\r'; t_settle 0.2; t_type $'\r'; t_settle 0.2; t_type $'\C-Xk\C-Xu\C-Xk\C-Xu\C-Xk\C-Xu\C-Xk'; t_buffer
     t_file state; seen[$m]=$REPLY
     t_exit
   done
@@ -620,7 +618,7 @@ test_D07_undo_of_a_recalled_line() {
     t_type $k; t_expect_buffer "$l"; t_enter_refused; t_expect_buffer "$l"
     t_type $'\C-Xr'; t_expect_buffer "$l"
     t_type $'x\C-Xu'; t_expect_buffer "$l"
-    t_type $'\C-Xk\C-Xu\C-Xk'; t_settle 0.1; t_file state; [[ $REPLY != *'[ ]'* ]] || t_fail "a blank line: $REPLY"
+    t_type $'\C-Xk\C-Xu\C-Xk'; t_buffer; t_file state; [[ $REPLY != *'[ ]'* ]] || t_fail "a blank line: $REPLY"
     _d_interrupt
   done
   # Text that is there from the start, as in a shell without expipe.
@@ -636,8 +634,9 @@ test_D07_undo_of_a_recalled_line() {
 test_D07_refused_and_changed() {
   local x
   for x in 'BUFFER="print OK"' 'BUFFER=' 'BUFFER+=x' 'zle -U Q; BUFFER=$save' 'zle -N zle-line-finish _t_n; BUFFER="print OK"'; do
-    T=; _d_session -r "$_d_no" -a '_t_n() { : }; zle -A accept-line _t_o; _t_w() { local save=$BUFFER; zle _t_o; [[ $save != *abc* ]] || { '"$x"' } }; zle -N accept-line _t_w'
-    t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2
+    T=; _d_session -r "$_d_no" -a '_t_n() { : }; zle -A accept-line _t_o; _t_w() { local save=$BUFFER; zle _t_o; [[ $save != *abc* ]] || { '"$x"' } }; zle -N accept-line _t_w
+autoload -Uz add-zle-hook-widget; _t_h() { [[ $KEYS != $'\''\r'\'' ]] || print x >> entered }; add-zle-hook-widget line-pre-redraw _t_h'
+    t_type 'printf abc |> f'; t_type $'\r'; _t_wait_lines $T/work/entered 1 "the redraw after Enter"
     if [[ $x == *_t_n* ]]; then _d_interrupt      # it may have been accepted: the next line has it
     elif [[ $x == *' Q'* ]]; then t_expect_buffer 'printf abc |> fQ'; t_type $'\C-?'; fi
     t_expect_buffer 'printf abc |> f'
@@ -660,7 +659,7 @@ test_D07_refused_and_the_editor_goes_on() {
 test_D07_refused_without_the_redraw_hook() {
   t_tmp; print keep > $T/work/f
   _d_session -r "$_d_no" -a 'zle -N zle-line-pre-redraw _t_n; _t_n() { : }'
-  t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2; t_type $'\r'; t_settle 0.2
+  t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2; t_type $'\r'; t_buffer
   t_spy_calls; t_eq $REPLY 0 "nothing ran"
   t_eq "$(<$T/work/f)" keep "no redirection"
 }
@@ -802,7 +801,7 @@ test_D11_refusal_keeps_pushed_lines() {
     T=; _d_session -a 'zle -A accept-line _t_o; _t_a() { local save=$BUFFER; zle _t_o; [[ $save != *abc* || -n $_t_done ]] || { _t_done=1; '"$x"' } }; zle -N accept-line _t_a'
     t_run "print -rz -- '  print \\two'\$'\\n''  lines  '; _t_two=1"
     t_type $'\eq'; t_expect_buffer ''
-    t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2; t_expect_buffer 'printf abc |> f'
+    t_run 'printf abc |> f'; t_expect_buffer 'printf abc |> f'
     t_run ''; t_spy_calls; t_eq $REPLY 1 "$x: run by the next Enter"
     t_expect_buffer $'  print \\two\n  lines  '
     t_cancel; t_exit

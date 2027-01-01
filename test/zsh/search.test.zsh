@@ -51,7 +51,7 @@ test_S01_new_text() {
   t_type $'\e>\C-U'; _s_back; t_expect_buffer 'printf x |> f()'       # empty: any line
   t_type $'\e>\C-U'
   # Not on a continuation line.
-  t_type $'true &&\r'; t_settle; t_type 'abc |>'; _s_back; t_expect_buffer 'abc |>'
+  t_run 'true &&'; t_type 'abc |>'; _s_back; t_expect_buffer 'abc |>'
   t_cancel
   t_spy_calls; t_eq $REPLY 3 "nothing ran"
 }

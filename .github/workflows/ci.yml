@@ -88,7 +88,9 @@ jobs:
     name: Ubuntu, Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}
     if: github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Not 30 as with 0.1.0-rc.1: there are 716 ExUnit and 391 Zsh tests now, and were 589 and
+    # 263. How long they take here is not known: no run has reached the Zsh suite yet.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -120,7 +122,8 @@ jobs:
     name: macOS, Homebrew Elixir
     if: github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Not 30 as with 0.1.0-rc.1: with the tests added since, the job took 27 minutes.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:

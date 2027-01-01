@@ -280,7 +280,7 @@ run 3 minutes 20 seconds, and the seven jobs of the complete matrix 69 minutes 4
 together, 16 of the 74 counted minutes on macOS. The other numbers are estimates from
 these. The suites have grown since: on one Mac `make ci` went from 9 to 15 minutes and the quick
 compatibility run from 4 to about 6 minutes, and the complete compatibility suite now takes 44. The table allows for that, but
-none of it was measured on GitHub's runners. Also since then the macOS job runs one ExUnit case per core
+none of it was measured on GitHub's runners, except for the macOS job (below). Also since then the macOS job runs one ExUnit case per core
 (`EXPIPE_TEST_MAX_CASES`) instead of two, which is expected to take longer and was not
 measured for this table; the Linux jobs keep ExUnit's default.
 
@@ -288,6 +288,12 @@ The job with the complete compatibility suite is stopped after 75 minutes, not a
 the suite has grown to 517 tests. Without the four of the first start of a framework it took
 44 minutes on a Mac (M1 Pro). The limit of
 each test is the same as before.
+
+The macOS job and the four Ubuntu jobs of the complete matrix are stopped after 45 minutes, not after 30
+as before: there are 716 ExUnit and 391 Zsh tests now, and were 589 and 263. On 2027-01-01 the macOS job took
+27 minutes, 26 of them for `make ci`; with 0.1.0-rc.1 it took 11. How long the Ubuntu jobs take is not
+known, because in that run they stopped before the Zsh suite
+([details](docs/ACCEPTANCE.md#the-complete-tree-2027-01-01)). The job `check` still has 30 minutes.
 
 `scripts/ci-changes.sh` holds the rules. Ask it what a branch would get:
 

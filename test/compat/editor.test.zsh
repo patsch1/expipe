@@ -61,9 +61,9 @@ _c_choose() {  # configuration order
     _t_drain 1; T_OUT=
     t_ready_count; local -i n=$REPLY
     t_type $'expipe-zsh key > out\r'
-    local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+    local -F deadline=$(( t_clock() + T_TIMEOUT ))
     while t_screen; [[ $REPLY != *'Press the key'* ]]; do
-      (( EPOCHREALTIME < deadline )) || t_fail "no question for the key"
+      (( t_clock() < deadline )) || t_fail "no question for the key"
       _t_drain 2
     done
     t_type $key; t_wait_ready $(( n + 1 )); c_settle
@@ -408,9 +408,9 @@ _c_chosen_and_typed() {  # configuration order
   c_has 'p10k*' && p='❯ '
   t_ready_count; local -i r=$REPLY n=0
   t_type $'expipe-zsh key > out\r'
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while t_screen; [[ $REPLY != *'Press the key'* ]]; do
-    (( EPOCHREALTIME < deadline )) || t_fail "no question for the key"
+    (( t_clock() < deadline )) || t_fail "no question for the key"
     _t_drain 2
   done
   t_type $'\e[15~'; t_wait_ready $(( r + 1 )); t_run 'expipe-zsh display typed'; c_settle

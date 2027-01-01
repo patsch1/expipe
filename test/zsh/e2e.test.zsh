@@ -181,9 +181,9 @@ _t_real_terminal_call() {  # expression
   t_real_session -r 'tty > $T/ctl/tty'
   local tty=$(<$T/ctl/tty)
   t_type "\"\$EXPIPE_REAL\" --one-shot '$1' > result"$'\r'
-  local -F deadline=$(( EPOCHREALTIME + 30 ))
+  local -F deadline=$(( t_clock() + 30 ))
   until [[ $(ps -t ${tty#/dev/} -o comm= 2>/dev/null) == *beam* ]]; do
-    (( EPOCHREALTIME > deadline )) && t_fail "the BEAM did not start"
+    (( t_clock() > deadline )) && t_fail "the BEAM did not start"
     _t_drain 5
   done
 }

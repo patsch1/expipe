@@ -50,9 +50,9 @@ _t_brackets() {
     t_fail "$1: bracketed paste: ${(qqqq)T_OUT}"
 }
 _t_until_visible() {
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while t_screen; [[ $REPLY != *"$1"* ]]; do
-    (( EPOCHREALTIME < deadline )) || t_fail "timeout waiting for the text: $1"
+    (( t_clock() < deadline )) || t_fail "timeout waiting for the text: $1"
     _t_drain 2
   done
 }

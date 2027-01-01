@@ -297,14 +297,14 @@ c_result() {  # result line
 c_tool() {  # key text
   local q=$'\e[6n'
   local -i answered=0 n
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   c_settle; T_OUT=
   t_type "$1"
   while :; do
     n=$(( ($#T_OUT - ${#${T_OUT//"$q"/}}) / $#q ))
     for (( ; answered < n; answered++ )); do t_type $'\e[1;1R'; done
     t_screen; [[ $REPLY == *"$2"* ]] && break
-    (( EPOCHREALTIME < deadline )) || t_fail "not shown by the tool: $2"
+    (( t_clock() < deadline )) || t_fail "not shown by the tool: $2"
     _t_drain 2
   done
   t_settle 0.3

@@ -342,8 +342,8 @@ not use the command that `EXPIPE_NATIVE` changes. Now it waits for the prompt.
 **The complete run on GitHub's runners,
 [run 53074636896](https://github.com/patsch1/expipe/actions/runs/53074636896), failed.** In all four
 Ubuntu jobs one of the 721 ExUnit tests failed, the same in each: the typed part of the install test of the
-Homebrew tap. `make ci` stops there, so the Zsh suite and the smoke test did not run in these jobs, and
-so they have not run on x86_64 with these changes. The cause was not in expipe. That test starts a Zsh with
+Homebrew tap. `make ci` stops there, so the Zsh suite and the smoke test did not run in these
+jobs. The cause was not in expipe. That test starts a Zsh with
 the startup files of the system. Ubuntu's call `compinit`, and on the runner others may write to a directory in which Zsh looks for functions; so
 `compinit` asked whether to go on, and took the first typed key as the answer. The containers used here have
 no `python3` and skip the test, and macOS has no such startup file. The same failure, with the
@@ -365,16 +365,76 @@ programs for Linux were not there.
 The two jobs on macOS passed: "Zsh plugins, macos-latest", which has the core cases, and "macOS, Homebrew
 Elixir" with `make ci` and the sanitizers. The latter took 27 minutes 22 seconds, 25 minutes 45 seconds
 of them for `make ci`, and had a limit of 30 minutes. With 0.1.0-rc.1 it took 11 minutes. The limit of this job,
-of the four Ubuntu jobs and of the job `check` is now 45 minutes. How long a job on Ubuntu takes with this tree
-has still not been measured.
+of the four Ubuntu jobs and of the job `check` is now 45 minutes. The Ubuntu jobs had
+stopped too early to show how long they take.
 
 **After these corrections**, on macOS: all 241 tests of the display, the editor, the history and the search
 passed with Zsh 5.9.3 and with 5.9, and `make test-compat-quick` passed its 65 tests with 5.9.3. The plugin and the
 other code are still those of the first table.
 
-Not run: the corrections made after run 53074636896 on GitHub's runners or on x86_64, where their
-effect is known only from containers prepared by hand; the complete compatibility suite since its
-sessions leave out insecure directories, with Zsh 5.9 of macOS, and on Linux; a real terminal program.
+**With these corrections the complete run was started again,
+[run 53176335714](https://github.com/patsch1/expipe/actions/runs/53176335714).** The first attempt failed with
+one test in each of two jobs:
+
+| Job | First attempt | Repeated |
+| --- | --- | --- |
+| macOS arm64, `/bin/zsh` 5.9, Elixir 1.20.5 / OTP 29: `make ci` and the sanitizers | passed: ExUnit 715, Zsh suite 391, smoke test, sanitizers 52; 26 minutes | – |
+| Ubuntu 24.04 x86_64, Zsh 5.9, Elixir 1.18 / OTP 26: `make ci` | passed: ExUnit 721, Zsh suite 391, smoke test; 12.5 minutes | – |
+| the same, Elixir 1.18 / OTP 27 | **failed: 1 of 721 ExUnit tests**; Zsh suite and smoke test not reached | passed: ExUnit 721, Zsh suite 391, smoke test; 12.5 minutes |
+| the same, Elixir 1.19 / OTP 28 | passed, with the numbers of OTP 26; 13.5 minutes | – |
+| the same, Elixir 1.20 / OTP 29, and the sanitizers | passed, with the numbers of OTP 26, sanitizers 52; 14 minutes | – |
+| Zsh plugins, macOS, core cases | passed: 29; 5.5 minutes | – |
+| Zsh plugins, Ubuntu 24.04, complete compatibility suite | **failed: 516 passed, 1 failed**; 39 minutes | passed: 517; 43 minutes |
+
+No test was skipped, and no test failed because of a question of `compinit` any more. The two failed jobs were
+repeated once, on the same commit, and passed. Both failures were mistakes in tests that show only now and then:
+
+- "wait/2 counts the time that the function takes" (`runtime_client_test.exs`) found 499 milliseconds where
+  at least 500 were expected. The test measured in microseconds and cut off the rest, but the helper that it
+  tests counts in milliseconds. So a wait that is right by the clock of the helper can seem to be one shorter.
+- K04 fzf history, loaded last, waited until fzf shows the count `0/`. fzf draws that only in a first picture,
+  and leaves the picture out if the result of its search is there in time.
+
+Now the first test uses the clock and the unit of the helper, and the second waits for the entry that fzf
+finds. **These two corrections have not run on GitHub.**
+
+**Local runs of the same tree as in run 53176335714**, on the Mac of the first table with Zsh 5.9.3, and in containers
+on it (Debian 13 aarch64, Zsh 5.9) that were prepared like the one described above:
+
+| Command | ExUnit | Zsh suite | Time |
+| --- | --- | --- | ---: |
+| `make ci`, macOS | 716 passed | 391 passed, 0 failed, 0 skipped; smoke test passed | 17 min |
+| `EXPIPE_NATIVE=0 make test`, macOS | 635 passed, 81 excluded | 350 passed, 0 failed, 0 skipped | 14 min |
+| `make test-compat`, macOS, complete | – | 517 passed, 0 failed, 0 skipped | 47 min |
+| `make ci`, container, Elixir 1.18.4 / OTP 26 | 720 passed, 1 skipped | 390 passed, **1 failed**, 0 skipped; smoke test not reached | 12 min |
+| the same, repeated | 720 passed, 1 skipped | 391 passed, 0 failed, 0 skipped; smoke test passed | 13 min |
+| compatibility suite, container, Elixir 1.20.4 / OTP 29, without the 85 tests with Starship, fzf or Atuin | – | 432 passed, 0 failed, 0 skipped | 35 min |
+
+The failure in the container was "U09 trap that returns in a paste", ended because it "did not end within 180s".
+It had not hung: the clock of the virtual machine in which the containers run was behind after the computer had slept,
+and was set forward by eight hours during this test. The test alone then passed 200 of 200 times. The limits of the
+Zsh suite no longer follow that clock ([R04](#r--test-runner)).
+
+**After the corrections of the two tests and of the limits**, in one tree. Only tests and documents differ from
+the tree of run 53176335714. The Zsh suite has four tests more, for its limits (R04).
+
+| Command | Platform | ExUnit | Zsh suite | Time |
+| --- | --- | --- | --- | ---: |
+| the changed tests and their neighbours | macOS, Zsh 5.9.3 | 2 passed | 144 passed; compatibility suite 98 passed | 18 min |
+| the same | macOS, Zsh 5.9 | – | 144 passed; compatibility suite 98 passed | 18 min |
+| `make ci` | macOS, Zsh 5.9.3 | 716 passed | 395 passed, 0 failed, 0 skipped; smoke test passed | 20 min |
+| `make test-zsh EXPIPE_ZSH=/bin/zsh` | macOS, Zsh 5.9 | – | 395 passed, 0 failed, 0 skipped | 16 min |
+| `make test-compat-quick` | macOS, Zsh 5.9.3 | – | 65 passed, 0 failed, 0 skipped | 7 min |
+| `make ci` | prepared container, Zsh 5.9, Elixir 1.18.4 / OTP 26 | 720 passed, 1 skipped | 395 passed, 0 failed, 0 skipped; smoke test passed | 14 min |
+| `make test-compat EXPIPE_ZSH=/bin/zsh`, complete | macOS, Zsh 5.9 | – | 517 passed, 0 failed, 0 skipped | 48 min |
+
+The last of these runs ended on 2027-01-02. It is the first complete one of the compatibility suite with
+Zsh 5.9 of macOS since all changes are in one tree. After these runs only this record and two other documents
+were changed.
+
+Not run: this last tree on GitHub's runners or on x86_64, and without the native client; the 85
+compatibility tests with Starship, fzf or Atuin in a Linux container with all changes in one tree (on Linux that
+combination ran only on GitHub); a real terminal program.
 
 ### All changes together (2026-12-31)
 
@@ -1006,8 +1066,8 @@ OTP 29 with Homebrew Zsh 5.9.3; the Zsh tests also ran with `/bin/zsh` 5.9. **Li
 four containers, with OTP 26, 27, 28 and 29. "pass" means that every listed test passed in
 each of these runs. A row with a link lists tests that were added or changed after them. Its
 results are those of the [linked runs](#the-complete-tree-2027-01-01): every listed test
-passed there, on macOS with both Zsh versions and in all four containers, except for one failure that the
-record explains. These tests have not run on x86_64 or on GitHub's runners.
+passed there, on macOS with both Zsh versions and in all four containers, except for the failures that the
+record explains. The record also has the run on GitHub's runners, on macOS and on Ubuntu x86_64.
 
 | ID | Tests | macOS | Linux |
 | --- | --- | --- | --- |
@@ -1081,8 +1141,8 @@ record explains. These tests have not run on x86_64 or on GitHub's runners.
 | W17 | client_runtime: W17 (8 tests) · client: W17 (7 tests) · runtime: W17 the runtime asks for input once, and only for a valid expression · process: W17 (6 tests) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
 | R01 | runner: runner_probe_success, runner_probe_no_built_cli_skips, runner_probe_no_elixir_skips, runner_probe_configured_missing_binary_fails, runner_probe_wrong_output_fails, runner_probe_nonzero_exit_fails, runner_probe_timeout_fails_and_reaps, runner_switch_off_skips, runner_failed_probe_fails_the_run, runner_require_makes_a_skip_fail | pass | pass |
 | R02 | runner: the tests named under [R02](#r--test-runner) | pass | pass |
-| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K07_start_that_hangs_fails, K07_other_starts_keep_the_usual_limit | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01); K07 with Zsh 5.9.3 only | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01); K07 not run |
-| R04 | runner, runtime: the tests named under [R04](#r--test-runner) | pass | pass |
+| R03 | runner: the tests named under [R03](#r--test-runner) · test/compat: K07_start_that_hangs_fails, K07_other_starts_keep_the_usual_limit | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
+| R04 | runner, runtime: the tests named under [R04](#r--test-runner) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01), in the container with OTP 26 only; not run on GitHub |
 | U01 | editor: U01_pasted_trailing_newline_runs, U01_other_newlines_stay_refused, U01_ordinary_paste_like_stock · scan: SCAN_boundary_table · e2e: U01_real_pasted_trailing_newline | pass | pass |
 | U02 | cli: U02 (4 tests) · runtime_parity: U02 suggestions show no argument and no stack trace, one-shot and warm; the one-shot launcher and the runtime agree | pass | pass |
 | U03 | cli: U03 (6 tests) · eval: U03 a hint that cannot be made is left out · process: U03 (2 tests) · runtime_parity: the one-shot launcher and the runtime agree | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) | pass, [run of 2027-01-01](#the-complete-tree-2027-01-01) |
@@ -1402,7 +1462,9 @@ quick run takes about two minutes longer on the same Mac, and so does one in whi
 calculation; with about 16 minutes before it, the job would still end inside its limit. A complete
 run took 44 minutes there. A runner of GitHub needed about nine tenths of the Mac's time for the earlier quick
 run, so a complete run can be expected to take about 40 minutes. That was close to the limit of its job, which
-is now 75 minutes and also leaves time for frameworks that hang. The complete run has not been repeated on GitHub.
+is now 75 minutes and also leaves time for frameworks that hang. On 2027-01-01 the job took 39 and 43 minutes on
+GitHub's Ubuntu runner ([details](#the-complete-tree-2027-01-01)); its slowest start of a shell was 5.5 and 6.9
+seconds, both with Powerlevel10k.
 
 ### Supported keymaps
 

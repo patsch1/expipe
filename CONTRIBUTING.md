@@ -277,7 +277,7 @@ every push, also if the last one only changes prose.
 | Draft becomes ready for review | as above, by the changed paths | 2 to 22 |
 | Push to `main` | all three | about 22 |
 | By hand, scope `check` | all three | about 22 |
-| By hand, scope `full` | the complete matrix: Linux with OTP 26, 27, 28 and 29, macOS, the compatibility suite | about 120 |
+| By hand, scope `full` | the complete matrix: Linux with OTP 26, 27, 28 and 29, macOS, the compatibility suite | about 130 |
 
 The numbers come from the private development record, which readers cannot inspect: expipe was
 first developed [in a private
@@ -288,7 +288,8 @@ run 3 minutes 20 seconds, and the seven jobs of the complete matrix 69 minutes 4
 together, 16 of the 74 counted minutes on macOS. The other numbers are estimates from
 these. The suites have grown since: on one Mac `make ci` went from 9 to 15 minutes and the quick
 compatibility run from 4 to about 6 minutes, and the complete compatibility suite now takes 44. The table allows for that, but
-none of it was measured on GitHub's runners, except for the macOS job (below). Also since then the macOS job runs one ExUnit case per core
+only the complete matrix was measured on GitHub's runners, on 2027-01-01: its seven jobs took 127 minutes
+together, or 131 counted ones, 33 of them on macOS, without the two attempts that failed. Also since then the macOS job runs one ExUnit case per core
 (`EXPIPE_TEST_MAX_CASES`) instead of two, which is expected to take longer and was not
 measured for this table; the Linux jobs keep ExUnit's default.
 
@@ -298,9 +299,9 @@ the suite has grown to 517 tests. Without the four of the first start of a frame
 each test is the same as before.
 
 The job `check`, and the macOS job and the four Ubuntu jobs of the complete matrix, are stopped after 45
-minutes, not after 30 as before: there are 716 ExUnit and 391 Zsh tests now, and were 589 and 263. On 2027-01-01 the macOS job took
-27 minutes, 26 of them for `make ci`; with 0.1.0-rc.1 it took 11. How long a job on Ubuntu takes now has not
-been measured: in that run they stopped before the Zsh suite
+minutes, not after 30 as before: there are 716 ExUnit and 395 Zsh tests now, and were 589 and 263. On 2027-01-01 the macOS job took
+26 and 27 minutes; with 0.1.0-rc.1 it took 11. The Ubuntu jobs took 12.5 to 14 minutes, and the one with the
+complete compatibility suite 39 and 43
 ([details](docs/ACCEPTANCE.md#the-complete-tree-2027-01-01)).
 
 `scripts/ci-changes.sh` holds the rules. Ask it what a branch would get:

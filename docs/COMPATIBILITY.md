@@ -24,12 +24,14 @@ On 2026-12-31, with the typed line on the screen, the search widgets, the choice
 plugin managers and history tools below, the suite had 513 tests. All passed on the same Mac in a
 complete run with each Zsh, and the 178 of the plugin managers and history tools also in a Linux arm64
 container (Debian 13, Zsh 5.9)
-([details](ACCEPTANCE.md#plugin-managers-and-history-tools-2026-12-31)). On Ubuntu (x86_64) the suite
-has not run since these changes. After the last changes of that day to the display, the search and pasting, it
+([details](ACCEPTANCE.md#plugin-managers-and-history-tools-2026-12-31)). After the last changes of that day to the display, the search and pasting, it
 ran again completely with Zsh 5.9.3 only, and all 513 passed
 ([details](ACCEPTANCE.md#display-off-by-default-and-wrappers-that-change-the-line-2026-12-31)). With four tests
 of the first start of a framework (K07) the suite now has 517. Together with all other changes of these
-days it ran completely on 2027-01-01 with Zsh 5.9.3, and all 517 passed
+days it ran completely on the same Mac, on 2027-01-01 with Zsh 5.9.3 and in the night after it with
+`/bin/zsh`, and all 517 passed. On Ubuntu 24.04
+(x86_64) one test failed in the first attempt, K04 fzf history, and all 517 passed when the job was repeated. The mistake
+was in the test; its correction has not run on Ubuntu
 ([details](ACCEPTANCE.md#the-complete-tree-2027-01-01)).
 
 The runs up to 2026-12-30 were made while expipe was developed in a private repository. The results are

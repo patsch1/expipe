@@ -27,7 +27,9 @@ have no dates: the date of a release is the date of its tag, listed on the
   disk was changed, and otherwise exits 1 with the reason ([#9](https://github.com/patsch1/expipe/issues/9)).
 - On macOS a call that the resident runtime serves no longer hangs when its input is a named
   pipe (`mkfifo`). It took all bytes and never saw the end, in 0.1.0-rc.1 with every named pipe;
-  there `--one-shot` helps. Ordinary pipes and files were not affected, nor was Linux.
+  there `--one-shot` helps. Ordinary pipes and files were not affected, nor was Linux. A pipe
+  that was opened in non-blocking mode and never had a writer
+  [still makes it wait](docs/TROUBLESHOOTING.md#the-resident-runtime).
 
 ## [0.1.0-rc.1]
 

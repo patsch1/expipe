@@ -645,7 +645,9 @@ test_D07_refused_and_the_editor_goes_on() {
   _d_session -r "$_d_no" -a '_t_n() { : }; zle -A accept-line _t_o; _t_w() { local save=$BUFFER; zle _t_o; [[ $save != *abc* ]] || { zle -N zle-line-finish _t_n; BUFFER="print OK" } }; zle -N accept-line _t_w'
   t_type 'printf abc |> f'; t_type $'\r'; t_settle 0.2; t_type 'xy'; t_expect_buffer 'xy'
   t_visible 'expipe: this line was not run: another widget changed it after Enter'
-  t_cancel; t_expect_buffer 'printf abc |> f'
+  # Not t_cancel: its second key, Ctrl+U, would delete the returned line if the new prompt read it.
+  t_ready_count; local -i n=$REPLY
+  t_type $'\C-C'; t_type $'\C-E'; t_wait_ready $(( n + 1 )); t_expect_buffer 'printf abc |> f'
   t_type $'\C-U'; t_run 'print x'; t_spy_calls; t_eq $REPLY 0 "nothing ran"
 }
 # The hook for the redraw is gone, and the line was not accepted: there is no key that could

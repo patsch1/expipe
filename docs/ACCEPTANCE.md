@@ -359,8 +359,9 @@ themselves. These shells do not read the startup files of the system.
 
 The two jobs on macOS passed: "Zsh plugins, macos-latest", which has the core cases, and "macOS, Homebrew
 Elixir" with `make ci` and the sanitizers. The latter took 27 minutes 22 seconds, 25 minutes 45 seconds
-of them for `make ci`, and had a limit of 30 minutes. With 0.1.0-rc.1 it took 11 minutes. The limit of this job
-and of the Ubuntu jobs is now 45 minutes.
+of them for `make ci`, and had a limit of 30 minutes. With 0.1.0-rc.1 it took 11 minutes. The limit of this job,
+of the four Ubuntu jobs and of the job `check` is now 45 minutes. How long a job on Ubuntu takes with this tree
+has still not been measured.
 
 Not run: a real terminal program.
 
@@ -1374,7 +1375,7 @@ twelve combinations with Oh My Zsh or Powerlevel10k, and 12 in the other sevente
 
 | Run | Every start hangs | Without this rule | Before it in the job | Limit of the job |
 | --- | ---: | ---: | ---: | ---: |
-| quick, 49 tests | 8.3 min, measured | about 21 min, calculated | about 10.5 min | 30 min |
+| quick, 49 tests | 8.3 min, measured | about 21 min, calculated | about 10.5 min | then 30 min, now 45 |
 | complete, 224 tests | about 12 min, calculated | about 80 min, calculated | about 1 min | then 45 min, now 75 |
 
 The quick run was measured on 2026-12-31 on macOS 27.2 arm64, with a plugin that never returns

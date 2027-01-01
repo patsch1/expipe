@@ -43,7 +43,9 @@ jobs:
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
       (github.event_name == 'workflow_dispatch' && inputs.scope == 'check')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Not 30 as with 0.1.0-rc.1, for the reason given at the job `linux`. After a change of the
+    # plugin this job also runs the sanitizers and a part of the compatibility suite.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:

@@ -289,11 +289,11 @@ the suite has grown to 517 tests. Without the four of the first start of a frame
 44 minutes on a Mac (M1 Pro). The limit of
 each test is the same as before.
 
-The macOS job and the four Ubuntu jobs of the complete matrix are stopped after 45 minutes, not after 30
-as before: there are 716 ExUnit and 391 Zsh tests now, and were 589 and 263. On 2027-01-01 the macOS job took
-27 minutes, 26 of them for `make ci`; with 0.1.0-rc.1 it took 11. How long the Ubuntu jobs take is not
-known, because in that run they stopped before the Zsh suite
-([details](docs/ACCEPTANCE.md#the-complete-tree-2027-01-01)). The job `check` still has 30 minutes.
+The job `check`, and the macOS job and the four Ubuntu jobs of the complete matrix, are stopped after 45
+minutes, not after 30 as before: there are 716 ExUnit and 391 Zsh tests now, and were 589 and 263. On 2027-01-01 the macOS job took
+27 minutes, 26 of them for `make ci`; with 0.1.0-rc.1 it took 11. How long a job on Ubuntu takes now has not
+been measured: in that run they stopped before the Zsh suite
+([details](docs/ACCEPTANCE.md#the-complete-tree-2027-01-01)).
 
 `scripts/ci-changes.sh` holds the rules. Ask it what a branch would get:
 

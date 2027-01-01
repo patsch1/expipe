@@ -212,6 +212,11 @@ test_W04_real_first_use_and_one_shot() {
   t_file st
   [[ $REPLY == *$'\nsession: '$W_SOCKET$'\nruntime: running, process '${W_INFO[os_pid]}$', 1 calls\n' ]] ||
     t_fail "status: $REPLY"
+  # Those two are the last lines, whatever else there is to say.
+  t_run 'EXPIPE_KEY=x; EXPIPE_DISPLAY=typed; expipe-zsh status > st'
+  t_file st
+  [[ $REPLY == $'key: §\nEXPIPE_KEY: '*$'\nEXPIPE_DISPLAY: '*$'\nsession: '$W_SOCKET$'\nruntime: running, process '${W_INFO[os_pid]}$', 1 calls\n' ]] ||
+    t_fail "status with warnings: $REPLY"
 }
 
 # Two terminals at the same time share nothing.
@@ -984,6 +989,10 @@ test_W15_real_unusual_options() {
   _w_running
   t_run 'echo x'; _w_output
   t_visible $'\nx\n'
+  # The same with the typed line on the screen, and a search.
+  t_run 'expipe-zsh display typed; bindkey "^Xp" expipe-history-search-backward'
+  t_type 'printf abc |> String.length()'; _w_run '' $'3\n' '0|0'
+  t_type '|> nothing'; t_type $'\C-Xp'; t_settle 0.1; t_type $'\C-U'; t_run 'echo y'; _w_output
   t_screen; [[ $REPLY == *_expipe* ]] && t_fail "a message of the plugin: $REPLY"
   t_exit
   _w_until 10 "VM ends" _w_gone

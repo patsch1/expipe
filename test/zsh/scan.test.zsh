@@ -83,8 +83,6 @@ refuse  both  a; b ⟪|>⟫ x
 refuse  both  a & b ⟪|>⟫ x
 refuse  both  a &! b ⟪|>⟫ x
 refuse  both  printf x && printf y ⟪|>⟫ victim
-refuse  both  { a; } ⟪|>⟫ x
-refuse  both  (a) ⟪|>⟫ x
 refuse  both  f() { a } ⟪|>⟫ x
 refuse  both  function f { a } ⟪|>⟫ x
 refuse  both  if true; then a; fi ⟪|>⟫ x
@@ -109,7 +107,6 @@ error   both  printf b⟪|>⟫ x<NL>
 refuse  both  <NL>printf b ⟪|>⟫ x
 refuse  both  printf b ⟪|>⟫ x<NL> <NL>
 refuse  both  printf b<NL>⟪|>⟫ x<NL>|> y
-refuse  both  printf b ⟪|>⟫<NL>x |><NL>y
 none    both  echo "$(printf 'x |> y')"
 none    both  echo $(printf "x |> y")
 none    both  echo $(echo x \|> y)
@@ -218,6 +215,92 @@ none    both  echo "$(echo $[1+2]) |> x" "$((1+2))\n |> x"
 none    both  echo "${x:-=(echo 'a |> b')}"
 none    both  echo "${(j: |> :)path}" ${(%):-'%F{red} |> %f'}
 none    both  echo "a [`echo \"x |> y\"`]"
+ok      both  (a) ⟪|>⟫ x
+ok      both  ( a ) ⟪|>⟫ x
+ok      both  { a; } ⟪|>⟫ x
+ok      both  { a } ⟪|>⟫ x
+ok      both  (a; b) ⟪|>⟫ x
+ok      both  (a; b;) ⟪|>⟫ x
+ok      both  { a; b; } ⟪|>⟫ x
+ok      both  { a && b || c; } ⟪|>⟫ x
+ok      both  (a | b; c |& d) ⟪|>⟫ x
+ok      both  (a; { b; (c); }) ⟪|>⟫ x
+ok      both  ((a); b) ⟪|>⟫ x
+ok      both  (a) | b ⟪|>⟫ x
+ok      both  a | (b; c) | { d; } ⟪|>⟫ x
+ok      both  (a) 2>&1 ⟪|>⟫ x
+ok      both  { a; } < in 2> err ⟪|>⟫ x
+ok      both  (a > out; b) ⟪|>⟫ x
+ok      both  time (a) ⟪|>⟫ x
+ok      both  ! { a; } ⟪|>⟫ x
+ok      both  { x=1; a $x; } ⟪|>⟫ x
+ok      both  (x=1) ⟪|>⟫ x
+ok      both  (echo '|> )' "}") ⟪|>⟫ f(1) |> g() && (h)
+refuse  both  (echo a}) ⟪|>⟫ x
+none    both  (echo 'a |> b')
+none    on    (a) # |> x
+error   both  ( ) ⟪|>⟫ x
+error   both  (;a) ⟪|>⟫ x
+error   both  (a &&) ⟪|>⟫ x
+error   both  (a |) ⟪|>⟫ x
+error   both  { a; | b; } ⟪|>⟫ x
+error   both  (a >) ⟪|>⟫ x
+error   both  (a) > ⟪|>⟫ x
+error   both  (a) | ⟪|>⟫ x
+error   both  (a)⟪|>⟫ x
+refuse  both  () ⟪|>⟫ x
+refuse  both  (a ⟪|>⟫ x)
+refuse  both  { a ⟪|>⟫ x; }
+refuse  both  (a ⟪|>⟫ x) |> y
+refuse  both  (a; (b) ⟪|>⟫ x
+refuse  both  { a; ) ⟪|>⟫ x
+refuse  both  (a; } ⟪|>⟫ x
+refuse  both  a) ⟪|>⟫ x
+refuse  both  a } ⟪|>⟫ x
+refuse  both  { a; }b ⟪|>⟫ x
+refuse  both  (a)b ⟪|>⟫ x
+refuse  both  (a) (b) ⟪|>⟫ x
+refuse  both  echo { a } ⟪|>⟫ x
+refuse  both  noglob { a; } ⟪|>⟫ x
+refuse  both  x=1 { a; } ⟪|>⟫ x
+refuse  both  (a) && b ⟪|>⟫ x
+refuse  both  (a); (b) ⟪|>⟫ x
+refuse  both  { a; } always { b; } ⟪|>⟫ x
+refuse  both  { a; } { b; } ⟪|>⟫ x
+refuse  both  (a & b) ⟪|>⟫ x
+refuse  both  (a &) ⟪|>⟫ x
+refuse  both  (if a; then b; fi) ⟪|>⟫ x
+refuse  both  { for i in 1; do a; done; } ⟪|>⟫ x
+refuse  both  (case x in a) ⟪|>⟫ x
+refuse  both  (f() { a; }) ⟪|>⟫ x
+refuse  both  () { a; } ⟪|>⟫ x
+refuse  both  { x=(a); b; } ⟪|>⟫ x
+refuse  both  ([[ -n a ]] && b) ⟪|>⟫ x
+refuse  both  (a <<E) ⟪|>⟫ x
+refuse  both  (a<NL>b) ⟪|>⟫ x
+ok      both  a ⟪|>⟫<NL>x
+ok      both  a ⟪|>⟫<NL>  x |><NL>  y
+ok      both  a ⟪|>⟫ x<NL>|> y
+ok      both  a ⟪|>⟫ x<NL><NL>  |> y<NL>
+ok      both  a ⟪|>⟫ f(<NL>  1,<NL>  2<NL>)
+ok      both  a ⟪|>⟫ f(fn x -><NL>  y = x<NL>  y<NL>end)
+ok      both  a ⟪|>⟫ f("b<NL>c")
+ok      both  (a; b) ⟪|>⟫ x<NL>|> y
+refuse  both  a ⟪|>⟫ f()<NL>b |> g()
+refuse  both  a ⟪|>⟫ f()<NL>rm b
+refuse  both  a ⟪|>⟫ f()<NL>&& b
+refuse  both  a ⟪|>⟫ f();<NL>b
+refuse  both  a ⟪|>⟫ f() & <NL>b
+ok      both  a ⟪|>⟫ f() &&<NL>b
+refuse  both  a ⟪|>⟫ f()<NL>|| b
+refuse  both  a ⟪|>⟫ f()<NL>||> b
+refuse  both  a ⟪|>⟫ x |><NL>  y |>
+refuse  both  a ⟪|>⟫ f(<NL>  1
+refuse  both  a ⟪|>⟫ f("b<NL>c
+refuse  both  a ⟪|>⟫ f() # c<NL>|> g()
+refuse  both  a ⟪|>⟫ f("""<NL>b<NL>""")
+refuse  both  a ⟪|>⟫ f(?<NL>b)
+error   both  a⟪|>⟫<NL>x
 TABLE
 }
 
@@ -248,6 +331,22 @@ test_SCAN_lexer_follows_user_options() {
     _expipe_scan "echo *( |> x"; k
   ' scan $T_PLUGIN </dev/null)
   t_eq "$out" "ambiguous top-level" "SH_GLOB changes how *( lexes"
+}
+
+# With these options `}` closes a group only where a command may begin.
+test_SCAN_braces_follow_user_options() {
+  t_tmp
+  local out
+  out=$(HOME=$T/home $T_ZSH -f -i -c '
+    source $1
+    local -a _expipe_on
+    local o l
+    for o in none ignorebraces ignoreclosebraces; do
+      _expipe_on=($o)
+      for l in "{ a } |> x" "{ a; } |> x" "(a }) |> x"; do _expipe_scan "$l"; print -rn -- "$REPLY "; done
+    done
+  ' scan $T_PLUGIN </dev/null)
+  t_eq "$out" "ok ok refuse refuse ok refuse refuse ok refuse " "groups and brace options"
 }
 
 # U08: where the key may insert another stage. The text stands between the
@@ -346,6 +445,11 @@ test_U08_complete_term_table() {
     done < $2
     _expipe_term "f(\"${(pl:1900::a:)}\")" || { (( ++bad )); print "a long text" }
     _expipe_term "f(\"${(pl:2000::a:)}\")" && { (( ++bad )); print "a text over the limit" }
+    # Blank lines are passed over together: one by one, this takes minutes.
+    SECONDS=0
+    _expipe_term "f()${(pl:9000::\n:)}|> g()" whole || { (( ++bad )); print "blank lines" }
+    _expipe_term "f()${(pl:10000::\n:)}|> g()" whole && { (( ++bad )); print "lines over the limit" }
+    (( SECONDS < 5 )) || { (( ++bad )); print "blank lines took $SECONDS s" }
     unsetopt multibyte
     _expipe_term "é()" || { (( ++bad )); print "NO_MULTIBYTE" }
     [[ -o multibyte ]] && { (( ++bad )); print "an option changed" }

@@ -14,13 +14,13 @@ What to do when a line does not run as expected, and what expipe does not do.
 **The key does nothing, or inserts §.** § becomes ` |> ` after a command and, in the
 Elixir part, after a complete term; [elsewhere it is literal](USAGE.md#keys-and-load-order).
 Check `expipe-zsh status`. If your
-keyboard has no § or your terminal sends something else, choose another key:
-`expipe-zsh key '^Xp'`, or set `EXPIPE_KEY` before sourcing the plugin. To see
-what a key sends, press `Ctrl+V` and then the key at an empty prompt. An Alt binding such as
+keyboard has no § or your terminal sends something else, run `expipe-zsh key` and press the key that you want. An Alt
+binding such as
 `'^[p'` needs a terminal that sends Option as Meta on a Mac
 ([more about keys](USAGE.md#another-key)). Typing ` |> ` always works.
 
-**The setting of `EXPIPE_KEY` is ignored.** `expipe-zsh status` still shows `key: §`. The
+**The setting of `EXPIPE_KEY` is ignored.** `expipe-zsh status` still shows `key: §`, and a
+line `EXPIPE_KEY: '^Xj' has no effect: it was set after the plugin was loaded.` The
 plugin reads the variable only when it is loaded. Put the setting before the `source` line in
 `~/.zshrc` and open a new shell. In a shell that is open, use `expipe-zsh key '^Xp'`.
 
@@ -28,6 +28,22 @@ plugin reads the variable only when it is loaded. Put the setting before the `so
 Give what the key sends, not its name; `Ctrl+V` and then the key shows it. After this
 message at startup, `EXPIPE_KEY` is ignored and no key is bound, not even §.
 `EXPIPE_KEY=off` or an empty value binds no key on purpose.
+
+**"expipe: ...; nothing was changed. To try another key, such as Alt+p or F5: expipe-zsh key"**
+The key that you pressed after `expipe-zsh key` cannot be used, for the reason that the message
+gives. If nothing happens when you press a key, the terminal program or the system keeps it for
+itself: press another one, or Ctrl+C.
+
+**"expipe: ... What still comes is dropped; press Ctrl+C to go back to the prompt"** After
+`expipe-zsh key` more than one key arrived, or only the beginning of one, such as Esc. It could be
+a paste, whose lines would run at the prompt. Press Ctrl+C, then try again. Nothing was changed.
+
+**"expipe: ... now inserts |> in the keymaps emacs and viins, but not in the one in use"** You use a
+keymap of your own. expipe leaves it alone; the next line of the message is the command that binds
+the key there, too.
+
+**"expipe: reading a key press needs a terminal and no subshell; ..."** Run `expipe-zsh key`
+directly at the prompt, not in a pipe, in `$(...)` or in a widget.
 
 **"expipe: CLI not found or not executable: /path/to/bin/expipe (set EXPIPE_BIN)".**
 The plugin found no CLI; the path is the last location it tried (it is
@@ -118,8 +134,10 @@ interactive shells.
 
 | Message | What to do |
 | --- | --- |
-| `lists, jobs, heredocs and compound commands are not supported before \|>` | Group the producer and use the CLI: `(printf x && printf y) \| expipe 'String.upcase()'` |
-| `\|> works on a single line only; use: ...` | Join the lines, or use the CLI. Newlines at the end, as after pasting a copied line, do not count: such a line runs |
+| `lists, jobs, heredocs and compound commands are not supported before \|>` | Put a list into a group: `(printf x && printf y) \|> String.upcase()`. In `a && b \|> f()` the pipe would belong to `b` only. For loops, jobs and heredocs use the CLI: `for i in 1 2; do echo $i; done \| expipe 'lines()'` |
+| `\|> must stand after the closing ) of the group` | Close the group before `\|>`; inside a group, use the CLI |
+| `the shell command before \|> must be on a single line` | Join the lines up to the first `\|>`, or use the CLI |
+| `these lines are not clearly one Elixir expression` | End a line with `\|>` or begin the next one with it, and close all brackets and quotes. Comments are not accepted. Two commands must be pasted one by one |
 | `\|> works on a single line only; press Ctrl+C to cancel the continuation lines` | There is a `\|>` in a multi-line command, typed (also in a heredoc body) or from a history event; press Ctrl+C and enter it on one line |
 | `put a space on both sides of \|>` | Write ` \|> ` with spaces |
 | `missing shell command before \|>`, `missing Elixir expression after \|>`, `missing command before \|>`, `missing command in the pipeline before \|>`, `missing redirection target before \|>` | Complete the line |
@@ -144,14 +162,44 @@ loaded or was unloaded, `SH_GLOB` was set when it was loaded, or another plugin
 or theme replaced a line editor hook with a plain `zle -N`. The command is safe
 to run as shown.
 
-**The screen shows `... | expipe '|>' '...'` after Enter.** That is expected in
-this version; Up shows the line you typed.
+**The screen shows `... | expipe '|>' '...'` after Enter.** That is the command that Zsh runs,
+and the default. To keep the line as you typed it, see
+[What the screen shows](USAGE.md#what-the-screen-shows). With
+`display: typed` in `expipe-zsh status` it still happens if a widget of another plugin accepts the line without calling
+`accept-line`, if a `zle-line-finish` hook changes the line, if the line was a history event
+such as `!!`, after `accept-and-hold` in an incremental search, if `SH_GLOB` was set when the
+plugin was loaded, or if another plugin has wrapped `zle-line-finish` at an unlucky moment; then
+open a new shell. What the screen shows then is the command that has run. [The complete list](SPEC.md#5-editor-quality)
+
+**`expipe: this line was not run, because something replaced zle-line-finish`.** Another
+plugin or a trap took away the hooks of expipe while the line was being accepted. The line is
+in the editor again; press Enter. This shell shows generated commands from now on. Only with
+`EXPIPE_DISPLAY=typed`.
+
+**`expipe: this line was not run: another widget changed it after Enter`.** A widget that wraps
+`accept-line` changes the line after it was accepted. Only with `EXPIPE_DISPLAY=typed`;
+`expipe-zsh display command` goes back to the default.
+
+**`expipe: this line was not run: Enter was interrupted`.** A signal arrived while the line was
+being accepted, and a trap function of yours returned a failure, which ends expipe's hook. The line is in the
+editor again; press Enter. Only with `EXPIPE_DISPLAY=typed`.
+
+**`expipe: cannot tell whether this line ran: ...`.** Another plugin or a trap interfered with Enter
+and also with the hook by which expipe sees that a command runs; or you have a function named `preexec`,
+with which expipe cannot be sure (one in `preexec_functions` is no problem). Look whether the command had its effect before you enter it again; Up shows it
+if it is in the history. Only with `EXPIPE_DISPLAY=typed`.
+
+**The typed line is there twice, or the prompt looks wrong after Enter.** With
+`EXPIPE_DISPLAY=typed` this is known only for a signal whose trap runs in the instant after the
+last drawing. `expipe-zsh display command` goes back to the default. Please
+[report it](https://github.com/patsch1/expipe/issues/new/choose) with the name of your prompt
+theme.
 
 **With a framework or another plugin:**
 
 | What you see | Why, and what to do |
 | --- | --- |
-| zsh-autosuggestions suggests `... \| expipe '\|>' '...'`, and nothing for a line with a typed `\|>` | Suggestions come from the history, which holds the generated command. Accepted, it runs as it is. [Details](COMPATIBILITY.md#limitations) |
+| zsh-autosuggestions suggests `... \| expipe '\|>' '...'`, and nothing for a line with a typed `\|>` | Suggestions come from the history, which holds the generated command. Accepted, it runs as it is. For suggestions as typed, set [`ZSH_AUTOSUGGEST_STRATEGY`](USAGE.md#search-for-a-typed-line). [Details](COMPATIBILITY.md#limitations) |
 | `!!` and a space inside the expression become the previous command | Oh My Zsh binds the space key to `magic-space`. The result is visible before Enter. To switch it off: `bindkey ' ' self-insert`. [Details](COMPATIBILITY.md#limitations) |
 | The colors of a recalled line do not fit until the next key | The syntax highlighter was loaded before expipe. Load it after expipe. What is entered and run is the same. [Details](COMPATIBILITY.md#limitations) |
 
@@ -296,17 +344,34 @@ its own; the others are in the lists.
 
 ### The line
 
-- Zsh only; Bash is not supported. One physical line; no lists, compound
-  commands or heredocs before `|>`.
+- Zsh only; Bash is not supported. Before `|>` only commands, pipelines and groups of them, on
+  one line; no lists outside of a group, loops, jobs or heredocs.
+- The expression can go on over several lines only if it is clearly one; a few valid ones
+  are [refused](SPEC.md#1-user-interaction). Enter does not start a new line; Alt+Enter does,
+  or in vi mode Ctrl+V Ctrl+J.
 - Input is buffered until EOF; no streaming mode.
 - Text that is evaluated later, in `eval`, an alias or `zsh -c`, is not checked for `|>`; see
   [Trust boundary](USAGE.md#trust-boundary).
 - A history event before `|>`, such as `!!`, is shown expanded first and needs a second
   Enter.
-- After Enter the screen and `fc -l` show the generated command, not the typed
-  line. History searches match the generated command.
+- `fc -l`, `preexec` hooks and window titles that they set show the generated command, not
+  the typed line. Zsh's history searches, such as `Ctrl+R`, match the generated command. For a
+  search by the typed line, [bind a widget of expipe](USAGE.md#search-for-a-typed-line).
 - Entries with a raw `|>` from other sources keep stock Zsh semantics with `r`,
   `fc` or without the plugin; see [History](USAGE.md#history).
+- `expipe-zsh key` protects against pasted lines, also if a signal interrupts it. Three cases
+  remain, in which the rest of a paste arrives at the prompt or in another program:
+  - a terminal without bracketed paste, and a paste that pauses right after its first character
+    or after a Ctrl+C in it;
+  - a paste whose text contains the bytes that mark the end of a paste (`Esc [201~`), and that
+    pauses after them. Whether a terminal program removes them from pasted text was not tested;
+  - a signal that ends the shell during the paste: SIGKILL, or one without a trap, such as
+    SIGUSR1 or SIGHUP.
+
+  Your traps run only after the question, once for each signal. So a trap for HUP or TERM that
+  ends the shell waits until a paste that has begun is over.
+- Choosing a key was tested with the bytes that terminals send, in a pseudo-terminal, not with
+  real keyboards, layouts and terminal programs.
 - In a few places § stays literal although an operator would fit, or offers one that makes
   no sense; see [the key](USAGE.md#keys-and-load-order). Typing ` |> ` always works.
 - A few lines in which `|>` is only text are refused, such as `|>` in
@@ -318,6 +383,21 @@ its own; the others are in the lists.
   prompt. Not covered are continuation lines accepted that way, and any line if
   `SH_GLOB` was set at load time or another plugin replaced the
   `zle-line-finish` hook. There Zsh runs `|>` itself and can overwrite a file.
+- A trap function of yours that returns a failure, such as `TRAPUSR1() { ...; return 1 }`, ends
+  whatever function is running, also expipe's. If one signal arrives while Enter is handled and
+  another one right after it, Zsh can run the line as typed: the expression is not run, and
+  `|> word` creates or overwrites a file `word`. This was seen only with signals sent on
+  purpose, with both values of `EXPIPE_DISPLAY`, and in 0.1.0-rc.1, too. One signal is enough if the
+  function also replaces the line editor hooks. Let such a function
+  return 0, or use `trap 'COMMANDS' USR1` without `return`.
+- Another plugin that writes the typed line back into the buffer after Enter can make Zsh run it as
+  typed, with the same consequence. By default, and in 0.1.0-rc.1, a `zle-line-finish` hook that runs
+  after that of expipe is enough for that. With `EXPIPE_DISPLAY=typed` such a hook is harmless, but
+  not code that does it later still or takes both hooks of expipe away. Unloading expipe in a
+  wrapper of `accept-line`, before Enter reaches expipe, has this effect with both. No plugin that does any
+  of this is known ([the exact conditions](SPEC.md#5-editor-quality)).
+- With `EXPIPE_DISPLAY=typed`, a `zle-line-finish` hook of another plugin sees the typed line,
+  and saves a raw `|>` if it saves the line; see [Hooks that read or change the accepted line](COMPATIBILITY.md#limitations).
 
 ### The resident runtime
 
@@ -460,8 +540,8 @@ input up to a few megabytes. In one-shot calls on one machine, 10 MB took 1.8 to
 
 - Do not call `expipe-zsh unload` from a line editor widget of your own: if the key of
   expipe was the last one before it and the widget then reads `$widgets`, Zsh can crash.
-- Plugin managers were not tested. The limits with the third-party plugins and
-  frameworks that were tested, and those of pasting, copied keymaps and `expipe-zsh
+- Of the plugin managers only antidote and zinit were tested. The limits with them, with fzf
+  and Atuin and with the plugins and frameworks that were tested, and those of pasting, copied keymaps and `expipe-zsh
   unload`, are listed under [compatibility](COMPATIBILITY.md#limitations).
 - Tested on macOS (Apple silicon) and Linux arm64 in containers; Linux on x86_64
   is tested by the GitHub Actions workflow only. Not tested: Linux on other

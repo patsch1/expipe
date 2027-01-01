@@ -567,8 +567,8 @@ test_C04_unsupported_producer_refused() {
   t_refused "$p || $p |> victim" 'not supported'
   t_refused "$p; $p |> victim" 'not supported'
   t_refused "$p & $p |> victim" 'not supported'
-  t_refused "{ $p; } |> victim" 'not supported'
-  t_refused "($p) |> victim" 'not supported'
+  t_refused "{ $p; $p } && $p |> victim" 'not supported'
+  t_refused "($p); $p |> victim" 'not supported'
   t_refused "if true; then $p; fi |> victim" 'not supported'
   t_refused "for i in 1; do $p; done |> victim" 'not supported'
   t_refused "$p <<EOF |> victim" 'not supported'
@@ -904,6 +904,16 @@ test_X_paste_magic_without_a_key() {
   t_type 'x§'; t_expect_buffer 'x§'; t_type $'\C-U'
   t_run 'bindkey "" > empty 2>&1; bindkey | grep -c expipe >> empty'
   t_file empty; [[ $REPLY != *insert-boundary* && $REPLY == *$'0\n' ]] || t_fail "a binding was made: $REPLY"
+}
+
+# A widget with another name gets the function between two prompts: same names, same number.
+test_X_paste_widget_changed_in_place() {
+  t_session -r 'autoload -Uz bracketed-paste-magic; noop() { : }; zle -N hidden noop; front() { zle hidden }; zle -N bracketed-paste front'
+  t_run 'zle -N hidden bracketed-paste-magic'
+  t_run 'print -r -- $widgets[hidden] > h'; t_file h; t_eq "$REPLY" $'user:_expipe_paste\n' "the widget"
+  t_type $'\e[200~print hello§x\e[201~'; t_settle 0.15; t_expect_buffer 'print hello§x'
+  t_type $'\C-U'; t_run 'expipe-zsh unload; print -r -- $widgets[hidden] > h'
+  t_file h; t_eq "$REPLY" $'user:bracketed-paste-magic\n' "after unload"
 }
 
 # --- The styles of bracketed-paste-magic belong to the user ---
@@ -1250,6 +1260,23 @@ test_X_unload_when_wrapped_by_another_widget() {
   t_file state; t_eq "$REPLY" $'user:_t_other builtin\n' "chain intact"
 }
 
+# zsh-history-substring-search goes on only while the line is the one it showed last. If it
+# does not know the line as typed, it takes it for a new search and stays there.
+test_H6_recall_history_substring_search() {
+  t_session -a '_history_substring_search_result=
+_t_up() {
+  [[ -z $BUFFER || $BUFFER == "$_history_substring_search_result" ]] || return 0
+  zle up-line-or-history
+  _history_substring_search_result=$BUFFER
+}
+zle -N _t_up; bindkey "^Xu" _t_up'
+  t_run 'print -r -- one'; t_run 'printf abc |> f()'; t_run 'print -r -- two'
+  t_type $'\C-Xu'; t_expect_buffer 'print -r -- two'
+  t_type $'\C-Xu'; t_expect_buffer 'printf abc |> f()'
+  t_type $'\C-Xu'; t_expect_buffer 'print -r -- one'
+  t_type $'\C-U'
+}
+
 test_X_history_options_and_parameters() {
   t_session -r 'setopt histignoredups'
   t_run 'print -r -- "$HISTFILE $HISTSIZE $SAVEHIST" > before'
@@ -1333,34 +1360,39 @@ test_X_multibyte_split_bytes() {
   t_expect_buffer 'echo °§'
 }
 
-# Scrollback: Enter replaces the typed line in place with the generated
-# command (one row, no duplicate), then the output follows.
-_t_display_check() {  # prompt shown for the accepted line
+# Scrollback: Enter replaces the line in place with the generated command (one row, no
+# duplicate), then the output follows; with EXPIPE_DISPLAY=typed the typed line stays.
+# display.test.zsh has the cases in detail.
+_t_display_check() {  # prompt shown for the accepted line, end of the line
   t_run 'printf abc |> String.upcase()'
   t_spy_calls; t_eq $REPLY 1 "one invocation"
   t_screen
   local s=${REPLY%SPY-OUT-1*}; s=${s##*"$1"}
-  [[ $s == *"'|>' 'String.upcase()'"$'\n' ]] || t_fail "generated command is not the last text before the output: ${(qqqq)s}"
+  [[ $s == *"$2"$'\n' ]] || t_fail "not the last text before the output: ${(qqqq)2}: ${(qqqq)s}"
   [[ ${s%$'\n'} != *$'\n'* ]] || t_fail "the command line spans more than one row: ${(qqqq)s}"
   t_type $'\e[A'; t_expect_buffer 'printf abc |> String.upcase()'
   t_type $'\C-U'
   t_exit
   t_history_file; t_eq "${(F)reply}" "printf abc | '$T/bin/spy' '|>' 'String.upcase()'" "history"
 }
-test_X_display_after_enter() { t_session; _t_display_check 'PROMPT% ' }
+test_X_display_after_enter() {
+  t_session; _t_display_check 'PROMPT% ' "'|>' 'String.upcase()'"
+  T=; t_session -e EXPIPE_DISPLAY=typed; _t_display_check 'PROMPT% ' 'printf abc |> String.upcase()'
+}
 
 # Transient-prompt themes redraw the accepted line from zle-line-finish.
 test_X_display_with_line_finish_reset_prompt() {
-  t_session -a '_t_fin() { PS1="T> "; zle reset-prompt }; zle -N zle-line-finish _t_fin' \
-    -a '_t_restore() { PS1="PROMPT%# " }; precmd_functions+=(_t_restore)'
-  _t_display_check 'T> '
+  local -a fin=(-a '_t_fin() { PS1="T> "; zle reset-prompt }; zle -N zle-line-finish _t_fin'
+    -a '_t_restore() { PS1="PROMPT%# " }; precmd_functions+=(_t_restore)')
+  t_session $fin; _t_display_check 'T> ' "'|>' 'String.upcase()'"
+  T=; t_session $fin -e EXPIPE_DISPLAY=typed; _t_display_check 'T> ' 'printf abc |> String.upcase()'
 }
 
 test_X_status_and_usage() {
   t_session
   t_run 'expipe-zsh status > st; expipe-zsh bogus 2> err; print $? >> err'
   t_file st
-  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
+  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"display: command"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
   t_file err; [[ $REPLY == *usage:*$'\n2\n' ]] || t_fail "usage error: $REPLY"
 }
 
@@ -1515,7 +1547,7 @@ _t_layout_cli() {  # plugin [t_session options] -> REPLY: "cli:" line of status
   local T_PLUGIN=$1; shift
   t_session -b - "$@"
   t_run 'expipe-zsh status > st'
-  t_file st; REPLY=${${(f)REPLY}[2]}
+  t_file st; REPLY=${(M)${(f)REPLY}:#cli: *}
 }
 _t_plugin_at() { mkdir -p $T/$1; cp $T_PLUGIN $T/$1/ }
 _t_cli_at()    { mkdir -p $T/$1; cp $T/bin/spy $T/$1/expipe }
@@ -1635,14 +1667,14 @@ test_C04_direct_accept_line_refused() {
     " $m"                     'expipe: missing shell command before |>'
     "$p |>"                   'expipe: missing Elixir expression after |>'
     $' \t true && '"$p 'ä \\n %s %% \\\\ !' $m \\"$'\t ' 'expipe: lists, jobs, heredocs'
-    "true"$'\n'"$p $m"        'expipe: |> works on a single line only'
+    "true"$'\n'"$p $m"        'expipe: the shell command before |> must be on a single line'
   )
   for l msg in "${(@)lines}"; do
     case $msg in
       (*heredocs) msg+=" and compound commands are not supported before |>; use: ... | expipe '...'" ;;
       (*substitution) msg+=" is not supported; use the CLI there: \$(... | expipe '...')" ;;
       (*'before >') msg+="; write ' |> ' with spaces or separate the tokens" ;;
-      (*only) msg+="; use: ... | expipe '...'" ;;
+      (*'single line') msg+="; use: ... | expipe '...'" ;;
     esac
     _t_direct "$l" "$msg"
     T_OUT=
@@ -1713,11 +1745,13 @@ test_U01_pasted_trailing_newline_runs() {
 test_U01_other_newlines_stay_refused() {
   t_session
   local l
-  for l in $'\nprintf abc |> String.upcase()' $'printf abc |> String.upcase()\n|> lines()' \
+  for l in $'\nprintf abc |> String.upcase()' $'printf abc |> String.upcase()\nlines()' \
            $'printf abc |> String.upcase()\n \n' $'true\nprintf abc |> String.upcase()\n'; do
     _t_paste "$l"
     T_OUT=
-    t_enter_refused; t_expect_buffer "$l"; t_visible 'works on a single line only'
+    t_enter_refused; t_expect_buffer "$l"
+    if [[ $l == printf* ]]; then t_visible 'not clearly one Elixir expression'
+    else t_visible 'must be on a single line'; fi
     t_type $'\C-C'; t_settle 0.1
   done
   _t_paste $'printf abc |>\n'
@@ -1749,12 +1783,12 @@ test_U01_ordinary_paste_like_stock() {
 test_U05_multiline_paste_names_the_single_line_rule() {
   t_session
   local l
-  for l in $'printf abc\n|> lines()\n|> length()' $'printf abc |>\nlines() |>\nlength()' \
-           $'printf abc\n  |> lines()\n  |> length()' $'printf abc |> lines()\n|> length()\n'; do
+  for l in $'printf abc\n|> lines()\n|> length()' $'printf abc\n  |> lines()\n  |> length()' \
+           $'printf abc\n|> lines() |>\nlength()'; do
     _t_paste "$l"
     T_OUT=
     t_enter_refused; t_expect_buffer "$l"
-    t_visible "expipe: |> works on a single line only; use: ... | expipe '...'"
+    t_visible "expipe: the shell command before |> must be on a single line; use: ... | expipe '...'"
     [[ $REPLY != *'space on both sides'* ]] || t_fail "the message about spaces is shown"
     t_type $'\C-C'; t_settle 0.1
   done
@@ -1901,4 +1935,18 @@ test_U08_without_multibyte() {
   t_spy_arg 1 2; t_eq "$REPLY" $'\u00e9() |> f(~s"\u00e9" |> g()' "suffix"
   t_run '[[ -o multibyte ]]; print $? > o'
   t_file o; t_eq "$REPLY" $'1\n' "the option of the user"
+}
+
+# Zsh keeps a widget that was deleted while a key is bound to it, and reads memory that it
+# has freed when $widgets is searched by value. The two variables make that visible: they
+# overwrite freed memory, on macOS and with glibc.
+test_X_deleted_widget_with_a_key() {
+  t_session -e MallocScribble=1 -e MALLOC_PERTURB_=85 \
+    -a 'my-widget() { : }
+for i in {10..49}; do zle -N my-$i my-widget; bindkey "^Xq$i" my-$i; done; for i in {10..49}; do zle -D my-$i; done'
+  t_run ': one'; t_run 'printf abc |> f()'; t_run ': two'
+  t_run 'my-paste() { : }; zle -N bracketed-paste my-paste'       # the names are the same
+  t_spy_calls; t_eq "$REPLY" 1 "calls"
+  t_run 'expipe-zsh unload'; t_run 'print -r -- $+functions[_expipe_accept] > gone'
+  t_file gone; t_eq "$REPLY" $'0\n' "unloaded, and the shell is alive"
 }

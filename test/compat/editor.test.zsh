@@ -8,13 +8,15 @@ source ${${(%):-%x}:A:h}/lib.zsh
 # Every hook of expipe is reached, whatever a framework did to the special
 # widgets: a widget that accepts the line itself cannot pass a raw |> on.
 _c_hooks() {  # configuration order
-  c_session $1 $2 -a '_t_direct() { zle .accept-line }; zle -N _t_direct; bindkey -M emacs "^Xd" _t_direct; bindkey -M viins "^Xd" _t_direct'
+  # (Not ^Xd: compinit, which zinit runs later, binds that.)
+  c_session $1 $2 -a '_t_direct() { zle .accept-line }; zle -N _t_direct; bindkey -M emacs "^Xj" _t_direct; bindkey -M viins "^Xj" _t_direct'
   local -i n
   t_type 'printf abc |> upcase'; c_settle
   t_ready_count; n=$REPLY
-  t_type $'\C-Xd'; t_wait_ready $(( n + 1 ))
+  t_type $'\C-Xj'; t_wait_ready $(( n + 1 ))
   [[ -e $T/work/upcase ]] && t_fail "the raw operator reached Zsh and created a file"
   t_spy_calls; t_eq $REPLY 1 "lowered by the line-finish hook"
+  c_has zac && return 0      # Up is its history menu
   c_settle; t_type $'\e[A'; c_settle
   t_expect_buffer 'printf abc |> upcase'
 }
@@ -46,6 +48,33 @@ _c_keys() {  # configuration order
   t_run 'for m in emacs viins vicmd; do bindkey -M $m "^Xp"; bindkey -M $m "§"; done > keys'
   t_file keys
   t_eq "$REPLY" $'"^Xp" expipe-insert-boundary\n"\\M-B\\M-\'" undefined-key\n"^Xp" expipe-insert-boundary\n"\\M-B\\M-\'" undefined-key\n"^Xp" undefined-key\n"\\M-B\\M-\'" undefined-key\n' "bindings"
+}
+
+# `expipe-zsh key` without an argument: a key is chosen by
+# pressing it (F5 and Alt+l, as the bytes that a terminal sends), next to the bindings
+# of the framework, which come back afterwards.
+_c_choose() {  # configuration order
+  c_session $1 $2
+  local dump='for m in ${(o)keymaps}; do bindkey -L -M $m; done' before key
+  t_run "expipe-zsh key off; { $dump } > b1"; t_file b1; before=$REPLY
+  for key in $'\e[15~' $'\el'; do
+    _t_drain 1; T_OUT=
+    t_ready_count; local -i n=$REPLY
+    t_type $'expipe-zsh key > out\r'
+    local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+    while t_screen; [[ $REPLY != *'Press the key'* ]]; do
+      (( EPOCHREALTIME < deadline )) || t_fail "no question for the key"
+      _t_drain 2
+    done
+    t_type $key; t_wait_ready $(( n + 1 )); c_settle
+    t_file out; [[ $REPLY == *$'\n'"EXPIPE_KEY='^["*"'"$'\n' ]] || t_fail "output: $REPLY"
+    if c_has 'omz*|p10k_full' && [[ $key == $'\el' ]]; then
+      [[ $REPLY == *'was bound to "^Q ls^J" (emacs)'* ]] || t_fail "the macro of Oh My Zsh is not named: $REPLY"
+    fi
+    t_type 'printf abc'; t_type $key; t_expect_buffer 'printf abc |> '
+    c_clear
+    t_run "expipe-zsh key off; { $dump } > b2"; t_file b2; t_eq "$REPLY" "$before" "bindings with the key off"
+  done
 }
 
 # Enter from the vi command mode, and recall there.
@@ -106,6 +135,23 @@ _t_styles() { zstyle -L ':bracketed-paste*' paste-init; zstyle -L ':bracketed-pa
   [[ -n $b ]] || t_fail "no styles"
 }
 
+# --- Groups and expressions over several lines ---
+
+_c_syntax() {  # configuration order
+  c_session $1 $2
+  local on=$'\e[200~' off=$'\e[201~' l; local -i n=0
+  for l in '(printf a; printf b) |> f()' '{ printf a; printf b; } |> f()' \
+           $'printf ab |>\n  f() |>\n  g("x")'; do
+    t_type "$on$l$off"; c_settle; t_expect_buffer "$l"
+    t_run ''
+    (( ++n )); t_spy_calls; t_eq $REPLY $n "runs once"
+    t_eq "$(<$T/spy/$n.stdin)" ab "input"
+    t_type $'\e[A'; c_settle; t_expect_buffer "$l"
+    c_clear
+  done
+  t_spy_arg $n 2; t_eq "$REPLY" $'\n  f() |>\n  g("x")' "expression"
+}
+
 # --- Continuation lines ---
 
 _c_continuation() {  # configuration order
@@ -153,8 +199,8 @@ _c_history() {  # configuration order
     t_type 'printf'; t_type $up; t_expect_buffer "$l"
     c_clear
   fi
-  # Incremental search (vi mode has no key for it, except in Oh My Zsh).
-  if ! c_vi || c_has 'omz*'; then
+  # Incremental search
+  if c_isearch; then
     t_type $'\C-R'; t_type 'upcase'; t_settle 0.5
     t_type $'\e[C'; c_settle       # leave the search with the entry
     t_expect_buffer "$l"
@@ -210,6 +256,41 @@ _c_suggest() {  # configuration order
   # Enter takes what was typed, not what is suggested.
   t_type 'printf abc'; c_settle; t_run ''
   c_line; t_eq "$REPLY" 'printf abc' "the suggestion is not run"
+}
+
+# With the strategy of expipe: suggestions as typed, also after a typed operator. The display is
+# `typed`, so the generated command is not drawn after an accepted suggestion either.
+_c_suggest_typed() {  # configuration order
+  c_session $1 $2 -a 'ZSH_AUTOSUGGEST_STRATEGY=(expipe history)'
+  local l='printf abc |> String.upcase()'
+  t_run 'expipe-zsh display typed'; c_settle
+  t_run "$l"
+  t_type 'printf a'; c_settle; c_wait_post "${l#printf a}"
+  t_type $'\e[C'; t_expect_buffer "$l"        # accept all
+  c_settle; T_OUT=; t_run ''
+  t_spy_calls; t_eq $REPLY 2 "an accepted suggestion runs once"
+  t_spy_arg 2 2; t_eq "$REPLY" 'String.upcase()' "expression"
+  c_not_drawn "after a suggestion"
+  t_type 'printf abc |> S'; c_settle; c_wait_post 'tring.upcase()'
+  c_clear
+  t_run 'print -r -- ordinary'
+  t_type 'print -r'; c_settle; c_wait_post ' -- ordinary'
+  c_clear
+  # Unloaded: ordinary suggestions, and no error message.
+  t_run 'expipe-zsh unload'; T_OUT=
+  t_type 'print -r'; c_settle; c_wait_post ' -- ordinary'
+  t_screen; [[ $REPLY != *'not found'* ]] || t_fail "the strategy is missing"
+}
+
+# The search widgets of expipe, bound by the user.
+_c_search() {  # configuration order
+  c_session $1 $2 -a 'for m in emacs viins; do bindkey -M $m "^Xp" expipe-history-search-backward; done'
+  t_run 'printf abc |> lines()'; t_run 'print lines'; t_run 'printf x |> lines() |> f()'; t_run 'print z'
+  t_type '|> lines'; c_settle; t_type $'\C-Xp'; c_settle; t_expect_buffer 'printf x |> lines() |> f()'
+  c_clear
+  t_type '|> lines'; c_settle; t_type $'\C-Xp'; c_settle; t_type $'\C-Xp'; c_settle
+  t_expect_buffer 'printf abc |> lines()'
+  t_run ''; t_spy_calls; t_eq $REPLY 3 "one call"
 }
 
 # --- Loading again ---
@@ -272,19 +353,100 @@ test_K02_highlighter_loaded_at_the_prompt() {
 
 # --- Prompts ---
 
-# Transient prompt: Enter leaves the short prompt and the command that runs.
 # Nothing of expipe disturbs the instant prompt.
-_c_p10k_screen() {  # configuration order
+_c_p10k_instant() {  # configuration order
   c_session $1 $2
   t_screen
   [[ $REPLY != *(WARNING|'console output'|expipe:)* ]] || t_fail "output during the start"
-  _t_drain 5; T_OUT=
-  t_type 'printf abc |> String.upcase()'; c_settle
-  t_run ''; c_settle
-  t_screen
-  local s=${REPLY%%$'\n'SPY-OUT-1$'\n'*}
-  [[ $s != $REPLY ]] || t_fail "no result line"
-  [[ $s == *"❯ printf abc | '$T/bin/spy' '|>' 'String.upcase()'"* ]] || t_fail "no transient prompt with the command: ${(qqqq)s}"
+  t_eq "$(<$T/ctl/instant)" 1 "the instant prompt was used"
+}
+
+# With `expipe-zsh display typed` the typed line stays after Enter, once, with the prompt that the theme leaves there
+# (with the transient prompt of Powerlevel10k the short one), directly above the
+# output. The generated command is not drawn, not even for a moment; with
+# the default, `command`, it is drawn instead of the typed line. The order `late`: expipe is
+# loaded at a prompt, after zsh-autosuggestions has wrapped accept-line, which then draws
+# the line itself before Zsh does.
+_c_display() {  # configuration order
+  local l='printf abc |> String.upcase()' low when p='*' want
+  if [[ $2 == late ]]; then
+    c_session $1 none; t_run "source ${(qq)T_PLUGIN}"
+    t_run '[[ $widgets[._expipe_orig_accept-line] == user:_zsh_autosuggest* ]] && : > wrapped'
+    [[ -e $T/work/wrapped ]] || t_fail "zsh-autosuggestions has not wrapped accept-line"
+  else
+    c_session $1 $2
+  fi
+  low="printf abc | '$T/bin/spy' '|>' 'String.upcase()'"
+  c_has 'p10k*' && p='❯ '
+  local -i n=0
+  local -a cut
+  t_run 'expipe-zsh display > shown; expipe-zsh display typed'
+  t_file shown; t_eq "$REPLY" $'display: command\n' "the default"
+  c_settle; T_OUT=; t_run ''
+  for when in typed typed command; do
+    [[ $when == typed ]] || t_run 'expipe-zsh display command'
+    c_settle
+    t_type "$l"; c_settle; t_run ''; c_settle
+    (( ++n )); t_spy_calls; t_eq $REPLY $n "one call"
+    c_line; t_eq "$REPLY" "$low" "executed line"
+    t_vt
+    cut=("${(@)VT[1,(r)SPY-OUT-$n]}")
+    [[ $when == typed ]] || l=$low
+    [[ $cut[-2] == $~p"$l" ]] || t_fail "the row above the output: ${(qqqq)cut[-2]}"
+    # Right prompts and earlier lines aside: no other copy of this line.
+    [[ $when == typed ]] && want=$n || want=1
+    t_eq ${#${(@M)VT:#*"$l"*}} $want "copies of the line, $when"
+    [[ $when == command ]] || c_not_drawn "$when"
+  done
+  # Enter in an incremental search
+  if c_isearch; then
+    t_run 'expipe-zsh display typed'; t_run 'print z'; c_settle
+    l='printf abc |> String.upcase()'
+    t_type $'\C-R'; t_type 'upcase'; t_settle 0.5; t_run ''; c_settle
+    (( ++n )); t_spy_calls; t_eq $REPLY $n "one call from the search"
+    t_vt; cut=("${(@)VT[1,(r)SPY-OUT-$n]}")
+    [[ $cut[-2] == $~p"$l" ]] || t_fail "the row above the output after a search: ${(qqqq)cut[-2]}"
+  fi
+  # A long line, over several rows.
+  t_run 'expipe-zsh display typed'; c_settle
+  l="printf abc |> f(\"äé€ ${(l:450::z:)}\")"
+  t_type "$l"; c_settle; t_run ''; c_settle
+  t_vt; cut=("${(@)VT[1,(r)SPY-OUT-$(( n + 1 ))]}")
+  [[ ${(j::)cut} == *"${l}SPY-OUT-$(( n + 1 ))" ]] || t_fail "long line: ${(F)cut}"
+  t_eq ${#${(@M)VT:#*'z")'*}} 1 "the end of the long line, once"
+}
+
+# Both together: a key chosen by pressing it writes the operator, the suggestion and the
+# search show the typed line, and with `display typed` the screen keeps it.
+_c_chosen_and_typed() {  # configuration order
+  c_session $1 $2 -a 'ZSH_AUTOSUGGEST_STRATEGY=(expipe history)' \
+    -a 'for m in emacs viins; do bindkey -M $m "^Xp" expipe-history-search-backward; done'
+  local l='printf abc |> String.upcase()' p='*' how
+  c_has 'p10k*' && p='❯ '
+  t_ready_count; local -i r=$REPLY n=0
+  t_type $'expipe-zsh key > out\r'
+  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  while t_screen; [[ $REPLY != *'Press the key'* ]]; do
+    (( EPOCHREALTIME < deadline )) || t_fail "no question for the key"
+    _t_drain 2
+  done
+  t_type $'\e[15~'; t_wait_ready $(( r + 1 )); t_run 'expipe-zsh display typed'; c_settle
+  for how in typed suggested searched; do
+    case $how in
+      (searched) t_type '|> Str'; c_settle; t_type $'\C-Xp'; c_settle ;;
+      (suggested) c_as || continue
+        t_type 'printf abc'; c_settle; t_type $'\e[15~'; c_settle; c_wait_post 'String.upcase()'
+        t_type $'\e[C' ;;
+      (*) t_type 'printf abc'; t_type $'\e[15~'; t_type 'String.upcase()' ;;
+    esac
+    t_expect_buffer "$l"; c_settle; t_run ''; c_settle
+    (( ++n )); t_spy_calls; t_eq $REPLY $n "one call, $how"
+    c_line; t_eq "$REPLY" "printf abc | '$T/bin/spy' '|>' 'String.upcase()'" "executed line, $how"
+    t_vt; local -a cut=("${(@)VT[1,(r)SPY-OUT-$n]}")
+    [[ $cut[-2] == $~p"$l" ]] || t_fail "the row above the output, $how: ${(qqqq)cut[-2]}"
+    t_eq ${#${(@M)VT:#*"$l"*}} $n "copies of the line, $how"
+    c_not_drawn "$how"
+  done
 }
 
 # --- Highlighting ---
@@ -346,16 +508,21 @@ _c_magic_space() {  # configuration order
 () {
   local c o t
   local -A tests=(
-    hooks "$C_CONFIGS $C_EXTRA" keys "$C_CONFIGS $C_EXTRA"
+    hooks "$C_CONFIGS $C_EXTRA" keys "$C_CONFIGS $C_EXTRA" choose "$C_CONFIGS $C_EXTRA"
     vicmd 'vi omz_vi vi_full omz_vi_full zvm'
     paste 'plain omz as sh omz_full p10k_full vi_full'
     paste_dynamic 'omz omz_full'
     continuation 'plain omz p10k starship omz_full p10k_full vi_full'
+    syntax 'plain as sh fsh omz_full p10k_full vi_full'
     history "$C_CONFIGS $C_EXTRA"
     two_shells 'plain omz omz_full p10k_full'
     suggest 'as omz_full p10k_full starship_full vi_full omz_vi_full'
+    suggest_typed 'as omz_full p10k_full starship_full vi_full omz_vi_full'
+    search "$C_CONFIGS $C_EXTRA"
     reload "$C_CONFIGS"
-    p10k_screen 'p10k p10k_full'
+    p10k_instant 'p10k p10k_full'
+    display "$C_CONFIGS $C_EXTRA"
+    chosen_and_typed 'plain as omz_full p10k_full omz_vi_full zvm'
     cd 'plain omz p10k_full'
     colours 'sh fsh omz_full'
     magic_space omz
@@ -367,5 +534,8 @@ _c_magic_space() {  # configuration order
         functions[test_K02_${${t:#cd}:-real_cd}_${c}__$o]="_c_$t $c $o"
       done
     done
+  done
+  for c in as omz_full p10k_full starship_full vi_full; do
+    functions[test_K02_display_${c}__late]="_c_display $c late"
   done
 }

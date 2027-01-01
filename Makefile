@@ -356,14 +356,16 @@ test-compat: build
 	sh scripts/fetch-compat.sh --check
 	EXPIPE_TEST_SUITE=test/compat EXPIPE_TEST_REQUIRE_REAL=1 $(RUN_ZSH) test/zsh/run.zsh $(COMPAT_TESTS)
 
-# At most about four minutes, for a change of the plugin: the core cases in every
+# About six minutes, for a change of the plugin: the core cases in every
 # configuration with expipe loaded last; the K02 cases that exist for Oh My Zsh with
-# both plugins (omz_full); and, because these do not include them, the prompt of
-# Powerlevel10k, a highlighter loaded late, Enter in vi command mode, a change of
-# directory and Oh My Zsh's space key. Only the complete suite has the other
-# configurations and load orders.
-COMPAT_QUICK = 'K01*__after' 'K02*_omz_full' K02_p10k_screen K02_highlighter \
-	K02_vicmd_vi__after K02_real_cd_plain__after K02_magic_space
+# both plugins (omz_full); and, because these do not include them, the instant prompt of
+# Powerlevel10k and the screen after Enter with its transient prompt, a highlighter
+# loaded late, Enter in vi command mode, a change of directory, Oh My Zsh's space key,
+# expipe deferred by antidote, and Ctrl+R of fzf and Atuin. Only the complete suite has
+# the other configurations and load orders.
+COMPAT_QUICK = 'K01*__after' 'K02*_omz_full' K02_p10k_instant K02_display_p10k__ K02_highlighter \
+	K02_vicmd_vi__after K02_real_cd_plain__after K02_magic_space \
+	K03_real_core_antidote_all__after K04_fzf_history__after K05_atuin_search__after
 .PHONY: test-compat-quick
 test-compat-quick:
 	$(MAKE) test-compat COMPAT_TESTS="$(COMPAT_QUICK)"

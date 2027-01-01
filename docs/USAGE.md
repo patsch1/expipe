@@ -15,7 +15,7 @@ with the [README](../README.md); for ready-made lines, see the
 - [Configuration](#configuration), [keys](#keys-and-load-order) and
   [another key](#another-key)
 - [Failure semantics](#failure-semantics) and [checks in CI](#checks-in-scripts-and-ci)
-- [History](#history)
+- [What the screen shows](#what-the-screen-shows) and [History](#history)
 - [Trust boundary](#trust-boundary)
 - [Performance](#performance)
 
@@ -55,9 +55,33 @@ What happens on Enter: the line is rewritten to an ordinary pipeline,
 printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
 ```
 
-and Zsh runs it. The screen and the history show this command; it is safe to
-replay in any shell that has the same CLI. Up shows the line as you typed it.
-See [History](#history).
+and Zsh runs it. The history has this command, which is safe to replay in any shell that
+has the same CLI. The screen shows this command, too, unless you
+set it to keep the typed line; Up brings the line back as you typed it.
+See [What the screen shows](#what-the-screen-shows) and [History](#history).
+
+### Groups and several lines
+
+To send the output of several commands to Elixir, group them:
+
+```text
+(printf a; printf b) |> String.upcase()
+```
+
+`{ printf a; printf b; } |> ...` does the same. As in every pipeline of Zsh, a `cd` or an assignment
+in a group does not change your shell. Without the group, `a && b |> f()` is refused:
+in the shell the pipe would belong to `b` only.
+
+A long expression can go on over several lines. Paste it, or press Alt+Enter for a new line (in vi mode, where that does not work, Ctrl+V and then Ctrl+J):
+
+```text
+cat file.json |>
+  json() |>
+  Enum.map(& &1["name"])
+```
+
+The first `|>` must be on the line of the shell command. After that, a line ends with `|>` or another
+operator, or the next one begins with `|>`, or a bracket is open. Otherwise the line is refused: it could be the next command.
 
 ## CLI
 
@@ -410,9 +434,12 @@ For anything longer, an `.exs` script or `mix run` in your project is the better
 | Setting | When read | Effect |
 | --- | --- | --- |
 | `EXPIPE_KEY` | when the plugin is sourced | Key that inserts ` \|> ` in bindkey notation. Default `§`. Empty or `off`: no key; typed ` \|> ` still works. |
+| `EXPIPE_DISPLAY` | when the plugin is sourced | What the screen shows after Enter: `command` (default), the rewritten line, or `typed`, the line as you typed it. |
 | `EXPIPE_BIN` | on every Enter | CLI to run, a path or a command name. |
+| `expipe-zsh key` | now | Press a key to choose it, and get the line for `~/.zshrc`. Ctrl+C changes nothing. |
 | `expipe-zsh key <KEY>` | now | Bind a different key, e.g. `'^Xp'`. `expipe-zsh key off` removes the binding. |
-| `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, and the state of the resident runtime. |
+| `expipe-zsh display typed` | now | Change what the screen shows after Enter; the other value is `command`. Without a value it prints the one in use. |
+| `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, the display, and the state of the resident runtime. |
 | `expipe-zsh unload` | now | Restore the previous widgets and bindings, remove the line editor hooks, stop the resident runtime. [Limits](COMPATIBILITY.md#limitations) |
 | `EXPIPE_ONESHOT` | on every call, and when the plugin is sourced | Not empty and not `0`: no resident runtime. Must be exported. |
 | `EXPIPE_IDLE_TIMEOUT` | when the runtime starts | Seconds without a call until it ends. Default 600. Must be exported. |
@@ -431,7 +458,7 @@ Without `EXPIPE_BIN`, the CLI is looked up as `expipe` on `PATH`, then
 `bin/expipe` next to the plugin (checkout), then `$PREFIX/bin/expipe` when the
 plugin lives in `$PREFIX/share/expipe`; the path by which it was sourced counts
 before its real path, if they differ. [Installing](INSTALL.md#which-cli-the-plugin-uses)
-shows how to try a checkout while another version is installed. The rewritten line shows
+shows how to try a checkout while another version is installed. The rewritten line has
 the bare word `expipe` when it comes from `PATH` and nothing shadows it, otherwise its
 quoted path.
 
@@ -463,11 +490,44 @@ The key is bound in the `emacs` and `viins` keymaps; Enter works in `vicmd` too.
 On the British and some other Mac layouts § is a key of its own. On German layouts it is
 Shift+3. With the US layout of a Mac it is Option+6, unless the terminal uses Option as Meta.
 
-`EXPIPE_KEY` and `expipe-zsh key` use the notation of Zsh's
+**Press the key that you want.** You need not know what it sends:
+
+```sh
+expipe-zsh key
+```
+
+After you press Alt+p, for example, it prints this:
+
+```text
+expipe: this key was bound to history-search-backward (emacs) before; 'expipe-zsh key off' restores that
+expipe: '^[p' now inserts |> in this shell
+To keep it, put this line into ~/.zshrc, above the line with source ... expipe.plugin.zsh:
+EXPIPE_KEY='^[p'
+```
+
+- The first line appears only if the key was in use. It names the widget, or the text of a
+  `bindkey -s` macro, and the keymap.
+- Function keys, Alt and Ctrl combinations and characters such as `€` or `π` can be chosen.
+  Ctrl+X begins a sequence, so expipe asks for the next key as well.
+- Ctrl+C changes nothing and gives status 130. Some keys are refused, with status 1 and a
+  reason, and also change nothing: ordinary ASCII characters, Enter, Tab, Backspace, Esc alone,
+  the arrow keys, Home and End, Ctrl+D, Ctrl+Z, Ctrl+\\, Ctrl+S, Ctrl+Q, and more than one key at
+  once, such as a paste. After more than one key, and after Esc, press Ctrl+C to go back to the
+  prompt: until then everything that arrives is dropped, so that no pasted line runs
+  ([limits](TROUBLESHOOTING.md#known-limitations)). To use an ASCII character all the same, name it: `expipe-zsh key '~'`.
+- A key that the terminal program or the system keeps for itself never reaches the shell.
+  Nothing happens then; press another one.
+- If you have made a keymap of your own the one in use (`bindkey -A mine main`), expipe does not
+  change it. The message says so, and gives the `bindkey` command for it.
+- It needs a terminal. In a pipe, a subshell or a script it stops with a message and status 2.
+
+**Name the key.** `EXPIPE_KEY` and `expipe-zsh key` use the notation of Zsh's
 `bindkey`: `^X` is Ctrl+X. The name of a key, such as `F5`, is refused with a message:
 `expipe-zsh key` then keeps the previous key, and with `EXPIPE_KEY` no key is bound.
 To see what a key sends, press `Ctrl+V` and then the key at an empty prompt, or run `cat -v`,
-press the key and Enter, and end it with Ctrl+C. These were tested:
+press the key and Enter, and end it with Ctrl+C. If your keyboard has no §, Ctrl+X and then p is a
+good choice, unless you use Ctrl+X for something else. expipe does not bind it by itself, because
+it [changes what Ctrl+X does](DESIGN.md#why-there-is-no-second-default-key). These were tested:
 
 | Key | Setting |
 | --- | --- |
@@ -477,11 +537,12 @@ press the key and Enter, and end it with Ctrl+C. These were tested:
 
 - **Alt on a Mac.** The terminal must send Option as Meta (Esc), which is a setting of the
   terminal program. Otherwise Option+p types a character, `π` with the US layout.
-- **The key may be in use.** The new binding replaces the old one without a message: `^[p` is
-  `history-search-backward` in Zsh. `bindkey '^[p'` shows what a key does; `undefined-key`
-  means that it is free. The old binding comes back when you choose another key.
-- **For good.** Put `EXPIPE_KEY='^Xp'` into `~/.zshrc`, before the `source` line. After it, the
-  setting has no effect.
+- **The key may be in use.** `expipe-zsh key '^[p'` says in one line that the key was bound to
+  `history-search-backward`. With `EXPIPE_KEY`, and in a startup file, the binding is replaced
+  without a message, because loading prints nothing. `bindkey '^[p'` shows what a key does;
+  `undefined-key` means that it is free. The old binding comes back when you choose another key.
+- **For good.** Put `EXPIPE_KEY='^[p'` into `~/.zshrc`, before the `source` line. After it, the
+  setting has no effect, and `expipe-zsh status` says so in a line `EXPIPE_KEY:`.
 
 Where § would stay literal, a key that is not a printable character inserts nothing.
 `expipe-zsh key off`, or `EXPIPE_KEY=off` before the plugin is loaded, binds no key.
@@ -605,6 +666,37 @@ demo% print -r -- $pipestatus
 1 0
 ```
 
+## What the screen shows
+
+After Enter you see the [rewritten line](#the-interaction), which is the command that Zsh runs.
+It can be copied into a script or a shell without the plugin. To keep the line as you typed it
+instead, also with a transient prompt, put this above the `source` line in `~/.zshrc`:
+
+```sh
+EXPIPE_DISPLAY=typed
+```
+
+The screen then looks like this:
+
+```text
+demo% printf abc |> String.upcase()
+ABC
+```
+
+`expipe-zsh display typed` and `expipe-zsh display command` change it for the current shell,
+and `expipe-zsh display` says what is in use. After the `source` line the variable has no
+effect; `expipe-zsh status` says so.
+
+What Zsh runs and stores is the same with both, and `fc -l` always shows the command that ran.
+`typed` has two disadvantages, which is why you have to ask for it:
+
+- A line that you copy from the screen has the ` |> ` in it. Paste it only into a shell with
+  the plugin; for a script or somebody else's shell, copy it from `fc -ln -1`.
+- While a line is being accepted, expipe has to do more in the line editor, where other plugins
+  work, too. The combinations [tested](COMPATIBILITY.md#matrix) work, but a widget that changes
+  the line after Enter can cause that
+  [it is not run](TROUBLESHOOTING.md#troubleshooting) and comes back.
+
 ## History
 
 Zsh stores the command that ran, `producer | expipe '|>' 'expression'`, and
@@ -618,13 +710,46 @@ now.
   `expipe-zsh unload` replay an ordinary pipeline. They do not create or
   truncate files.
 - `fc -l`, `preexec` hooks, `Ctrl+R` while searching and prefix searches use the
-  stored command.
+  stored command. To search for the line as you typed it, see
+  [below](#search-for-a-typed-line).
 - An entry that names another program is shown and run as stored. That includes
   entries written with another CLI, for example after you changed `EXPIPE_BIN`
   or the install prefix, or by another session that shares the history file:
   they still run the CLI they name.
 - `... | expipe '|>' 'x'` typed by hand is shown as `... |> x` when recalled, if
   the plugin would write the same command; `... | expipe 'x'` is left alone.
+
+### Search for a typed line
+
+`Ctrl+R` looks at the stored command: `lines` finds an entry, `|> lines` does not. The plugin
+has two widgets that look at the line as you typed it. They are not bound to a key; put this
+after the `source` line in `~/.zshrc`, with keys of your choice:
+
+```sh
+bindkey '^Xb' expipe-history-search-backward
+bindkey '^Xf' expipe-history-search-forward
+```
+
+Type a part of the line, such as `|> lines`, and press Ctrl+X and then b. The newest line that
+contains this text appears; press it again for an older one, and Ctrl+X f to go forward. The
+widgets find ordinary commands, too. They do not search while you type, and they only find
+exactly the text you typed. Nothing runs before Enter.
+
+An entry that only looks like a line of expipe, such as `true && cat a | expipe '|>' 'f()'`, is
+found as Up shows it, that is, as stored. If the search meets 100 different entries that look
+like a match and are none, it stops with the message `not found yet, after 100 similar lines`.
+Press the key again and it goes on from there.
+
+With **zsh-autosuggestions**, this line in `~/.zshrc` makes the suggestions show ` |> ` lines as
+you typed them, also while you type the Elixir part:
+
+```sh
+ZSH_AUTOSUGGEST_STRATEGY=(expipe history)
+```
+
+Without it the plugin suggests the stored command. A suggestion comes from the newest
+20,000 entries of the history; the two widgets search all of it. Remove `expipe` from the
+list if you stop loading expipe.
 
 ### Entries with a raw `|>`
 

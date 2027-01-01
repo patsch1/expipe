@@ -3,9 +3,11 @@
 #   name  version  platform  sha256-of-the-archive  url
 #
 # platform: `any`, or OS-ARCH as printed by `uname -sm`. An archive with one
-# top directory is unpacked without it. The checksums of Starship are the ones
-# published with the release. GitHub generates the source archives and
-# publishes no checksum for them; theirs were recorded on 2026-12-28.
+# top directory is unpacked without it. The checksums of the programs (Starship, fzf,
+# Atuin) are the ones published with their releases. GitHub generates the source
+# archives and publishes no checksum for them; theirs were recorded on 2026-12-28,
+# those of antidote, zinit, zsh-defer, zsh-history-substring-search and
+# zsh-autocomplete on 2026-12-31.
 #
 # scripts/fetch-compat.sh downloads and verifies; the tests use no network.
 ohmyzsh aa66aabd6b64e90c66d9e177bcd0d8e01c0201a5 any ee3a643986ede2ccc91252d121b419843468eea36ecd6ab0f3cdfdd99acf1789 https://github.com/ohmyzsh/ohmyzsh/archive/aa66aabd6b64e90c66d9e177bcd0d8e01c0201a5.tar.gz
@@ -17,3 +19,14 @@ zsh-vi-mode v0.14.0 any 0305acf14a28fb45f7cc1f12e45f7985d9ddc78c8c488838f004667b
 starship v1.28.1 Darwin-arm64 96fa6d873e164a4a426bdf4189858c6b8ccf7d29375ca2f5b2e6f8082509c8e5 https://github.com/starship/starship/releases/download/v1.28.1/starship-aarch64-apple-darwin.tar.gz
 starship v1.28.1 Linux-x86_64 e37c84a07c3ed34da273934c2474380ddac1f1c67a6593051e8a938b04e3e168 https://github.com/starship/starship/releases/download/v1.28.1/starship-x86_64-unknown-linux-musl.tar.gz
 starship v1.28.1 Linux-aarch64 d75976c3c9dc52da148657e7615ac04f7aa93ae0c87e5c67cd938e252812bdb4 https://github.com/starship/starship/releases/download/v1.28.1/starship-aarch64-unknown-linux-musl.tar.gz
+antidote v2.4.0 any c35f87c063211ffb4b39de4f152b7846e3df6335aa8f4fe6edd19ea0dae3046b https://github.com/mattmc3/antidote/archive/refs/tags/v2.4.0.tar.gz
+zsh-defer 53a26e287fbbe2dcebb3aa1801546c6de32416fa any 856083a4d624c4ae9e0bdcf692dd5fb7ec617734b433740271aaa6c8d2170f35 https://github.com/romkatv/zsh-defer/archive/53a26e287fbbe2dcebb3aa1801546c6de32416fa.tar.gz
+zinit v3.17.2 any e82c6ecb9694868be6aec7a3b97db2889b10efdaeaa65b51cb2cb1c120107d3b https://github.com/zdharma-continuum/zinit/archive/refs/tags/v3.17.2.tar.gz
+zsh-history-substring-search v1.1.0 any 9b52eca6c894dd98caa5f07160199f3f3179ff017575d5acc9fdc467b1ac70f8 https://github.com/zsh-users/zsh-history-substring-search/archive/refs/tags/v1.1.0.tar.gz
+zsh-autocomplete 26.08.04 any 57713aee4231e367b8947d715e8fa3cf2c274fb2f7c1e027e59005a2db34a914 https://github.com/marlonrichert/zsh-autocomplete/archive/refs/tags/26.08.04.tar.gz
+fzf v0.77.0 Darwin-arm64 f43e590fdba241a84b4414fce7d81dba0dce74fd03a4e58ce27f9598940d9483 https://github.com/junegunn/fzf/releases/download/v0.77.0/fzf-0.77.0-darwin_arm64.tar.gz
+fzf v0.77.0 Linux-x86_64 20d43040c0e5f188a0c7b24590dd77b7a8ad511dadd37407312ecbdeb7a28831 https://github.com/junegunn/fzf/releases/download/v0.77.0/fzf-0.77.0-linux_amd64.tar.gz
+fzf v0.77.0 Linux-aarch64 9411e9793b2f01e355b01ff20e9ebf31eed485b8ff85c9fd9ce0e8ef22f52c3e https://github.com/junegunn/fzf/releases/download/v0.77.0/fzf-0.77.0-linux_arm64.tar.gz
+atuin v18.30.0 Darwin-arm64 85d0a9c0466fc7c143e9614bd01648791489c35caff23b7528474369805e4480 https://github.com/atuinsh/atuin/releases/download/v18.30.0/atuin-aarch64-apple-darwin.tar.gz
+atuin v18.30.0 Linux-x86_64 7a04f742c06ff79aad469d03f2c7d19d02ce5b5952cc98cf28aed0633f9cd56b https://github.com/atuinsh/atuin/releases/download/v18.30.0/atuin-x86_64-unknown-linux-musl.tar.gz
+atuin v18.30.0 Linux-aarch64 f59494b03d7ed23d36c2000cd8cbb827707f471737c52b7289c4a0e4ac257457 https://github.com/atuinsh/atuin/releases/download/v18.30.0/atuin-aarch64-unknown-linux-musl.tar.gz

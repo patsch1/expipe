@@ -653,15 +653,53 @@ test_H6_recall_off_with_sh_glob() {
 }
 
 # Nothing but the history itself keeps a line: no variable, no other file.
-test_H4_no_copy_of_the_line() {
-  t_session -r 'zshaddhistory() { [[ $1 != *SENSITIVE_MARKER* ]] }'
-  t_run 'printf SENSITIVE_MARKER |> f()'
-  t_run 'echo x'
+_h_no_copy() {
   t_run 'typeset > $T/ctl/vars; functions >> $T/ctl/vars'
-  grep -v zshaddhistory $T/ctl/vars | grep -n 'printf SENSITIVE_MARKER' && t_fail "a copy is kept in the shell"
+  ! grep -v 'zshaddhistory\|ZLE_LINE_ABORTED' $T/ctl/vars | grep 'SENSITIVE_MARKER' | grep 'printf\|expipe' || t_fail "a copy is kept in the shell: $1"
+}
+test_H4_no_copy_of_the_line() {
+  local d end
+  for d in command typed; do
+    T=; t_session -e EXPIPE_DISPLAY=$d -r 'zshaddhistory() { [[ $1 != *SENSITIVE_MARKER* ]] }' -a 'bindkey "^Xp" expipe-history-search-backward; bindkey "^Xn" expipe-history-search-forward'
+    # A search that finds nothing, or is left in different ways; and a line cancelled.
+    for end in $'\r' $'\C-C' $'\C-U\r' $'\C-Xn\e>\C-U\r'; do
+      t_ready_count; local -i n=$REPLY
+      t_type 'printf SENSITIVE_MARKER |> f()'; t_type $'\C-Xp'; t_settle 0.1; t_type $end; t_wait_ready $(( n + 1 ))
+      _h_no_copy "$d, a search ended with ${(V)end}"
+    done
+    t_run 'printf SENSITIVE_MARKER |> f()'
+    t_run 'echo x'
+    _h_no_copy "$d, Enter"
+    [[ $d == command ]] || break
+    t_exit
+  done
   t_exit
   local -a hits=(${(f)"$(grep -rl SENSITIVE_MARKER $T --exclude-dir=spy --exclude-dir=ctl)"})
   t_eq "$hits" "$T/home/.zshrc" "files that hold the marker"
+}
+
+# Each of the two places that clear the text of a search does it alone: the next key, looked at
+# before the line ends; and the prompt, looked at in a shell without the hook for the keys.
+test_H4_search_text_is_cleared() {
+  t_session -a 'bindkey "^Xp" expipe-history-search-backward
+_m_vars() { print -r -- "$1 [$_expipe_found] [$_expipe_needle] [$_expipe_from]" >> vars }
+_m_key() { _m_vars key }; zle -N _m_key; bindkey "^Xv" _m_key
+_m_init() { [[ $_m_on != 1 ]] || _m_vars prompt }; autoload -Uz add-zle-hook-widget; add-zle-hook-widget line-init _m_init
+functions[_m_search]=$functions[_expipe_search]; _expipe_search() { _m_search "$@"; _m_vars search }'
+  t_run 'printf MARKER |> f()'; t_run 'print z'; t_run '_m_on=1'
+  t_type 'MARKER'; t_type $'\C-Xp'; t_expect_buffer 'printf MARKER |> f()'
+  t_type 'x'; t_type $'\C-Xv'; t_expect_buffer 'printf MARKER |> f()x'; t_cancel
+  t_type $'MARKER\C-Xp'; t_expect_buffer 'printf MARKER |> f()'; t_cancel
+  t_run '_m_on='
+  t_file vars; local -a l=(${${(f)REPLY}[2,-1]})       # without the first prompt
+  [[ $l[1] == 'search ['*MARKER*'] [MARKER] ['*']' && $l[4] == $l[1] ]] || t_fail "the search keeps nothing: $REPLY"
+  t_eq "$l[2]" 'key [] [] []' "after another key"
+  t_eq "$l[3]" 'prompt [] [] []' "at the next prompt"
+  t_eq "$l[5]" 'prompt [] [] []' "at the prompt after Ctrl+C"
+  # Something has replaced the hook that looks at the keys: then only the prompt is left.
+  t_run '_m_none() { : }; zle -N zle-line-pre-redraw _m_none; rm vars; _m_on=1'
+  t_type $'MARKER\C-Xp'; t_expect_buffer 'printf MARKER |> f()'; t_cancel; t_run '_m_on='
+  t_file vars; l=(${(f)REPLY}); t_eq "$l[3]" 'prompt [] [] []' "at the prompt, without the redraw hook"
 }
 
 # Continuation lines.

@@ -334,28 +334,32 @@ With this record in the tree, `make ci` passed again on the same Mac, with the s
 upgrade from 0.1.0-rc.1 while its runtime and a shell with its plugin were running, and the removal
 afterwards, in a prefix with a space and in one with `=` (a script that is not in the repository).
 `EXPIPE_NATIVE=0 make test` had one failure this time, D06_never_raw: 349 of the 350 tests of the Zsh suite
-passed. Ten runs of that test alone passed. It gives the next prompt a fixed 0.3 seconds, and the prompt had
-just begun to appear; probably the machine was busy for a moment.
+passed. Ten runs of that test alone passed. It gave the next prompt a fixed 0.3 seconds, which is too short when
+the machine is busy: with 24 runs of it at once, 7 of 48 failed with Zsh 5.9 and 1 of 48 with 5.9.3. The test does
+not use the command that `EXPIPE_NATIVE` changes. Now it waits for the prompt.
 
 **The complete run on GitHub's runners,
 [run 53074636896](https://github.com/patsch1/expipe/actions/runs/53074636896), failed.** In all four
 Ubuntu jobs one of the 721 ExUnit tests failed, the same in each: the typed part of the install test of the
 Homebrew tap. `make ci` stops there, so the Zsh suite and the smoke test did not run in these jobs, and
-so they have not run on x86_64 with these changes. The cause was not in expipe. That test starts a Zsh with the startup files of the system. Ubuntu's
-call `compinit`, and on the runner others may write to a directory in which Zsh looks for functions; so
+so they have not run on x86_64 with these changes. The cause was not in expipe. That test starts a Zsh with
+the startup files of the system. Ubuntu's call `compinit`, and on the runner others may write to a directory in which Zsh looks for functions; so
 `compinit` asked whether to go on, and took the first typed key as the answer. The containers used here have
 no `python3` and skip the test, and macOS has no such startup file. The same failure, with the
 same output, came in the Debian container when it had Ubuntu's `/etc/os-release` (Debian's startup file has
 the same lines and looks there), such a directory and a `python3`. Now the test sets `skip_global_compinit`,
 the variable that this startup file provides for the purpose. In that container it then passed, and it
-failed when the line that loads the plugin was taken away. The complete `make ci` passed there, too: 720 ExUnit tests (1 skipped)
-and the 391 tests of the Zsh suite without a failure, and the smoke test. None of this has run on GitHub since.
+failed when the line that loads the plugin was taken away. The complete `make ci` passed
+there, too: 720 ExUnit tests (1 skipped), the 391 tests of the Zsh suite, and the smoke test.
 
 The job "Zsh plugins, ubuntu-24.04" of that run failed as well: 451 tests passed and 66 failed. Six first starts
 of a shell reached their time limit, four with zinit (K03 chosen and typed) and two with
 zsh-autocomplete (K03 real core zac); the other 60 tests need one of these starts and were not
 started. It was the same question, this time from the `compinit` that zinit and zsh-autocomplete call
-themselves. These shells do not read the startup files of the system.
+themselves. These shells do not read the startup files of the system. The suite now leaves the directories that
+`compaudit` calls insecure out of `fpath`. In the container described above, where `compaudit` names one
+for these shells, too, K03 and K06 then passed: 132 tests, 0 failed, 0 skipped, without the tests with Starship, fzf or Atuin, whose
+programs for Linux were not there.
 
 The two jobs on macOS passed: "Zsh plugins, macos-latest", which has the core cases, and "macOS, Homebrew
 Elixir" with `make ci` and the sanitizers. The latter took 27 minutes 22 seconds, 25 minutes 45 seconds
@@ -363,7 +367,13 @@ of them for `make ci`, and had a limit of 30 minutes. With 0.1.0-rc.1 it took 11
 of the four Ubuntu jobs and of the job `check` is now 45 minutes. How long a job on Ubuntu takes with this tree
 has still not been measured.
 
-Not run: a real terminal program.
+**After these corrections**, on macOS: all 241 tests of the display, the editor, the history and the search
+passed with Zsh 5.9.3 and with 5.9, and `make test-compat-quick` passed its 65 tests with 5.9.3. The plugin and the
+other code are still those of the first table.
+
+Not run: the corrections made after run 53074636896 on GitHub's runners or on x86_64, where their
+effect is known only from containers prepared by hand; the complete compatibility suite since its
+sessions leave out insecure directories, with Zsh 5.9 of macOS, and on Linux; a real terminal program.
 
 ### All changes together (2026-12-31)
 

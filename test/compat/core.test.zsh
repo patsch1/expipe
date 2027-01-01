@@ -17,7 +17,10 @@ _c_core() {  # configuration order
   c_line; t_eq "$REPLY" "printf abc | expipe '|>' 'String.upcase()'" "B01: executed line"
   # H6: recall shows the typed line; Enter runs it once.
   c_settle
-  t_type $up; t_expect_buffer 'printf abc |> String.upcase()'
+  t_type $up; c_has zac && c_settle
+  # The history menu that zsh-autocomplete has on this key inserts the stored command.
+  if c_has zac; then t_expect_buffer "printf abc | expipe '|>' 'String.upcase()'"
+  else t_expect_buffer 'printf abc |> String.upcase()'; fi
   c_run '' ABC
   _w_running "after two calls"; vm=$W_INFO[os_pid]
   t_eq $W_INFO[requests] 2 "one call per Enter"

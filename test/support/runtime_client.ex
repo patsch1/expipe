@@ -1,6 +1,6 @@
 defmodule Expipe.RuntimeClient do
   @moduledoc """
-  A client for protocol version 2 and helpers that start real daemons through
+  A client for protocol version 3 and helpers that start real daemons through
   `libexec/expipe-runtime`, for tests and measurements.
 
   It encodes frames itself instead of using `Expipe.Runtime.Protocol`, so
@@ -65,13 +65,16 @@ defmodule Expipe.RuntimeClient do
 
   def bytes32(data), do: <<byte_size(data)::32, data::binary>>
 
-  @doc "The Q frame. Options: `:cwd`, `:env` (list of `NAME=value`), `:version`."
+  @doc "The Q frame. Options: `:cwd`, `:env` (list of `NAME=value`), `:version`,
+  `:build` (a runtime that no client has started takes any)."
   def request(args, opts \\ []) do
     env = Keyword.get(opts, :env, ["PATH=" <> System.get_env("PATH")])
 
     IO.iodata_to_binary([
       "QXP",
-      <<Keyword.get(opts, :version, 2)::16>>,
+      <<Keyword.get(opts, :version, 3)::16>>,
+      # Version 2 did not know the build.
+      if(opts[:version] == 2, do: "", else: bytes32(Keyword.get(opts, :build, ""))),
       bytes32(Keyword.get(opts, :cwd, "/")),
       <<length(args)::32>>,
       Enum.map(args, &bytes32/1),
@@ -153,8 +156,30 @@ defmodule Expipe.RuntimeClient do
   def eval(socket, expression, input \\ "", opts \\ []),
     do: call(socket, ["--", expression], input, opts)
 
-  def status(socket, version \\ 2), do: info(socket, ?S, version)
-  def terminate(socket, version \\ 2), do: info(socket, ?T, version)
+  def status(socket, version \\ 3), do: info(socket, ?S, version)
+  def terminate(socket, version \\ 3), do: info(socket, ?T, version)
+
+  @doc "Ends an idle runtime. Returns its status, or `{:ok, refusal}`."
+  def terminate_idle(socket, version \\ 3), do: info(socket, ?U, version)
+
+  @doc "The protocol module of this checkout, changed to what a runtime of version 2 read."
+  def protocol_2 do
+    source = File.read!(Path.expand("../../lib/expipe/runtime/protocol.ex", __DIR__))
+
+    Enum.reduce(
+      [
+        {"@version 3\n", "@version 2\n"},
+        {"with <<size::32, build::binary-size(size), rest::binary>> <- body,",
+         "with {build, rest} <- {\"\", body},"},
+        {"  def decode_first(<<?U,", "  def decode_first(<<?u,"}
+      ],
+      source,
+      fn {from, to}, source ->
+        [before, rest] = String.split(source, from)
+        before <> to <> rest
+      end
+    )
+  end
 
   defp info(socket, type, version) do
     with {:ok, conn} <- connect(socket),

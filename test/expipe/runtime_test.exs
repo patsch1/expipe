@@ -17,7 +17,7 @@ defmodule Expipe.RuntimeTest do
   describe "requests" do
     test "two requests are answered by the same VM, which counts them", %{socket: s} do
       pid = start_runtime(s)
-      assert %{"requests" => "0", "busy" => "0", "protocol" => "2"} = status(s)
+      assert %{"requests" => "0", "busy" => "0", "protocol" => "3"} = status(s)
       assert %{status: 0, out: "ABC\n", err: ""} = eval(s, "String.upcase()", "abc")
       assert %{"requests" => "1", "os_pid" => ^pid} = status(s)
       assert %{status: 0, out: out} = eval(s, "then(fn _ -> System.pid() end)")
@@ -142,7 +142,7 @@ defmodule Expipe.RuntimeTest do
     test "a first frame that is not this protocol is closed without a reply", %{socket: s} do
       start_runtime(s)
 
-      for payload <- ["", "Q", "hello", "QXQ" <> <<2::16>>, "RXP" <> <<2::16>>, "SXP", "D"] do
+      for payload <- ["", "Q", "hello", "QXQ" <> <<3::16>>, "RXP" <> <<3::16>>, "SXP", "D"] do
         conn = raw(s, frame(payload))
         assert {:error, :closed} = :gen_tcp.recv(conn, 0, 5_000)
       end
@@ -155,12 +155,13 @@ defmodule Expipe.RuntimeTest do
       good = request(["--", "lines()"])
 
       for payload <- [
-            "QXP" <> <<2::16>>,
+            "QXP" <> <<3::16>>,
             "QXP" <> <<1>>,
             binary_part(good, 0, byte_size(good) - 1),
             good <> "x",
-            "QXP" <> <<2::16, 0xFFFFFFFF::32>>,
-            "QXP" <> <<2::16, 1::32, "/", 0xFFFFFFFF::32>>
+            "QXP" <> <<3::16, 0xFFFFFFFF::32>>,
+            "QXP" <> <<3::16, 1::32, "/", 0xFFFFFFFF::32>>,
+            "QXP" <> <<3::16, 0::32, 1::32, "/", 0xFFFFFFFF::32>>
           ] do
         {:ok, conn} = connect(s)
         :ok = :gen_tcp.send(conn, payload)
@@ -178,9 +179,9 @@ defmodule Expipe.RuntimeTest do
       assert byte_size(request(["--", largest])) == 1_048_577
       assert %{status: 0, out: "3\n"} = eval(s, largest, "abc")
 
-      conn = raw(s, <<1_048_578::32, "QXP", 2::16>>)
+      conn = raw(s, <<1_048_578::32, "QXP", 3::16>>)
       assert {:error, :closed} = :gen_tcp.recv(conn, 0, 2_000)
-      conn = raw(s, <<0xFFFFFFFF::32, "QXP", 2::16>>)
+      conn = raw(s, <<0xFFFFFFFF::32, "QXP", 3::16>>)
       assert {:error, :closed} = :gen_tcp.recv(conn, 0, 2_000)
     end
 
@@ -229,11 +230,11 @@ defmodule Expipe.RuntimeTest do
 
     test "Q of another version is refused, S and T are answered", %{socket: s} do
       pid = start_runtime(s)
-      assert {:refused, 1, message} = open(s, ["--", "lines()"], version: 1)
-      assert message =~ "supported: 2"
-      assert {:refused, 1, _} = open(s, ["--", "lines()"], version: 3)
-      assert %{"protocol" => "2", "os_pid" => ^pid} = status(s, 999)
-      assert %{"protocol" => "2", "stopping" => "1"} = terminate(s, 999)
+      assert {:refused, 1, message} = open(s, ["--", "lines()"], version: 2)
+      assert message =~ "supported: 3"
+      assert {:refused, 1, _} = open(s, ["--", "lines()"], version: 4)
+      assert %{"protocol" => "3", "os_pid" => ^pid} = status(s, 999)
+      assert %{"protocol" => "3", "stopping" => "1"} = terminate(s, 999)
       assert gone?(pid)
     end
 
@@ -263,6 +264,17 @@ defmodule Expipe.RuntimeTest do
       assert File.ls!(dir) == []
       assert gone?(pid)
       assert {:error, :enoent} = connect(s)
+    end
+
+    test "W24 U ends an idle runtime only, in any version", %{socket: s, dir: dir} do
+      pid = start_runtime(s)
+      {:accepted, conn} = open(s, ["--", "String.upcase()"])
+      assert {:ok, <<?N, 2, _::binary>>} = terminate_idle(s)
+      assert %{status: 0, out: "ABC\n"} = result(conn, "abc")
+      assert %{status: 0, out: "ABC\n"} = eval(s, "String.upcase()", "abc")
+      assert %{"stopping" => "1", "os_pid" => ^pid, "requests" => "2"} = terminate_idle(s, 999)
+      assert File.ls!(dir) == []
+      assert gone?(pid)
     end
 
     test "T lets a running request finish", %{socket: s, dir: dir} do

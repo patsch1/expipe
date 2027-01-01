@@ -2,19 +2,20 @@ defmodule Expipe.CLI do
   @moduledoc """
   Command-line entry point: argument parsing, orchestration and exit codes.
 
-      expipe [--] EXPRESSION
-      expipe '|>' EXPRESSION
+      expipe [--check] [--] EXPRESSION
+      expipe [--check] '|>' EXPRESSION
 
   The second form means the same as `--`. The Zsh plugin writes it to the
   shell history, where the marker shows that the line editor quoted the
   expression.
 
   `run/2` is the pure core, used by tests and by the resident runtime
-  (`Expipe.Runtime`); `main/1` wires it to the real standard streams and
+  (`Expipe.Runtime`); `one_shot/1` wires it to the real standard streams and
   halts the VM with the exit code.
 
   Exit codes: 0 success; 1 input, compile, evaluation or output error;
-  2 usage error, empty expression or syntax error; 141 (128 + SIGPIPE) when
+  2 usage error, empty expression or syntax error; 3 with `--check` for a
+  result of `false` or `nil`; 141 (128 + SIGPIPE) when
   the reader of stdout went away. The launcher uses 127 when it cannot find
   `elixir` or the compiled code, and 1 for a closed stdout or a directory on
   stdin. The native client, never this module, uses 69: resident runtime lost
@@ -30,11 +31,15 @@ defmodule Expipe.CLI do
   @max_message_chars 300
   @max_diagnostics 20
 
+  # Exit code of --check for a result that is false or nil.
+  @check_failed 3
+
   # Exit code of the launcher, too, when it finds no Elixir or no code.
   @broken 127
 
   @usage """
   Usage: expipe [--] EXPRESSION
+         expipe --check [--] EXPRESSION
 
   Reads all of standard input as one UTF-8 string and evaluates
 
@@ -49,6 +54,7 @@ defmodule Expipe.CLI do
     to_json()  encode a value as JSON
 
   Options:
+    --check    exit with status 3 if the result is false or nil
     --help     print this help and exit
     --version  print the version and exit
     --         end of options; the next argument is the expression
@@ -59,9 +65,9 @@ defmodule Expipe.CLI do
     --runtime status|start|stop   show, start or stop this session's VM
 
   Exit status: 0 success, 1 input/compile/runtime/output error,
-  2 usage or syntax error, 69 resident runtime lost (never retried),
-  127 elixir or compiled code not found, 141 the reader of standard output
-  went away.
+  2 usage or syntax error, 3 result false or nil with --check,
+  69 resident runtime lost (never retried), 127 elixir or compiled code
+  not found, 141 the reader of standard output went away.
 
   Example:
     printf 'a\\nb\\na\\n' | expipe 'lines() |> Enum.uniq() |> Enum.join(",")'
@@ -71,9 +77,23 @@ defmodule Expipe.CLI do
   @spec version() :: String.t()
   def version, do: @version
 
-  @doc "Runs the CLI on the real standard streams and halts with the exit code."
+  @doc """
+  Runs the CLI on the real standard streams and halts with the exit code.
+
+  The input is on the descriptor that `__EXPIPE_STDIN` tells. The launcher starts
+  only code that has this function, because the standard input of the VM is empty.
+  """
+  @spec one_shot([String.t()]) :: no_return()
+  def one_shot(argv), do: start(argv, &passed_input/0)
+
+  @doc """
+  The same with the input as the VM's standard input. Launchers of 0.1.0-rc.1
+  call this. `make install` replaces the launchers after the code.
+  """
   @spec main([String.t()]) :: no_return()
-  def main(argv) do
+  def main(argv), do: start(argv, &standard_input/0)
+
+  defp start(argv, input) do
     # The launcher starts the VM in the trusted ebin directory, because the
     # code path contains "." (see libexec/expipe-oneshot). Remove "." before
     # changing to the caller's directory so no module can be loaded from there.
@@ -81,25 +101,58 @@ defmodule Expipe.CLI do
     check_elixir()
     restore_env()
     restore_cwd()
-    # Diagnostics are UTF-8 regardless of locale. Standard output shares its
-    # encoding with standard input, so it must stay latin1 (raw bytes, see the
-    # launcher) until Input.read/1 has read everything and switches it. What
-    # is printed there without reading, --help and --version, is ASCII.
+    # Only a launcher that knows --check gives the input to a check; an older one can
+    # stand in front of this code while expipe is being installed.
+    check? = System.get_env("__EXPIPE_CHECK") == "1"
+    System.delete_env("__EXPIPE_CHECK")
+    # Diagnostics are UTF-8 regardless of locale.
     _ = :io.setopts(:standard_error, encoding: :unicode)
+    io = input.()
     # The VM would treat SIGTERM as a request for an orderly shutdown with
     # status 0 and a notice; die from the signal like any Unix command.
+    # The launcher does the same some milliseconds earlier. This one also counts for
+    # a VM that was started in another way.
     _ = :os.set_signal(:sigterm, :default)
 
     code =
       guard(:stderr, fn ->
         # Logger output goes to stderr, bounded like any other diagnostic.
         Log.configure()
-        run(argv)
+        run(argv, [check: check?] ++ io)
       end)
 
     # Let the log handler write anything still queued before the VM stops.
     if code != @broken, do: Log.flush()
     System.halt(code)
+  end
+
+  # The options of run/2 for the input, and the encoding of the output.
+  defp passed_input do
+    number = System.get_env("__EXPIPE_STDIN")
+    System.delete_env("__EXPIPE_STDIN")
+    _ = :io.setopts(:standard_io, binary: true, encoding: :unicode)
+
+    # Not documented; Expipe.Input calls it.
+    if not function_exported?(:prim_file, :file_desc_to_ref, 2) do
+      print_line(
+        :standard_error,
+        "Erlang/OTP #{System.otp_release()} cannot pass on standard input " <>
+          "in the way expipe needs; use Erlang/OTP 26 to 29"
+      )
+
+      System.halt(@broken)
+    end
+
+    # Without a number standard input is closed.
+    [stdin: fn -> if number, do: Input.read({:fd, number}), else: {:ok, ""} end]
+  end
+
+  # Standard output shares its encoding with standard input, so it must stay latin1
+  # (raw bytes, set by that launcher) until Input.read/1 has read everything and
+  # switches it. What is printed without reading, --help and --version, is ASCII.
+  defp standard_input do
+    System.delete_env("__EXPIPE_STDIN")
+    []
   end
 
   # JSON came with Elixir 1.18. A look at the file does not load the module.
@@ -128,7 +181,9 @@ defmodule Expipe.CLI do
     # Set on the way here, but not by the caller. Without __EXPIPE_CWD the
     # launcher was not involved.
     if System.get_env("__EXPIPE_CWD") do
-      for name <- ["PATH", "OLDPWD"], not is_map_key(saved, name), do: System.delete_env(name)
+      for name <- ["PATH", "OLDPWD", "ELIXIR_ERL_OPTIONS"], not is_map_key(saved, name) do
+        System.delete_env(name)
+      end
     end
   end
 
@@ -210,7 +265,8 @@ defmodule Expipe.CLI do
   Runs the CLI and returns the exit code.
 
   Options: `:stdin` (a zero-arity function returning `{:ok, binary}` or
-  `{:error, reason}`), `:stdout` and `:stderr` (IO devices). Standard input
+  `{:error, reason}`), `:stdout` and `:stderr` (IO devices), and `check: false` to refuse
+  `--check`, because the input might have been withheld. Standard input
   is read only after the arguments and the expression's syntax are valid.
   """
   @spec run([String.t()], keyword()) :: non_neg_integer()
@@ -237,34 +293,47 @@ defmodule Expipe.CLI do
 
         2
 
-      {:ok, expression} ->
-        execute(expression, stdin, stdout, stderr)
+      {:ok, expression, check?} ->
+        if check? and not Keyword.get(io, :check, true),
+          do: refuse_check(stderr),
+          else: execute(expression, check?, stdin, stdout, stderr)
     end
+  end
+
+  defp refuse_check(stderr) do
+    print_line(
+      stderr,
+      "--check does not work with the launcher that has started this call, which is from an " <>
+        "older version; the installation is incomplete, install expipe again"
+    )
+
+    2
   end
 
   # without_expression in libexec/expipe-oneshot must stay in step with this: it
   # withholds standard input from calls that are answered without an expression.
-  defp parse_args(argv) do
+  defp parse_args(argv, check? \\ false) do
     case argv do
       [] -> {:usage, "missing EXPRESSION"}
-      [marker | rest] when marker in ["--", "|>"] -> expression(rest)
+      ["--check" | rest] -> parse_args(rest, true)
+      [marker | rest] when marker in ["--", "|>"] -> expression(rest, check?)
       ["--help" | _] -> :help
       ["--version" | _] -> :version
       ["-" <> _ = option | _] -> {:usage, "unknown option #{format_message(option)}"}
-      args -> expression(args)
+      args -> expression(args, check?)
     end
   end
 
-  defp expression([]), do: {:usage, "missing EXPRESSION"}
-  defp expression([_, _ | _]), do: {:usage, "expected exactly one EXPRESSION argument"}
+  defp expression([], _), do: {:usage, "missing EXPRESSION"}
+  defp expression([_, _ | _], _), do: {:usage, "expected exactly one EXPRESSION argument"}
 
-  defp expression([expression]) do
+  defp expression([expression], check?) do
     if String.trim(expression) == "",
       do: {:usage, "empty EXPRESSION"},
-      else: {:ok, expression}
+      else: {:ok, expression, check?}
   end
 
-  defp execute(expression, stdin, stdout, stderr) do
+  defp execute(expression, check?, stdin, stdout, stderr) do
     with {:parse, {:ok, parsed}} <- {:parse, Eval.parse(expression)},
          # Every call needs these two. If one is missing, the call fails here,
          # before the input is read and the expression runs.
@@ -274,26 +343,19 @@ defmodule Expipe.CLI do
          {:eval, {:ok, value, warnings}} <- {:eval, Eval.eval(parsed, input)},
          {:render, {:ok, output}} <- {:render, render(value)} do
       print_diagnostics(stderr, warnings)
-      write_output(stdout, output, stderr)
+      status = write_output(stdout, output, stderr)
+      if check? and status == 0 and value in [false, nil], do: @check_failed, else: status
     else
       {:parse, {:error, :syntax, diags}} ->
-        print_diagnostics(stderr, diags)
-        print_diagnostics(stderr, Eval.shell_hints(expression, diags))
+        print_failure(stderr, expression, :syntax, diags)
         2
-
-      {:input, {:error, {:read, reason}}} ->
-        # The IO server only says :terminated; the filter in Expipe.Log
-        # kept the reader's real reason, such as :eisdir.
-        print_line(stderr, Input.format_error({:read, Log.io_error(:stdin) || reason}))
-        1
 
       {:input, {:error, reason}} ->
         print_line(stderr, Input.format_error(reason))
         1
 
       {:eval, {:error, class, diags}} ->
-        print_diagnostics(stderr, diags)
-        if class == :compile, do: print_diagnostics(stderr, Eval.shell_hints(expression, diags))
+        print_failure(stderr, expression, class, diags)
         1
 
       {:render, {:error, message}} ->
@@ -325,6 +387,17 @@ defmodule Expipe.CLI do
     {:ok, Render.render(value)}
   rescue
     exception -> {:error, Exception.message(exception)}
+  end
+
+  defp print_failure(device, expression, class, diags) do
+    case Eval.shell_hints(expression, class, diags) do
+      [] ->
+        print_diagnostics(device, diags)
+
+      hints ->
+        print_diagnostics(device, Eval.shorten(diags))
+        print_diagnostics(device, hints)
+    end
   end
 
   defp print_diagnostics(device, diags) do

@@ -10,6 +10,8 @@
 typeset -g C_ROOT=$T_REPO/_build/compat
 $T_REPO/scripts/fetch-compat.sh --check || exit 1
 
+source $T_ROOT/vt.zsh
+
 # The helpers for a live runtime, without the tests in that file.
 source $T_ROOT/runtime.test.zsh
 unfunction -m 'test_*'
@@ -18,11 +20,35 @@ unfunction -m 'test_*'
 typeset -ga C_CONFIGS=(plain omz p10k starship as sh vi omz_vi
                        omz_full p10k_full starship_full vi_full omz_vi_full)
 typeset -ga C_EXTRA=(fsh zvm)     # further plugins, beyond the common ones
+# Plugin managers that load autosuggestions and a highlighter after the first prompt
+# (`kind:defer`, turbo mode). With `_all` they load expipe in this way, too: then
+# `before` and `after` say where it is in their list.
+typeset -ga C_MANAGERS=(antidote antidote_all zinit zinit_all)
+# Tools and plugins that search the history. `atuin` leaves the Up key alone, `atuin_up`
+# has its default bindings.
+typeset -ga C_SEARCH=(fzf atuin atuin_up hss zac)
 
 c_has() { [[ $C_CONF == ${~1} ]] }     # is the configuration one of a|b|c?
 c_vi()  { c_has 'vi*|omz_vi*|zvm' }
-c_as()  { c_has 'as|*_full' }          # autosuggestions
-c_sh()  { c_has 'sh|*_full' }          # zsh-syntax-highlighting
+c_as()  { c_has 'as|*_full|antidote*|zinit*' }      # autosuggestions
+c_sh()  { c_has 'sh|*_full|antidote*' }             # zsh-syntax-highlighting
+
+# Does Ctrl+R start Zsh's own incremental search? (vi mode has no key for it, except in
+# Oh My Zsh.)
+c_isearch() { { ! c_vi || c_has 'omz*' } && ! c_has 'fzf|atuin*|zac' }
+
+# The directories of the shell's own fpath that compaudit calls insecure, for example
+# because others can write to them. For these, compinit asks a question and waits for a key:
+# zsh-autocomplete runs it, and so does zinit when it sets up its directory, before any
+# option for it in the startup file counts. So c_session takes them out of fpath. On most
+# machines there are none, and then the startup file has no line for it. The directory with
+# Zsh's own functions stays in any case: nothing works without it.
+typeset -ga C_INSECURE=(${(f)"$(env -i PATH=$PATH HOME=$HOME $T_ZSH -dfc '
+  autoload -Uz +X compaudit
+  for d in $fpath; do
+    [[ -e $d/compinit ]] || ( fpath=($d); compaudit ) >/dev/null 2>&1 || print -r -- $d
+  done')"})
+(( ! $#C_INSECURE )) || print -r -- "# not in the fpath of the sessions, because insecure: $C_INSECURE"
 
 # Startup file lines of a configuration -> C_TOP (must be first in the file),
 # C_BODY (the frameworks).
@@ -67,6 +93,14 @@ fi')
     (p10k) C_BODY=("source $T/powerlevel10k/powerlevel10k.zsh-theme") ;;
     (starship*) C_BODY=("eval \"\$($c/starship/starship init zsh)\"") ;;
     (vi*) C_BODY=('bindkey -v') ;;
+    (antidote*) _c_antidote ;;
+    (zinit*) _c_zinit ;;
+    (fzf) C_BODY=("$C_FZF") ;;
+    (atuin) C_BODY=("$C_ATUIN") ;;
+    (atuin_up) C_BODY=("$C_ATUIN_UP") ;;
+    (hss) C_BODY=("source $c/zsh-history-substring-search/zsh-history-substring-search.zsh"
+                  "bindkey '^[[A' history-substring-search-up; bindkey '^[[B' history-substring-search-down") ;;
+    (zac) C_BODY=("source $c/zsh-autocomplete/zsh-autocomplete.plugin.zsh") ;;
     (as|sh|fsh|zvm|plain) ;;
     (*) t_fail "unknown configuration $C_CONF" ;;
   esac
@@ -83,6 +117,63 @@ fi')
     (zvm) C_BODY+=("source $T/zsh-vi-mode/zsh-vi-mode.plugin.zsh") ;;
   esac
 }
+
+# fzf and Atuin are the real programs. Atuin differs from its defaults in two settings
+# that could use the network.
+typeset -g C_FZF="path+=($C_ROOT/fzf); source <(fzf --zsh)"
+typeset -g C_ATUIN="path+=($C_ROOT/atuin)
+mkdir -p \$HOME/.atuin
+print -r -- \$'auto_sync = false\nupdate_check = false\nenter_accept = true' > \$HOME/.atuin/config.toml"
+typeset -g C_ATUIN_UP="$C_ATUIN
+eval \"\$(atuin init zsh)\""
+C_ATUIN+="
+print -r -- 'bind_up_arrow = false' >> \$HOME/.atuin/config.toml
+eval \"\$(atuin init zsh)\""
+
+# The plugins as the managers would have cloned them, so that they clone nothing. The
+# last item of each list is a plugin of this test that says that all have been loaded.
+_c_cloned() {  # directory-of-the-clone source
+  mkdir -p ${1:h}
+  if [[ $2 == expipe ]]; then mkdir -p $1; ln -sfn $T_PLUGIN $1/expipe.plugin.zsh
+  elif [[ ! -d $1 ]]; then cp -R $2 $1; fi
+}
+_c_marker() {
+  mkdir -p $1
+  print -r -- 'print -r -- "$EXPIPE_SOCKET" > $T/ctl/socket; print >> $T/ctl/deferred' > $1/marker.plugin.zsh
+}
+_c_antidote() {
+  local c=$C_ROOT d=$T/home/antidote/github.com p
+  for p in zsh-users/zsh-autosuggestions zsh-users/zsh-syntax-highlighting romkatv/zsh-defer; do
+    _c_cloned $d/$p $c/${p:t}
+  done
+  _c_cloned $d/patsch1/expipe expipe
+  _c_marker $T/marker
+  local -a list=(zsh-users/zsh-autosuggestions zsh-users/zsh-syntax-highlighting)
+  if [[ $C_CONF == *_all ]]; then
+    if [[ $C_ORDER == before ]]; then list=(patsch1/expipe $list); else list+=(patsch1/expipe); fi
+  fi
+  print -rl -- "${(@)^list} kind:defer" "$T/marker kind:defer" > $T/home/.zsh_plugins.txt
+  C_BODY=("zstyle ':antidote:home' dir \$T/home/antidote"
+          "source $c/antidote/antidote.zsh" 'antidote load')
+}
+_c_zinit() {
+  local c=$C_ROOT d=$T/home/zinit/plugins p
+  for p in zsh-users/zsh-autosuggestions zdharma-continuum/fast-syntax-highlighting; do
+    _c_cloned $d/${p/\//---} $c/${p:t}
+    mkdir -p $d/${p/\//---}/._zinit
+  done
+  _c_cloned $d/patsch1---expipe expipe; mkdir -p $d/patsch1---expipe/._zinit
+  _c_marker $d/test---marker; mkdir -p $d/test---marker/._zinit
+  # The turbo example of zinit's README, without the completions.
+  local -a list=('atinit"ZINIT[COMPINIT_OPTS]=-C; zicompinit; zicdreplay" zdharma-continuum/fast-syntax-highlighting'
+                 'atload"!_zsh_autosuggest_start" zsh-users/zsh-autosuggestions')
+  if [[ $C_CONF == *_all ]]; then
+    if [[ $C_ORDER == before ]]; then list=(patsch1/expipe $list); else list+=(patsch1/expipe); fi
+  fi
+  C_BODY=('typeset -gA ZINIT; ZINIT[HOME_DIR]=$T/home/zinit'
+          "source $c/zinit/zinit.zsh" "zinit wait lucid for $list test/marker")
+}
+_c_deferred() { [[ -s $T/ctl/deferred ]] }
 
 # Side channels that survive the frameworks: Oh My Zsh replaces zle-line-init.
 #   ctl/line     one line per preexec: the text as Zsh put it into history
@@ -114,22 +205,46 @@ c_session() {
   local -a args=(-e TERM=xterm-256color -e STARSHIP_CONFIG=$T/home/starship.toml -e STARSHIP_CACHE=$T/home/.cache/starship)
   local l
   for l in $C_TOP; do args+=(-r "$l"); done
+  (( ! $#C_INSECURE )) || args+=(-r "fpath=(\${fpath:#(${(j:|:)${(@b)C_INSECURE}})})")
   case $C_ORDER in
     (before) for l in $C_BODY; do args+=(-a "$l"); done ;;
     (*)      for l in $C_BODY; do args+=(-r "$l"); done ;;
   esac
-  [[ $C_ORDER != none ]] || args+=(-n)
+  [[ $C_ORDER != none ]] && ! c_has '*_all' || args+=(-n)
   # Starship resolves the user's configuration from these two only.
   : > $T/home/starship.toml
   C_ARGS=($args "$@" -a "$C_CHANNELS")
-  _c_start
-  if c_has 'p10k*'; then
+  _c_first_of "$C_CONF, expipe $C_ORDER"
+  if (( ${C_MANAGERS[(Ie)$C_CONF]} )); then
+    _w_until $T_TIMEOUT "the deferred plugins are loaded" _c_deferred
+    c_settle
+    [[ -z $C_REAL ]] || W_SOCKET=$(<$T/ctl/socket)
+  fi
+  if c_has 'p10k*' && [[ -z $C_FIRST ]]; then
     # The first start writes the instant prompt that the next ones use.
     c_restart
     t_eq "$(<$T/ctl/instant)" 1 "the instant prompt is used"
   fi
 }
+# The first start of a configuration in a test. If one of them has reached its limit, the
+# tests that follow with the same configuration and load order fail at once: if every start
+# hung and every test waited for it, the run would not end within the time limit of a CI job.
+_c_first_of() {  # what the start is of
+  [[ -z ${T_HUNG[$1]} ]] ||
+    t_fail "not started: the first start of $1 has reached its limit in this run, in the test \"${T_HUNG[$1]}\""
+  local T_START_OF=$1 T_START_LIMIT=
+  # Oh My Zsh and Powerlevel10k write their caches in the first start.
+  c_has 'omz*|p10k*' && T_START_LIMIT=$C_START_TIMEOUT
+  _c_start
+}
 typeset -ga C_ARGS
+# With C_FIRST=1 the session stays in the first start of Powerlevel10k.
+typeset -g C_FIRST=
+# Seconds for the first start of a framework in a test. On a CI runner the first start of
+# Powerlevel10k has taken more than the 10 seconds of T_TIMEOUT; see "The first start of
+# Powerlevel10k" in docs/ACCEPTANCE.md. All other waits have the usual limit, also the
+# second start.
+typeset -g C_START_TIMEOUT=${EXPIPE_TEST_START_TIMEOUT:-30}
 typeset -g C_REAL=
 _c_start() {
   rm -f $T/ctl/*(N)
@@ -176,13 +291,47 @@ c_result() {  # result line
   [[ $'\n'$REPLY == *$'\n'"$1"* ]] || t_fail "no result line ${(qq)1} of: $2"
 }
 
+# Press a key that starts fzf or Atuin, and wait until $2 is on the screen. fzf asks the
+# terminal for the position of the cursor (ESC [ 6 n) and waits for the answer; this
+# answer, always the first row, is an imitation of a terminal.
+c_tool() {  # key text
+  local q=$'\e[6n'
+  local -i answered=0 n
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
+  c_settle; T_OUT=
+  t_type "$1"
+  while :; do
+    n=$(( ($#T_OUT - ${#${T_OUT//"$q"/}}) / $#q ))
+    for (( ; answered < n; answered++ )); do t_type $'\e[1;1R'; done
+    t_screen; [[ $REPLY == *"$2"* ]] && break
+    (( t_clock() < deadline )) || t_fail "not shown by the tool: $2"
+    _t_drain 2
+  done
+  t_settle 0.3
+}
+# Press a key that ends it, and wait until it has gone: it would take the next keys.
+c_tool_end() {  # key
+  t_type "$1"
+  _w_until $T_TIMEOUT "the tool ends after ${(qqqq)1}" _c_no_tool
+  c_settle
+}
+_c_no_tool() {
+  _t_shells; _t_procs ${T_SHELLS[$T_NAME]}
+  (( ! ${#${(M)T_PROCS:#*\|*(fzf|atuin)*}} ))
+}
+
+# The generated command was not drawn since T_OUT was emptied, not even for a moment.
+c_not_drawn() {  # when
+  t_screen; [[ $REPLY != *"'|>'"* ]] || t_fail "the generated command was drawn, $1"
+}
+
 # POSTDISPLAY of a new dump -> REPLY
 c_post() { t_buffer; REPLY=$(<$T/ctl/post.$T_DUMPS) }
 c_wait_post() {  # expected: suggestions arrive asynchronously
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while :; do
     c_post; [[ $REPLY == "$1" ]] && return 0
-    (( EPOCHREALTIME > deadline )) && t_fail "suggestion: expected ${(qqqq)1}, got ${(qqqq)REPLY}"
+    (( t_clock() > deadline )) && t_fail "suggestion: expected ${(qqqq)1}, got ${(qqqq)REPLY}"
     _t_drain 5
   done
 }

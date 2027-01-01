@@ -249,6 +249,35 @@ defmodule Expipe.InstallTest do
              {"not running\n", 1}
   end
 
+  # A new file is a new build, which costs one start of the runtime.
+  @tag :native_client
+  test "W24 make build leaves an unchanged native client alone", %{tmp_dir: tmp} do
+    copy = Path.join(tmp, "checkout")
+    File.mkdir_p!(copy)
+
+    for name <- ~w(Makefile client scripts),
+        do: File.cp_r!(Path.join(@root, name), Path.join(copy, name))
+
+    client = Path.join(copy, "bin/expipe")
+
+    built = fn flags ->
+      assert make(["client", "EXPIPE_NATIVE=1", "CPPFLAGS=#{flags}"], tmp, copy) =~
+               "bin/expipe: native client"
+
+      assert File.ls!(Path.dirname(client)) == ["expipe"]
+      Map.take(File.stat!(client, time: :posix), [:inode, :ctime, :mode])
+    end
+
+    first = built.("")
+    Process.sleep(1_100)
+    assert built.("") == first
+    other = built.("-DEXPIPE_MAX_PAYLOAD=65536")
+    refute other == first
+    # One that cannot run is replaced, although its content is right.
+    File.chmod!(client, 0o644)
+    assert built.("-DEXPIPE_MAX_PAYLOAD=65536").mode == other.mode
+  end
+
   # Homebrew installs into $prefix/Cellar/expipe/VERSION and links from there
   # into $prefix; $prefix/opt/expipe is the current version. An upgrade removes
   # the old version. Which CLI the plugin uses there: test/zsh/install.test.zsh.
@@ -317,6 +346,34 @@ defmodule Expipe.InstallTest do
       assert File.read!(file) =~ "\nelixir_path='#{right}:/nowhere'\n"
       assert Bitwise.band(File.stat!(file).mode, 0o777) == 0o755
     end
+  end
+
+  # A call during the installation, or after one that was stopped, must not find a launcher
+  # that is newer than the code it starts. The other way round is safe; see U14 in
+  # process_test.exs.
+  test "U14 the launchers are installed after the compiled code", %{tmp_dir: tmp} do
+    prefix = Path.join(tmp, "prefix")
+
+    # Stands in for the program `install` and writes down what is there at each file.
+    program = Path.join(tmp, "install")
+
+    File.write!(program, ~S"""
+    #!/bin/sh
+    ls "$SEEN/ebin" "$SEEN/libexec" 2>/dev/null | tr '\n' ' ' >> "$SEEN.log"
+    echo >> "$SEEN.log"
+    exec install "$@"
+    """)
+
+    File.chmod!(program, 0o755)
+    seen = Path.join(prefix, "lib/expipe")
+    args = ["install", "PREFIX=#{prefix}", "INSTALL=#{program}", "ELIXIR_PATH=/x/bin"]
+    assert {_, 0} = try_make(args, tmp, @root, [{"SEEN", seen}])
+
+    states = (seen <> ".log") |> File.read!() |> String.split("\n", trim: true)
+    launcher = Enum.filter(states, &(&1 =~ ~r/expipe-(oneshot|runtime)/))
+    assert launcher != [] and Enum.all?(launcher, &(&1 =~ "Elixir.Expipe.CLI.beam"))
+    assert Enum.any?(states, &(&1 =~ "Elixir.Expipe.CLI.beam" and not (&1 =~ "expipe-oneshot")))
+    assert File.read!(Path.join(seen, "libexec/expipe-oneshot")) =~ ~r{^elixir_path='/x/bin'$}m
   end
 
   test "a prefix that is not absolute is refused", %{tmp_dir: tmp} do
@@ -727,7 +784,7 @@ defmodule Expipe.InstallTest do
 
     source = """
     defmodule Expipe.CLI do
-      def main(argv) do
+      def one_shot(argv) do
         :io.format("~0p~n", [argv])
         for {m, _} <- :code.all_loaded(), do: :io.format("~s~n", [m])
         :erlang.halt(0)
@@ -740,7 +797,7 @@ defmodule Expipe.InstallTest do
 
     env = [{"EXPIPE_EBIN", ebin}, {"HOME", tmp}, {"LC_ALL", "C"}]
     launcher = Path.join(@root, "libexec/expipe-oneshot")
-    plain = ["-pa", ebin, "-e", "Expipe.CLI.main(System.argv())", "--", "x"]
+    plain = ["-pa", ebin, "-e", "Expipe.CLI.one_shot(System.argv())", "--", "x"]
     erl = ["--erl", "+Bd +fnu -kernel standard_io_encoding latin1"]
     assert {expected, 0} = System.cmd("elixir", erl ++ plain, env: env)
     assert {actual, 0} = System.cmd(launcher, ["x"], env: env)
@@ -752,6 +809,10 @@ defmodule Expipe.InstallTest do
     # Elixir asks elixir_utils whether it is an operator. Elixir 1.20 has loaded
     # this small module by then in every call, Elixir 1.18 has not.
     allowed = if Version.match?(System.version(), "< 1.20.0"), do: ["elixir_utils"], else: []
+
+    # The launcher evaluates a call of os:set_signal/2 before Elixir starts. Elixir
+    # evaluates every expression in the same way, so these come only earlier, too.
+    allowed = allowed ++ ["otp_internal", "sets"]
     assert (actual -- expected) -- allowed == []
     assert expected -- actual == []
   end
@@ -967,7 +1028,15 @@ defmodule Expipe.InstallTest do
         assert List.last(String.split(out, "\n", trim: true)) == dir
 
         files = files_under(dir) |> Enum.map(&Path.relative_to(&1, dir)) |> Enum.sort()
-        assert files -- [".git/HEAD"] == ["Formula/expipe.rb", "LICENSE", "README.md"]
+
+        assert files -- [".git/HEAD"] == [
+                 ".github/scripts/install-test.sh",
+                 ".github/scripts/pty-session.py",
+                 ".github/workflows/install.yml",
+                 "Formula/expipe.rb",
+                 "LICENSE",
+                 "README.md"
+               ]
 
         assert formula("fill-formula.sh", [url, sha, "1.2.3" | revision]) ==
                  {File.read!(Path.join(dir, "Formula/expipe.rb")), 0}
@@ -998,6 +1067,64 @@ defmodule Expipe.InstallTest do
       assert File.read!(Path.join(other, "README.md")) == "x"
     end
 
+    # The step of the tap's install test that types into a Zsh, as it stands in the
+    # script, against `make install` in place of `brew install`. The script looks for
+    # any runtime of the machine; the pgrep of this test sees only its own.
+    unless System.find_executable("python3") && System.find_executable("bash") do
+      @tag skip: "needs python3 and bash"
+    end
+
+    @tag :native_build
+    test "install-test.sh of the tap: the typed lines with the installed plugin", %{tmp_dir: tmp} do
+      prefix = Path.join(tmp, "prefix")
+      make(["install", "PREFIX=#{prefix}"], tmp)
+
+      scripts = Path.join(@homebrew, "tap/.github/scripts")
+      text = File.read!(Path.join(scripts, "install-test.sh"))
+      assert [_, helpers] = Regex.run(~r/^(passed=0 .*?)^step "environment"/ms, text)
+      assert [_, typed] = Regex.run(~r/^(step "plugin in .*?)^step "uninstall"/ms, text)
+      script = Path.join(tmp, "typed.sh")
+      File.write!(script, ["set -u\nhere=$1 prefix=$2\n", helpers, typed, "exit $failed\n"])
+
+      # Short, because the address of a socket is limited.
+      run = Expipe.RuntimeClient.runtime_dir()
+      File.mkdir_p!(run)
+      on_exit(fn -> File.rm_rf!(run) end)
+
+      bin = Path.join(tmp, "bin")
+      File.mkdir_p!(bin)
+
+      File.write!(Path.join(bin, "pgrep"), """
+      #!/bin/sh
+      ps -A -ww -o command= | grep 'beam.*[E]xpipe' | grep -F '#{run}/'
+      """)
+
+      File.chmod!(Path.join(bin, "pgrep"), 0o755)
+
+      names = ~w(EXPIPE_EBIN EXPIPE_BIN EXPIPE_KEY EXPIPE_IDLE_TIMEOUT)
+
+      env =
+        Enum.map(names, &{&1, nil}) ++
+          [
+            {"HOME", tmp},
+            {"TMPDIR", run},
+            {"EXPIPE_START_TIMEOUT", Expipe.ProcessCase.start_timeout()},
+            # The Zsh of this test reads the startup files of the system. Ubuntu's runs
+            # compinit, which asks a question if others may write to a directory of fpath, as
+            # on GitHub's runners. The answer would be the first key of the first typed line.
+            {"skip_global_compinit", "1"},
+            {"PATH", Enum.join([bin, Path.join(prefix, "bin"), System.get_env("PATH")], ":")}
+          ]
+
+      {out, status} =
+        System.cmd("bash", [script, scripts, prefix], cd: tmp, env: env, stderr_to_stdout: true)
+
+      assert status == 0, out
+      assert out =~ ~r/^runtime: running, process \d+, 3 calls$/m
+      assert length(Regex.scan(~r/^ok   /m, out)) == length(Regex.scan(~r/^check /m, typed))
+      assert File.ls!(run) == []
+    end
+
     # The container run copies the checkout without .git.
     unless System.find_executable("git") && File.exists?(Path.join(@root, ".git")) do
       @tag skip: "needs git and a git checkout"
@@ -1018,7 +1145,13 @@ defmodule Expipe.InstallTest do
                Regex.run(~r|url "file://(.*/expipe-(.*)\.tar\.gz)"|, formula)
 
       assert version == @version
-      refute formula =~ ~r/^  version/m
+
+      # Homebrew reads 0.1.0-rc.2 from expipe-0.1.0-rc.2.dev.tar.gz, so only a development
+      # version is written down; `brew audit` rejects the line for the others.
+      if @version =~ ~r/dev$/,
+        do: assert(formula =~ ~s(\n  version "#{@version}"\n)),
+        else: refute(formula =~ ~r/^  version/m)
+
       sha = :crypto.hash(:sha256, File.read!(archive)) |> Base.encode16(case: :lower)
       assert formula =~ ~s(sha256 "#{sha}"\n)
       assert formula =~ "revision 1\n"

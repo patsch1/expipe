@@ -44,6 +44,17 @@ defmodule Expipe.ParityCases do
     {["-ä\e[31m"], ""},
     {["--one-shot"], ""},
     {["--runtime", "status"], ""},
+    # Check mode (U14)
+    {["--check", "json() |> Enum.all?(&(&1 > 2))"], "[1,2,3]"},
+    {["--check", "|>", "then(fn _ -> nil end)"], ""},
+    {["--check", "--", "String.length()"], ""},
+    {["--check", "then(fn x -> false end)"], "a"},
+    {["--check", "json()"], "x"},
+    {["--check", "Enum.map("], ""},
+    {["--check"], ""},
+    {["--check", "--help"], ""},
+    {["--check", "-x"], ""},
+    {["-e", "lines()"], ""},
     # Syntax, compile and input errors
     {["|>", "Enum.map("], "a"},
     {["String.trim(); String.upcase()"], "a"},
@@ -70,6 +81,33 @@ defmodule Expipe.ParityCases do
     {["lines() |> length() | grep ERROR"], "a"},
     {["lines() |> length() &"], "a"},
     {["grep app"], "a b\n"},
+    {["lines() | sort"], "a"},
+    {["lines() |> length() && echo ok"], "a"},
+    {["lines() |> length(); echo done"], "a"},
+    {["lines() |> length() > Notes.txt"], "a"},
+    {["line()"], "a"},
+    # Hints about the input of json() (U13)
+    {["json()"], ""},
+    {["json()"], " \n"},
+    {["json()"], "<!DOCTYPE html>\n<html></html>\n"},
+    {["json()"], "2026-12-01T10:00:01Z INFO web started\n"},
+    {["json()"], "[INFO] started\n"},
+    {["json()"], ~s({"a":1}\n{"a":2}\n)},
+    {["json()"], ~s({"a":1}\r\n{"a":2}\r\n)},
+    {["json()"], ~s({"a":1} {"a":2})},
+    {["json()"], ~s({"a":"x\ny"})},
+    {["lines() |> Enum.map(&json/1)"], "{}\n\n"},
+    # An error of json() that the expression hands on itself (U13)
+    {["then(fn x -> try do json(x) rescue e -> exit(e) end end)"], ~S("\uSECR_MORE")},
+    {["then(fn x -> try do json(x) rescue e -> exit({:error, e}) end end)"], ~S("\uSECR_MORE")},
+    {[
+       "then(fn x -> try do json(x) rescue e -> exit({:shutdown, {e, __STACKTRACE__}}) end end)"
+     ], ~S("\uSECR_MORE")},
+    {["then(fn x -> try do json(x) rescue e -> raise ErlangError, original: e end end)"],
+     ~S("\uSECR_MORE")},
+    {["then(fn x -> try do json(x) rescue e -> throw(e) end end)"], ~S("\uSECR_MORE")},
+    # The settings of the VM (U16)
+    {["then(fn _ -> Application.get_env(:elixir, :dbg_callback) end)"], ""},
     # Warnings
     {["then(fn x -> 1 end)"], "a"},
     {["then(fn _ -> defmodule(M, do: def(f(x), do: 1)); M.f(2) end)"], ""}
@@ -84,6 +122,9 @@ defmodule Expipe.ParityCases do
     {["IO.puts()"], "hi"},
     {["then(fn _ -> IO.puts(:stderr, \"ä€\"); IO.puts(\"ä€\"); 1 end)"], ""},
     {["IO.inspect(label: \"l\")"], "a"},
+    {["lines() |> dbg() |> length()"], "a\nb\n"},
+    {["lines() |> dbg |> length() |> dbg"], "a\nb\n"},
+    {["dbg(syntax_colors: [string: :red])"], "a"},
     {["IO.write() |> then(fn _ -> \"\" end)"], {:repeat, "0123456789abcde\n", 10_000}},
     {["then(fn _ -> IO.binwrite(<<255, 65>>); IO.binwrite(:stderr, <<255, 65>>) end)"], ""},
     {["then(fn _ -> :io.setopts(encoding: :latin1); IO.puts(\"ä€\") end)"], ""},

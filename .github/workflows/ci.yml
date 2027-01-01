@@ -43,7 +43,9 @@ jobs:
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
       (github.event_name == 'workflow_dispatch' && inputs.scope == 'check')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Not 30 as with 0.1.0-rc.1, for the reason given at the job `linux`. After a change of the
+    # plugin this job also runs the sanitizers and a part of the compatibility suite.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,7 +90,9 @@ jobs:
     name: Ubuntu, Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}
     if: github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Not 30 as with 0.1.0-rc.1: there are 716 ExUnit and 391 Zsh tests now, and were 589 and
+    # 263. How long they take here is not known: no run has reached the Zsh suite yet.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -120,7 +124,8 @@ jobs:
     name: macOS, Homebrew Elixir
     if: github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Not 30 as with 0.1.0-rc.1: with the tests added since, the job took 27 minutes.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,7 +145,7 @@ jobs:
     name: Zsh plugins, ${{ matrix.os }}
     if: github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 75      # 44 minutes on an M1 Pro
     strategy:
       fail-fast: false
       matrix:

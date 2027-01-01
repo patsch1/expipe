@@ -621,9 +621,9 @@ test_C06_ctrl_c_slow_producer() {
   t_tmp; t_session -p "$T/stub:$T/bin:/usr/bin:/bin"
   t_ready_count; local -i n=$REPLY
   t_type $'sleep 30 |> String.upcase()\r'
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while [[ ! -s $T/spy/1.pid ]]; do
-    (( EPOCHREALTIME > deadline )) && t_fail "CLI did not start"
+    (( t_clock() > deadline )) && t_fail "CLI did not start"
     _t_drain 2
   done
   local spypid=$(<$T/spy/1.pid)
@@ -727,7 +727,7 @@ test_X_all_widgets_wrapped_by_a_highlighter() {
   esac
   zle -N $w _wrap_$w
 done'
-  t_type 'print -r -- ordinary > out'; t_type $'\r'; t_settle
+  t_run 'print -r -- ordinary > out'
   t_file out; t_eq "$REPLY" $'ordinary\n' "an ordinary command"
   t_run 'printf abc |> String.upcase()'
   t_spy_calls; t_eq $REPLY 1 "a |> line"
@@ -904,6 +904,16 @@ test_X_paste_magic_without_a_key() {
   t_type 'x§'; t_expect_buffer 'x§'; t_type $'\C-U'
   t_run 'bindkey "" > empty 2>&1; bindkey | grep -c expipe >> empty'
   t_file empty; [[ $REPLY != *insert-boundary* && $REPLY == *$'0\n' ]] || t_fail "a binding was made: $REPLY"
+}
+
+# A widget with another name gets the function between two prompts: same names, same number.
+test_X_paste_widget_changed_in_place() {
+  t_session -r 'autoload -Uz bracketed-paste-magic; noop() { : }; zle -N hidden noop; front() { zle hidden }; zle -N bracketed-paste front'
+  t_run 'zle -N hidden bracketed-paste-magic'
+  t_run 'print -r -- $widgets[hidden] > h'; t_file h; t_eq "$REPLY" $'user:_expipe_paste\n' "the widget"
+  t_type $'\e[200~print hello§x\e[201~'; t_settle 0.15; t_expect_buffer 'print hello§x'
+  t_type $'\C-U'; t_run 'expipe-zsh unload; print -r -- $widgets[hidden] > h'
+  t_file h; t_eq "$REPLY" $'user:bracketed-paste-magic\n' "after unload"
 }
 
 # --- The styles of bracketed-paste-magic belong to the user ---
@@ -1141,7 +1151,7 @@ _t_err_trap() {  # command that sets the trap
     t_type 'String.trim()§'; t_expect_buffer 'printf abc |> String.trim() |> '; _t_errors 0 "the key for the next stage"
     t_type 'f("§'; t_expect_buffer 'printf abc |> String.trim() |> f("§'; _t_errors 0 "the key in a string"
     t_type $'\C-Uprintf abc |> '
-    t_type $'String.upcase()\r'; t_settle; _t_errors 0 "Enter on a |> line"
+    t_run 'String.upcase()'; _t_errors 0 "Enter on a |> line"
     t_spy_calls; t_eq $REPLY $(( 2 * n - 1 )) "the line ran"
     t_type $'\e[A'; t_expect_buffer 'printf abc |> String.upcase()'; t_type $'\C-U'; _t_errors 0 "recall"
     t_run 'printf a! |> x()'; _t_errors 0 "Enter on a |> line with !"
@@ -1151,7 +1161,7 @@ _t_err_trap() {  # command that sets the trap
     t_run 'expipe-zsh status'; t_run 'expipe-zsh key "^Xp"'; t_run 'expipe-zsh key off'; _t_errors 0 "expipe-zsh"
     t_run 'expipe-zsh key F5'; _t_errors 1 "expipe-zsh key F5"
     t_run 'expipe-zsh unload'; _t_errors 0 "unload"
-    t_type 'print -r -- x'; t_type $'\r'; t_settle; _t_errors 0 "keys and Enter after unload"
+    t_run 'print -r -- x'; _t_errors 0 "keys and Enter after unload"
   done
   _t_load; t_exit; _t_errors 0 "exit"
 }
@@ -1172,7 +1182,7 @@ _t_err_option() {
   t_run "setopt $1"; _t_load
   local -i n
   for n in 1 2; do
-    t_type 'printf abc§'; t_expect_buffer 'printf abc |> '; t_type $'String.upcase()\r'; t_settle
+    t_type 'printf abc§'; t_expect_buffer 'printf abc |> '; t_run 'String.upcase()'
     t_spy_calls; t_eq $REPLY $(( 2 * n - 1 )) "the line ran ($n)"
     t_run 'printf a! |> x()'; t_spy_calls; t_eq $REPLY $(( 2 * n )) "the line with ! ran ($n)"
     _t_magic_paste a; _t_key_works
@@ -1248,6 +1258,23 @@ test_X_unload_when_wrapped_by_another_widget() {
   t_spy_calls; t_eq $REPLY 2 "reloaded inside the existing chain"
   t_run 'print -r -- $widgets[accept-line] $widgets[._expipe_orig_accept-line] > state'
   t_file state; t_eq "$REPLY" $'user:_t_other builtin\n' "chain intact"
+}
+
+# zsh-history-substring-search goes on only while the line is the one it showed last. If it
+# does not know the line as typed, it takes it for a new search and stays there.
+test_H6_recall_history_substring_search() {
+  t_session -a '_history_substring_search_result=
+_t_up() {
+  [[ -z $BUFFER || $BUFFER == "$_history_substring_search_result" ]] || return 0
+  zle up-line-or-history
+  _history_substring_search_result=$BUFFER
+}
+zle -N _t_up; bindkey "^Xu" _t_up'
+  t_run 'print -r -- one'; t_run 'printf abc |> f()'; t_run 'print -r -- two'
+  t_type $'\C-Xu'; t_expect_buffer 'print -r -- two'
+  t_type $'\C-Xu'; t_expect_buffer 'printf abc |> f()'
+  t_type $'\C-Xu'; t_expect_buffer 'print -r -- one'
+  t_type $'\C-U'
 }
 
 test_X_history_options_and_parameters() {
@@ -1333,35 +1360,118 @@ test_X_multibyte_split_bytes() {
   t_expect_buffer 'echo °§'
 }
 
-# Scrollback: Enter replaces the typed line in place with the generated
-# command (one row, no duplicate), then the output follows.
-_t_display_check() {  # prompt shown for the accepted line
+# Scrollback: Enter replaces the line in place with the generated command (one row, no
+# duplicate), then the output follows; with EXPIPE_DISPLAY=typed the typed line stays.
+# display.test.zsh has the cases in detail.
+_t_display_check() {  # prompt shown for the accepted line, end of the line
   t_run 'printf abc |> String.upcase()'
   t_spy_calls; t_eq $REPLY 1 "one invocation"
   t_screen
   local s=${REPLY%SPY-OUT-1*}; s=${s##*"$1"}
-  [[ $s == *"'|>' 'String.upcase()'"$'\n' ]] || t_fail "generated command is not the last text before the output: ${(qqqq)s}"
+  [[ $s == *"$2"$'\n' ]] || t_fail "not the last text before the output: ${(qqqq)2}: ${(qqqq)s}"
   [[ ${s%$'\n'} != *$'\n'* ]] || t_fail "the command line spans more than one row: ${(qqqq)s}"
   t_type $'\e[A'; t_expect_buffer 'printf abc |> String.upcase()'
   t_type $'\C-U'
   t_exit
   t_history_file; t_eq "${(F)reply}" "printf abc | '$T/bin/spy' '|>' 'String.upcase()'" "history"
 }
-test_X_display_after_enter() { t_session; _t_display_check 'PROMPT% ' }
+test_X_display_after_enter() {
+  t_session; _t_display_check 'PROMPT% ' "'|>' 'String.upcase()'"
+  T=; t_session -e EXPIPE_DISPLAY=typed; _t_display_check 'PROMPT% ' 'printf abc |> String.upcase()'
+}
 
 # Transient-prompt themes redraw the accepted line from zle-line-finish.
 test_X_display_with_line_finish_reset_prompt() {
-  t_session -a '_t_fin() { PS1="T> "; zle reset-prompt }; zle -N zle-line-finish _t_fin' \
-    -a '_t_restore() { PS1="PROMPT%# " }; precmd_functions+=(_t_restore)'
-  _t_display_check 'T> '
+  local -a fin=(-a '_t_fin() { PS1="T> "; zle reset-prompt }; zle -N zle-line-finish _t_fin'
+    -a '_t_restore() { PS1="PROMPT%# " }; precmd_functions+=(_t_restore)')
+  t_session $fin; _t_display_check 'T> ' "'|>' 'String.upcase()'"
+  T=; t_session $fin -e EXPIPE_DISPLAY=typed; _t_display_check 'T> ' 'printf abc |> String.upcase()'
 }
 
 test_X_status_and_usage() {
   t_session
   t_run 'expipe-zsh status > st; expipe-zsh bogus 2> err; print $? >> err'
   t_file st
-  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
+  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"display: command"$'\n'"cli version: unknown"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
   t_file err; [[ $REPLY == *usage:*$'\n2\n' ]] || t_fail "usage error: $REPLY"
+}
+
+# What the status reads from files and from the runtime cannot control the terminal.
+# The CLI here is a script without `#!`, so the plugin takes it for the client.
+test_X_status_shows_control_characters() {
+  t_tmp
+  local bad=$'\e]0;a\a\e[2J' line
+  local dir=$T/d$bad$'\n'e
+  mkdir -p $dir/bin $dir/lib/expipe/ebin
+  print -r -- "{application,expipe,[{vsn,\"1$bad"$'\n'"2\"}]}." > $dir/lib/expipe/ebin/expipe.app
+  print -r -- 'if [ "$2" = stop ]; then printf %s "$0" > "$T/ctl/stopped"; exit; fi
+for i in version os_pid requests ebin; do printf "%s=/%s\\033]0;a\\a\\033[2J\\n" $i $i; done' > $dir/bin/expipe
+  chmod +x $dir/bin/expipe
+  local short=$(mktemp -d /tmp/xw.XXXXXX); _t_own $short     # for the path of the socket
+  t_session -r "export T XDG_RUNTIME_DIR=$short EXPIPE_BIN=${(qqqq)dir}/bin/expipe"
+  t_run 'expipe-zsh status > st'
+  t_file st
+  [[ ${REPLY//$'\n'/} != *[[:cntrl:]]* ]] || t_fail "control characters: ${(V)REPLY}"
+  local v='^[]0;a^G^[[2J'
+  local -a lines=(${(f)REPLY})
+  t_eq "$lines[2]" "cli: $T/d$v\\ne/bin/expipe" "path"
+  t_eq "$lines[5]" "display: command" "display"
+  t_eq "$lines[6]" "cli version: 1$v\\n2" "version"
+  t_eq "${(F)lines[7,8]}" "runtime version: /version$v
+warning: the runtime belongs to another build than the CLI: /ebin$v" "versions"
+  t_eq $lines[11] "runtime: running, process /os_pid$v, /requests$v calls" "runtime"
+  t_eq $#lines 11 "lines"
+  # The recommended command still works as it is printed.
+  t_run "${lines[9]#*selected build: }"
+  t_eq "$(<$T/ctl/stopped)" "$dir/bin/expipe" "recommendation"
+}
+
+# Scripts read the end of the status, for example `expipe-zsh status | tail -n 1`. So
+# its last two lines are those of 0.1.0-rc.1 for good; new lines go before them. If this
+# test fails after a change of the status, move the new line, do not change the test.
+test_X_status_ends_as_in_rc1() {
+  local short plugin state sock
+  local -A end
+  for plugin in $T_PLUGIN $T_ROOT/fixtures/plugin-0.1.0-rc.1.zsh; do
+    T= T_FD=
+    t_tmp; mkdir -p $T/cli/bin $T/cli/ebin
+    print -r -- '{application,expipe,[{vsn,"1"}]}.' > $T/cli/ebin/expipe.app
+    # Without `#!`, so that the plugin takes it for the client.
+    print -r -- '[ "$2" = status ] && cat "$T/ctl/info" && exit "$(cat "$T/ctl/exit")"' > $T/cli/bin/expipe
+    chmod +x $T/cli/bin/expipe
+    short=$(mktemp -d /tmp/xw.XXXXXX); _t_own $short
+    T_PLUGIN=$plugin t_session -r "export T XDG_RUNTIME_DIR=$short EXPIPE_BIN=$T/cli/bin/expipe"
+    for state in same version build protocol code stopping silent none failed off; do
+      print 0 > $T/ctl/exit
+      print -rl -- version=1 os_pid=77 requests=5 ebin=/x > $T/ctl/info
+      case $state in
+        (same) print refuses=no >> $T/ctl/info ;;
+        (version) print -rl -- version=2 os_pid=77 requests=5 > $T/ctl/info ;;
+        (build|protocol|code|stopping) print refuses=$state >> $T/ctl/info ;;
+        (silent) : > $T/ctl/info; print 1 > $T/ctl/exit ;;
+        (none|failed) print 'not running' > $T/ctl/info; print 1 > $T/ctl/exit ;;
+      esac
+      [[ $state != failed ]] || t_run 'mkdir -p ${EXPIPE_SOCKET:h}; : > $EXPIPE_SOCKET.nostart'
+      [[ $state != off ]] || t_run 'EXPIPE_ONESHOT=1'
+      t_run 'expipe-zsh status > st; print -r -- "${EXPIPE_SOCKET:t}" > sock'
+      t_file st
+      if [[ $plugin == $T_PLUGIN ]]; then
+        [[ $state == (version|build|protocol|code) ]] && [[ $REPLY != *$'\nwarning: '* ]] && t_fail "$state: no warning: $REPLY"
+        [[ $state == (same|silent|none|failed|off) && $REPLY == *$'\nwarning: '* ]] && t_fail "$state: warning: $REPLY"
+      fi
+      local -a lines=(${(f)REPLY})
+      # The last two, or the only one that rc.1 has about a session that is off.
+      [[ $state == off ]] && lines=("$lines[-1]")
+      REPLY=${${(F)lines[-2,-1]}/$short/DIR}
+      sock=$(<$T/work/sock); REPLY=${REPLY/$sock/SOCKET}
+      if [[ $plugin == $T_PLUGIN ]]; then
+        end[$state]=$REPLY
+        [[ $state != same ]] || t_eq "${${(f)REPLY}[-1]}" 'runtime: running, process 77, 5 calls' "last line"
+      else t_eq "$end[$state]" "$REPLY" "end of the status, $state"; fi
+    done
+    t_run 'unset EXPIPE_ONESHOT; rm -f $EXPIPE_SOCKET.nostart; rmdir ${EXPIPE_SOCKET:h}'
+    t_exit
+  done
 }
 
 # Loading under unusual options and hostile aliases prints nothing and
@@ -1515,7 +1625,7 @@ _t_layout_cli() {  # plugin [t_session options] -> REPLY: "cli:" line of status
   local T_PLUGIN=$1; shift
   t_session -b - "$@"
   t_run 'expipe-zsh status > st'
-  t_file st; REPLY=${${(f)REPLY}[2]}
+  t_file st; REPLY=${(M)${(f)REPLY}:#cli: *}
 }
 _t_plugin_at() { mkdir -p $T/$1; cp $T_PLUGIN $T/$1/ }
 _t_cli_at()    { mkdir -p $T/$1; cp $T/bin/spy $T/$1/expipe }
@@ -1901,4 +2011,18 @@ test_U08_without_multibyte() {
   t_spy_arg 1 2; t_eq "$REPLY" $'\u00e9() |> f(~s"\u00e9" |> g()' "suffix"
   t_run '[[ -o multibyte ]]; print $? > o'
   t_file o; t_eq "$REPLY" $'1\n' "the option of the user"
+}
+
+# Zsh keeps a widget that was deleted while a key is bound to it, and reads memory that it
+# has freed when $widgets is searched by value. The two variables make that visible: they
+# overwrite freed memory, on macOS and with glibc.
+test_X_deleted_widget_with_a_key() {
+  t_session -e MallocScribble=1 -e MALLOC_PERTURB_=85 \
+    -a 'my-widget() { : }
+for i in {10..49}; do zle -N my-$i my-widget; bindkey "^Xq$i" my-$i; done; for i in {10..49}; do zle -D my-$i; done'
+  t_run ': one'; t_run 'printf abc |> f()'; t_run ': two'
+  t_run 'my-paste() { : }; zle -N bracketed-paste my-paste'       # the names are the same
+  t_spy_calls; t_eq "$REPLY" 1 "calls"
+  t_run 'expipe-zsh unload'; t_run 'print -r -- $+functions[_expipe_accept] > gone'
+  t_file gone; t_eq "$REPLY" $'0\n' "unloaded, and the shell is alive"
 }

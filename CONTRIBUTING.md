@@ -148,6 +148,7 @@ variables:
 | `EXPIPE_TEST_REQUIRE_REAL=1` | fail if the end-to-end tests do not run or any test is skipped |
 | `EXPIPE_TEST_PROBE_TIMEOUT` | seconds for the check of the real CLI (default 60) |
 | `EXPIPE_TEST_TIMEOUT` | seconds per wait (default 10) |
+| `EXPIPE_TEST_START_TIMEOUT` | compatibility suite: seconds for the first start of Oh My Zsh or Powerlevel10k in a test (default 30) |
 | `EXPIPE_TEST_LIMIT` | seconds per Zsh test (default 180) |
 | `EXPIPE_TEST_KEEP=1` | keep the temporary directories |
 
@@ -202,9 +203,27 @@ skips the end-to-end tests even when a CLI exists.
 | `make fetch-compat` | Downloads the pinned archives, checks them, and puts them into `_build/compat` |
 | `make test-compat` | The complete suite; no network, fails if something is missing |
 | `make test-compat COMPAT_TESTS=K01` | The core cases only |
+| `make test-compat COMPAT_TESTS='K03 K04 K05 K06'` | Plugin managers, fzf, Atuin and other history tools only |
 | `make test-compat-quick` | A part of the suite, for a change of the plugin |
 | `zsh scripts/bench-compat.zsh` | Enter to next prompt, with and without expipe |
 | `zsh scripts/bench-compat.zsh 50 omz` | 50 samples, one setup: `plain`, `omz` or `p10k_full` |
+
+The first start of a framework in a test has a limit of its own, because it writes caches
+and can be slow on a machine that has just started. All other waits have the usual one. If a
+shell does not get to its first prompt, the message lists the phases of its start with their
+times, and the processes that were alive then. The later tests with the same configuration
+and load order then fail at once, with `not started` and the name of that test: look there.
+The line `# slowest start of a shell` at the end of a run shows how near the limit it came.
+
+fzf and Atuin run as real programs, which are 19 MB of the download on macOS and up to 26 MB on
+Linux. fzf asks the terminal for the cursor position, and `c_tool` in
+`test/compat/lib.zsh` answers; use it, and `c_tool_end`, in a new test with such a program.
+Say in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#what-the-results-mean) what of a new test
+is real and what is simulated.
+
+`c_session` takes directories that `compaudit` calls insecure out of `fpath`, and the run names
+them at its start. Otherwise `compinit`, which zinit and zsh-autocomplete call, would ask a question
+and wait for a key, as it did on GitHub's Ubuntu runner.
 
 `make test` needs neither the network nor this cache. A defect found here also
 gets a regression test in `test/zsh/` that reproduces it without the plugin.
@@ -224,11 +243,16 @@ This builds `test/container/Containerfile` (a `hexpm/elixir` Debian image
 plus zsh, make, gcc and git), copies the checkout into the container without `_build`,
 `bin`, `tmp` and `.git`, and runs `make build && make test` as an unprivileged user
 with `--network none`. A skipped test of the Zsh suite fails this run, too. ExUnit does
-not fail on a skip; it skips one test here, the archive of `local-formula.sh`, which
-needs a git checkout. The network is used only while building the image.
+not fail on a skip; it skips two tests here: the archive of `local-formula.sh`, which
+needs a git checkout, and the typed part of the tap's install test, which needs
+`python3`. The network is used only while building the image.
 `scripts/container-test.sh` also accepts a different command, for example
 `scripts/container-test.sh 'make build && make bench'`. To run the sanitizer
 tests there, use `scripts/container-test.sh 'make test-client-sanitize'`.
+
+Where containers run in a virtual machine, as on macOS, its clock can be wrong after the
+computer has slept, and be corrected in the middle of a run. Compare `date -u` in a container
+with that of the computer before a run, and restart the machine if they differ.
 
 The platforms with recorded local runs are listed in
 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md#platform-runs).
@@ -246,14 +270,14 @@ every push, also if the last one only changes prose.
 | --- | --- | ---: |
 | Draft pull request | nothing | 0 |
 | Only documents changed, also examples of the cookbook, but not their data in `test/fixtures/` | `make ci-docs` | about 2 |
-| Code, tests, launchers, packaging, anything unknown | `make ci` | 11 (measured) |
-| Native client | the same and `make test-client-sanitize` | about 11 |
-| Zsh plugin, compatibility suite | `make ci` and `make test-compat-quick` | about 14 |
-| Anything under `.github/`, `Makefile`, `mix.exs`, test harness | all three | about 14 |
-| Draft becomes ready for review | as above, by the changed paths | 2 to 14 |
-| Push to `main` | all three | about 14 |
-| By hand, scope `check` | all three | about 14 |
-| By hand, scope `full` | the complete matrix: Linux with OTP 26, 27, 28 and 29, macOS, the compatibility suite | 74 (measured) |
+| Code, tests, launchers, packaging, anything unknown | `make ci` | about 16 |
+| Native client | the same and `make test-client-sanitize` | about 17 |
+| Zsh plugin, compatibility suite | `make ci` and `make test-compat-quick` | about 22 |
+| Anything under `.github/`, `Makefile`, `mix.exs`, test harness | all three | about 22 |
+| Draft becomes ready for review | as above, by the changed paths | 2 to 22 |
+| Push to `main` | all three | about 22 |
+| By hand, scope `check` | all three | about 22 |
+| By hand, scope `full` | the complete matrix: Linux with OTP 26, 27, 28 and 29, macOS, the compatibility suite | about 130 |
 
 The numbers come from the private development record, which readers cannot inspect: expipe was
 first developed [in a private
@@ -262,9 +286,23 @@ Every job is counted up to the next full minute. Measured on 2026-12-29: `make c
 took 10 minutes 6 seconds as a job, the sanitizer step 28 seconds, the quick compatibility
 run 3 minutes 20 seconds, and the seven jobs of the complete matrix 69 minutes 45 seconds
 together, 16 of the 74 counted minutes on macOS. The other numbers are estimates from
-these. Since then the macOS job runs one ExUnit case per core
+these. The suites have grown since: on one Mac `make ci` went from 9 to 15 minutes and the quick
+compatibility run from 4 to about 6 minutes, and the complete compatibility suite now takes 44. The table allows for that, but
+only the complete matrix was measured on GitHub's runners, on 2027-01-01: its seven jobs took 127 minutes
+together, or 131 counted ones, 33 of them on macOS, without the two attempts that failed. Also since then the macOS job runs one ExUnit case per core
 (`EXPIPE_TEST_MAX_CASES`) instead of two, which is expected to take longer and was not
 measured for this table; the Linux jobs keep ExUnit's default.
+
+The job with the complete compatibility suite is stopped after 75 minutes, not after 45 as before:
+the suite has grown to 517 tests. Without the four of the first start of a framework it took
+44 minutes on a Mac (M1 Pro). The limit of
+each test is the same as before.
+
+The job `check`, and the macOS job and the four Ubuntu jobs of the complete matrix, are stopped after 45
+minutes, not after 30 as before: there are 716 ExUnit and 395 Zsh tests now, and were 589 and 263. On 2027-01-01 the macOS job took
+26 and 27 minutes; with 0.1.0-rc.1 it took 11. The Ubuntu jobs took 12.5 to 14 minutes, and the one with the
+complete compatibility suite 39 and 43
+([details](docs/ACCEPTANCE.md#the-complete-tree-2027-01-01)).
 
 `scripts/ci-changes.sh` holds the rules. Ask it what a branch would get:
 
@@ -459,6 +497,11 @@ Name it `test_ID_what_it_shows`, and run it alone with `zsh test/zsh/run.zsh ID_
   that starts at a known state. `Expipe.ProcessCase.sh/3` gives the real client more
   time to start a runtime than the 5 seconds of the product; a test about that limit
   passes its own `EXPIPE_START_TIMEOUT`.
+- A wait in the Zsh suite takes its limit from `t_clock()`, not from `EPOCHREALTIME` or
+  `SECONDS`, which jump when the clock is set or the computer has slept. `t_clock()` leaves
+  such a jump out, but it is right only in a loop that looks often: a longer pause between
+  two looks counts as one second. A poll that can block for longer says so right after it,
+  as `_w_info` does with `t_clock(3)`.
 - No network access in tests. Use synthetic fixtures only; never real logs,
   credentials or API responses.
 - Interactive behavior is tested in a real `zsh -d -i` inside a pseudo-terminal

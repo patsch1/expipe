@@ -16,7 +16,7 @@ development version from before the first public one.
 | Resident runtime | `lib/expipe/runtime.ex`, `lib/expipe/runtime/` | Socket, single execution slot, context, output devices, limits |
 | CLI | `lib/expipe/cli.ex` | Arguments, orchestration, exit codes, diagnostics |
 | Evaluation | `lib/expipe/eval.ex` | Parse, validate, evaluate `input \|> EXPRESSION` |
-| Input | `lib/expipe/input.ex` | Read stdin to EOF as bytes, validate UTF-8 |
+| Input | `lib/expipe/input.ex` | Read the input to EOF as bytes, validate UTF-8 |
 | Helpers | `lib/expipe/helpers.ex` | `lines/1`, `json/1`, `to_json/1` |
 | Rendering | `lib/expipe/render.ex` | Result to output text |
 | Logging | `lib/expipe/log.ex` | Logger to stderr with bounded one-line output; IO driver failure reasons |
@@ -183,7 +183,7 @@ Four hooks are installed with `add-zle-hook-widget`:
 | Hook | Purpose |
 | --- | --- |
 | `zle-history-line-set` | Marks that the editor moved to a history entry |
-| `zle-line-pre-redraw` | Converts a marked, unmodified entry; keeps the name of the last key's widget |
+| `zle-line-pre-redraw` | Converts a marked, unmodified entry; keeps the name of the last key's widget; after Enter, checks that the [display](#why-the-typed-line-on-the-screen-is-optional) works |
 | `zle-isearch-update` | Only shows that an incremental search is active; no conversion then |
 | `zle-line-finish` | Lowers a valid `\|>` line that bypassed `accept-line` and withholds one that Enter would not run; marks the next line, which may start as a history entry |
 
@@ -200,13 +200,18 @@ repair keeps the first saved hook. It then runs last and sees that name in
 `$WIDGET`, and it stays after unload, because it is not expipe's. Passing a
 wrapped dispatcher to `add-zle-hook-widget` instead would make it call itself.
 
-One `precmd` hook stays, for pasting. `bracketed-paste-magic` replays pasted text
+One `precmd` hook stays, mainly for pasting. `bracketed-paste-magic` replays pasted text
 as keys, and with a multibyte key bound that loses or blocks characters, so the key
 has its previous binding while the function runs. For that, `_expipe_paste` replaces
 it in every widget whose function it is, also in the copy that another plugin has
-wrapped, and calls it. The widgets are looked up before each prompt (about 0.05 ms
-with 800 widgets), because a framework can define them at any time, and `unload`
-puts the original back. A user's widget can still have saved the function name, so
+wrapped, and calls it. The widgets are looked up before each prompt,
+because a framework can define them at any time, and `unload`
+puts the original back. All widgets are looked at, whatever their names are: an earlier version
+took only those with `paste` in the name unless the number of widgets had changed, and missed one that
+got the function later. That takes about 0.5 to 1.2 ms, depending on the number of
+widgets, and nothing if `bracketed-paste-magic` is not defined. A
+search of `$widgets` by value would be faster, but Zsh can crash there after a widget with a key
+was deleted. A user's widget can still have saved the function name, so
 `unload` leaves a function `_expipe_paste` that only calls `bracketed-paste-magic`.
 The rejected alternatives:
 
@@ -231,6 +236,108 @@ If a hook is still missing, for example because a widget was replaced later or b
 `SH_GLOB` disabled the dispatcher, recall shows the stored command, which is
 safe to run.
 
+### Search
+
+Zsh's incremental search and its prefix searches compare with the stored text, in C. A hook
+is told about a match, but cannot change what is compared. Ways to make `Ctrl+R` itself find
+`|> lines` were considered and rejected:
+
+- Storing the typed line, or both lines: the entry must stay safe to run with `r` and `fc`,
+  and additional entries are not wanted.
+- Loading a changed copy of the history for the search (`fc -p`): the search then stands in
+  another list, and leaving it, sharing the history and an interrupt in between would all
+  need care for a small gain.
+- Replacing the widget behind `Ctrl+R`: it often belongs to a tool such as fzf or Atuin. These
+  read the history list or a database of their own, with the stored command.
+
+So there are two widgets that the user can bind, `expipe-history-search-backward` and
+`-forward`. `_expipe_find` compares with the line that recall would show, using the same
+function `_expipe_view`. Converting an entry is the expensive part, and so is looking up one entry by
+its number, for which Zsh walks along the list. Therefore `_expipe_pattern` makes one pattern
+for the stored forms in which the searched text can occur: in an ordinary entry, before the
+boundary, in the quoted expression, or across a boundary. Zsh compares the whole list with it in
+one step. Only what matches is converted, to be sure. An ordinary entry can look like one of
+expipe, for example with `true &&` in front; recall shows it as stored, so the search has to find
+it as stored. Where the pattern cannot tell, the conversion does. After 100 different entries that turned
+out to be something else the search stops, says so, and goes on from there at the next
+press of the key. A test compares the results with a look at every single entry. The time grows with the number
+of entries, not with its square ([figures](ACCEPTANCE.md#cost-of-the-search-2026-12-31)).
+
+`_zsh_autosuggest_strategy_expipe` uses the same pattern for zsh-autosuggestions. That plugin
+calls it only if the user names it in `ZSH_AUTOSUGGEST_STRATEGY`, but then at every key. So it
+takes the newest match, for which Zsh stops reading, and looks at the newest 20,000
+entries only: the pattern also matches the text of one entry just beyond that distance. The number of the
+match tells whether it is near enough. If the same text comes again later and hides
+other matches, another entry is taken, and after three the whole list is read. A cache was not used,
+because the plugin usually calls a strategy in a process of its own, which then ends.
+
+## Choosing a key
+
+`expipe-zsh key` runs as a command at the prompt, not in a widget. The terminal treats some
+keys itself then: Ctrl+C and Ctrl+Z send signals, and on macOS Ctrl+O and Ctrl+V are
+swallowed. So `stty` switches that off while the key is read, and the old settings come back in
+an `always` block. Under `ttyctl -f` Zsh undoes what a command does to the terminal, so the
+freeze is lifted for that time. The bytes are read with `sysread`,
+which returns what has arrived, takes a time limit and does not touch the terminal. Rejected: `vared` with a widget that
+reads the key. The line editor sets up the terminal as needed, but also runs the hooks of every
+prompt theme and plugin.
+
+**What must not reach the line editor.** Whatever the command leaves unread, Zsh takes for typing
+at the next prompt, and runs its lines. A time limit cannot prevent that, because a paste can pause
+for any time. So the command switches bracketed paste on, and reads a paste to its closing marker.
+SIGINT from outside does not come with the input, so it says nothing about where the input ends,
+unlike a Ctrl+C character: half a marker can have arrived. By default it also ends the running
+function. An `always` block could read on then, but a second SIGINT can end that one, too. A
+trap function of the user, such as `TRAPUSR1`, does the same with any signal if it returns a
+failure: it ends all functions that run, and no nesting of `always` blocks holds against enough
+signals. So for SIGINT and every signal that has a trap, a trap that is local to the question only
+notes the signal. When the input is over, expipe sends it to the shell again, for the trap of the
+user or to end the command line. The list of the traps comes from `trap`, through a temporary file,
+because `$(trap)` leaves out those that are not functions; without the file only functions are
+found. Without
+markers, text that pauses looks like typing. If more than one key came, or an unfinished
+sequence, which can be half of the opening marker, the command therefore stays and drops
+everything until Ctrl+C. One pressed key that is refused gives the prompt back at once: the rest of a
+paste could follow there, too, but it cannot be told from what the user types next. Rejected:
+a longer time limit, and Ctrl+C after every refusal, which would be a second key press after each
+common mistake.
+
+A hangup does not run `always` blocks, but Zsh runs its exit hooks. The one of expipe gives the terminal its
+settings back first. No trap for SIGHUP is set, so that of the user stays.
+
+Half a second is the limit for the next byte of a sequence, a little more than Zsh's own
+`KEYTIMEOUT` of 0.4 seconds. The final byte of a sequence is recognized, so a normal key does
+not wait for it; only Esc alone and incomplete sequences do. Then 0.05 seconds without a further
+byte show that it was a single key.
+
+The arrow keys, Home and End are refused for a second reason: many configurations switch
+the terminal to application mode while a line is edited, and these keys send something else then
+(`^[OA`) than while a command runs (`^[[A`). The chosen key would not work.
+
+### Why there is no second default key
+
+Many keyboards have no §, so Ctrl+X followed by p (`^Xp`) was tried as a second default during the
+development after 0.1.0-rc.1. It was bound only in those of `emacs` and `viins` where neither
+`^Xp` nor `^X` was in use when the plugin was loaded. In Zsh 5.9 and 5.9.3, after `compinit`,
+and in the plugins of the compatibility suite nothing uses `^Xp`; the bindings of Prezto, fzf and
+Atuin were only read. All the same it changed what other keys do:
+
+| Case | Without the second key | With it |
+| --- | --- | --- |
+| `^X` is bound in `isearch`, a keymap that Zsh asks first during an incremental search; Ctrl+X, then p in a search | the action of `^X`, then p | inserts the operator |
+| `^X` is bound to a macro after the plugin was loaded; Ctrl+X, then p | the macro, then p | inserts the operator; `^X` alone waits for `KEYTIMEOUT` |
+| A longer shortcut such as `^Xpa` exists; `bindkey` calls `^Xp` undefined | Zsh waits for the a | `^Xp` is a shortcut itself, so a slow a can come too late |
+| `viins`, where no sequence begins with `^X`; Ctrl+X, then y | y is inserted | y is swallowed |
+
+It also made loading slower: the check needs one more fork. The median time to source the plugin
+in a fresh shell was 1.0 ms longer with it than without it in Zsh 5.9, and 1.2 ms in 5.9.3 (100 shells
+each, alternating, one Apple silicon Mac, 2026-12-31).
+
+The first three could be checked at load time only in part, because bindings can come later, and
+the last one follows from every new prefix. A default must not take or delay a key that somebody
+uses, so there is none. Whoever wants Ctrl+X, then p, chooses it: `expipe-zsh key`, then the two keys, or
+`EXPIPE_KEY='^Xp'` above the `source` line. The effects in the table are then a choice.
+
 ## Loading
 
 Sourcing parses one command at a time, so the plugin first saves the user's
@@ -241,13 +348,132 @@ until aliases are off. The result is a silent load that leaves options and
 aliases as they were, tested with `KSH_ARRAYS` and the other options and
 aliases listed in SPEC section 1.
 
-## Why the screen shows the generated line
+## Why the typed line on the screen is optional
 
-After Enter, ZLE redraws the accepted buffer, so the scrollback shows
-`printf abc | expipe '|>' 'String.upcase()'`. Showing the typed line instead
-needs a redraw after acceptance. A prototype did that, and broke with prompt
-themes that redraw the prompt in `zle-line-finish` (for example transient
-prompts). v0.1 keeps the honest, predictable display; Up shows the typed line.
+Zsh reads the buffer after `accept-line`, so it must then hold the generated command.
+But Zsh also draws the buffer after that, twice: once when the widget has returned, and
+once more after the hook `zle-line-finish`, when it leaves the editor. So the screen shows the
+generated command, and that is the default.
+
+With `EXPIPE_DISPLAY=typed` the screen keeps the line as it was typed. This was the default for a
+while during development. Reviews then found wrappers of `accept-line`, written for the purpose,
+under which only this display let Zsh run the typed line, with `|> word` as a redirection, or lose
+it. The plugins that are tested here do nothing of that kind, and the cases found are corrected.
+But a display is a convenience, and running the wrong line is not a price for it. Until it has
+been used in practice for some time, it is the user's choice.
+The default takes the shortest way: the command replaces the line in the buffer, and nothing
+else is prepared, saved or taken back.
+
+The rest of this section is about `typed`. The plugin separates what is drawn from what is read,
+with means of the line editor only. It counts no rows and sends no escape sequences:
+
+1. The generated command goes into the buffer. The widget that was on `accept-line` before
+   runs in a function with a `local BUFFER` that has the typed line, because it can draw:
+   zsh-autosuggestions does, if expipe was loaded after its start. When the function ends,
+   the buffer has the command again. Then `_expipe_hold` notes the line as pending, puts one
+   blank into the buffer, shows the typed line as `PREDISPLAY`, with its colors, and puts
+   `_expipe_show` in the place of the widget `zle-line-finish`, for this one line.
+2. Zsh draws the line, which looks the same, and calls `zle-line-finish`. `_expipe_show`
+   gives the widget back to its owner, puts the command into the buffer, and calls the widget.
+   All other hooks run, find the typed line in `BUFFER`, and may redraw the prompt.
+3. Then `zle -R` and `zle -I` make Zsh draw the line and leave it *now*. Zsh notes that this
+   is done and does not repeat it.
+4. The buffer has the generated command again. Zsh reads it.
+
+An earlier prototype that redrew the line broke with transient prompts. The failure comes back
+if step 3 is `zle -I` alone: the line is on the screen twice, typed and generated. The reason
+is in the source of Zsh 5.9: `zle reset-prompt` only notes that
+the next drawing has to start anew, and starting anew clears the note of `zle -I` that the
+line has been left. So Zsh drew once more, with the new buffer. That is what the `zle -R` is
+for: it uses up the first note before `zle -I` sets the second. It helps only if no hook
+redraws the prompt afterwards, and the order of hooks is not under expipe's control. Hence
+step 1 takes the whole widget and not a place in the list of hooks.
+
+The typed line must not reach Zsh, which would run `|> word` as a redirection. Between Enter
+and the moment when Zsh reads the buffer, other code runs: wrappers of `accept-line`, hooks,
+signal traps. Any of it can unload expipe, replace its hooks, write into the buffer, or fail.
+An earlier version recognized its own pending line by the bytes in `BUFFER` and `PREDISPLAY`.
+But these belong to everybody: a wrapper that only cleared `PREDISPLAY` made the line disappear,
+and one that filled an empty buffer got its text run. So there is one rule now, and one function
+that applies it (`_expipe_settle`): **Zsh gets the checked command, once, or nothing, and then the
+typed line comes back with a message.**
+
+- That a line is pending, the line and its command are in variables of expipe. The
+  buffer is only compared with what it may contain: the blank, the typed line (`zle undo`, or
+  a wrapper that restores what it saved) or the command. Then the command takes its place.
+  Everything else is a change that was meant to have an effect, so running the old line would be
+  as wrong as running the new text.
+- The blank is there instead of an empty buffer for two reasons. Code that fills an *empty* buffer
+  leaves it alone, and a buffer that somebody has emptied can be told from it. Zsh
+  runs and records nothing for a blank line, so it is also what remains if every hook is gone.
+- The buffer is looked at three times: in the first redraw after Enter, when all wrappers have
+  ended; in `_expipe_show`; and in the `zle-line-finish` hook, if something has bypassed
+  `_expipe_show`. If `zle-line-finish` is not expipe's at the first redraw, this is the
+  last chance, and the command goes into the buffer then. If the redraw hook is gone, too, the
+  next prompt finds the line still pending and gives it back.
+- In the last steps the buffer has the command. The widgets of others and the drawing run in
+  functions with a `local BUFFER` for the typed line. When such a function ends, Zsh itself brings the value
+  from outside back, also if an error, Ctrl+C or a failing trap has ended it. An `always`
+  block, which was here first, can be ended like any other code of the plugin.
+- `expipe-zsh unload` waits for the next prompt if a line is being accepted, so no function
+  disappears in the middle.
+
+That nothing ran is not known when a line is refused, since code that runs later can still write
+into the buffer. An earlier version said so at once, or because the line was still pending at the next
+prompt, and put the line back; when Zsh had run it after all, Enter ran the producer again.
+Now the line stays pending until the next prompt, and a `preexec` hook clears it as soon as Zsh runs anything.
+It is the first in the list, because Zsh skips the others if one fails with an error. The function `preexec`
+of the user runs before the list, and expipe cannot see whether it failed. So if there is one and the
+line is still pending, or if the hook is gone, the message says that expipe does not know. The
+number of the next history entry does not help: a line need not be stored, and other shells add to a shared history.
+
+If a `zle-line-finish` hook has changed the line, shell code that it has put before or after it is
+kept as shell code around the command. Any other change is checked and lowered like a line from a
+widget that calls `.accept-line`.
+
+An `accept-line` below expipe's may decide not to accept the line, and Zsh does not tell. The
+buffer must not stay blank then. So the first redraw after Enter puts a key into the input that
+no keyboard has, and binds it for that time to a sequence that is free in the keymaps in use.
+`_expipe_show` takes both away. If the editor goes on instead, it reads this key first, and its
+widget gives the line back, with the undo list as it was: it undoes what Enter did and one change more, and does
+that one again, so that no step leads to the blank. The key comes in the redraw and not in
+the widget because wrappers of `accept-line` can read keys and queue some with `zle -U`. When it
+is taken out, everything that lies above and below it stays, in its order.
+
+Code that writes the typed line into the buffer after the last of these looks cannot be stopped, because
+there is no later point in Zsh where a plugin could look. The default looks once, in its
+`zle-line-finish` hook, as 0.1.0-rc.1 did, so a hook that comes after it has the last word. `typed`
+looks after all the hooks of `zle-line-finish` as well, because it calls them itself. There it takes code
+that wraps `zle-line-finish` after Enter, or removes it and the redraw hook. The conditions for each
+display are in [SPEC section 5](SPEC.md#5-editor-quality).
+
+If another plugin has wrapped `_expipe_show`, which needs a line that was held but not
+accepted, expipe stops showing typed lines in this shell rather than make a loop.
+
+One gap is left, which 0.1.0-rc.1 has as well and which does not depend on the display. If a
+function of the user such as `TRAPUSR1` returns a failure, Zsh ends the function that is
+running. If that is expipe's Enter, before the line has been lowered, Zsh runs its own
+`accept-line` with the typed line; and if a second signal ends the hook that would lower it
+then, or if the trap has also taken the hooks away, Zsh reads a raw `|>`. A plugin cannot prevent that, because any of its functions can be
+ended before its first command.
+
+A trap that runs after `zle -I` makes Zsh draw once more, in the end the generated command.
+For signals this is a matter of microseconds, but a DEBUG trap runs before every command. So
+`_expipe_show` removes it for its last steps, with `localtraps`.
+
+Enter during an incremental search does not call `accept-line`: Zsh accepts the match itself.
+The redraw hook runs once more before that line is drawn. If the key that ended the search is
+bound to `accept-line`, the hook takes step 1, with the entry as the command. For the other
+widgets that accept in a search it leaves the entry as it is stored. After any other key it
+shows the typed line, as after any recall.
+
+Rejected:
+
+- Printing over the generated line with cursor movements. That needs the number of
+  rows, which depends on wrapping, wide characters, prompts and the size of the terminal.
+- Hiding the command with `region_highlight` or `POSTDISPLAY`. The buffer is always drawn.
+- Leaving the typed line in the history and lowering it later, for example in `preexec`:
+  Zsh has parsed the line by then.
 
 ## One-shot launcher
 
@@ -257,8 +483,8 @@ resolves its own path through symlinks without `readlink -f`, then looks for
 the compiled code in `$EXPIPE_EBIN`, `<libexec>/../ebin`
 (installed) and `<libexec>/../_build/prod/lib/expipe/ebin` (checkout). It exits
 127 when the code or `elixir` is missing. It runs
-`elixir --erl "+Bd +fnu -kernel standard_io_encoding latin1" -pa EBIN -e
-EXPR -- ARGS`, where EXPR calls `Expipe.CLI.main/1`. Mix is never started, so there is
+`elixir --erl "+Bd +fnu" -pa EBIN -e
+EXPR -- ARGS`, where EXPR calls `Expipe.CLI.one_shot/1`. Mix is never started, so there is
 no project discovery and no dependency resolution per call.
 
 **A broken or unsuitable installation.** The usual cause is a version manager that
@@ -267,19 +493,28 @@ promise to load code compiled for a newer release. One-shot calls report this in
 one line with the remedy and exit 127. There is no check that costs time on every
 call:
 
-- `main/1` looks for the file of the `JSON` module (about 0.02 ms). Without it
+- `one_shot/1` looks for the file of the `JSON` module (about 0.02 ms). Without it
   Elixir is older than 1.18.
 - An undefined function of a module of expipe is caught where all other errors
   are. `Expipe.Helpers` and `Expipe.Render`, which every call needs anyway, are
   loaded before the input is read, so that the call fails before the expression runs.
 - If `Expipe.CLI` itself cannot be loaded, a second `-e` expression in the launcher
-  says so. It is not even parsed otherwise, because `main/1` never returns. The
+  says so. It is not even parsed otherwise, because `one_shot/1` never returns. The
   first one consists of function calls only: `if`, `case` or a capture at this
   place costs 2 to 3 ms per call, because the VM loads more of the compiler for it.
-  A test compares the loaded modules with those of a plain call of `main/1`. Before
+  A test compares the loaded modules with those of a plain call of `one_shot/1`. Before
   Elixir 1.20 it allows one more, the small `elixir_utils`, which Elixir needs to
   compile any call of a function of `:erlang`: every call that evaluates an expression
   loads it anyway, so it only comes earlier.
+
+- The same expression finds out whether the code has `one_shot/1`. Code of 0.1.0-rc.1 has
+  only `main/1`, which reads the VM's standard input. That is empty with this launcher, so
+  such code, for example behind an old `EXPIPE_EBIN`, would compute with empty input and
+  report success. It is refused with the same line. The other way round works: `main/1` is
+  still there for a launcher that passes the input as standard input, because `make
+  install` replaces the code first and the launchers last.
+- `one_shot/1` looks whether Erlang has the function that reads from a descriptor
+  ([below](#input-and-output)), and otherwise says so in one line, with status 127.
 
 The error handler is shared with the resident runtime, but the runtime has loaded
 its modules before the first call and does not look for `JSON`, and a missing
@@ -302,12 +537,12 @@ modes. A shell gets in the way: when a script assigns to a variable that it got
 from its environment, `sh` exports the new value. With `MODE` or `base` exported,
 the expression saw values of the script `elixir` or of the launcher; `erl` extends
 `PATH`. So before its first assignment the launcher copies the caller's values of
-all names that it and `elixir` use to `__EXPIPE_SAVED_NAME`, and `main/1` puts them
+all names that it and `elixir` use to `__EXPIPE_SAVED_NAME`, and `one_shot/1` puts them
 back and removes the copies. That takes no process. The names are a list in the
 launcher; a test compares it with the variables the launcher assigns, but a future
 `elixir` script could use others. A `PATH` that is not UTF-8 is not put back,
 because the VM could only set it re-encoded. To tell it from a `PATH` with
-characters such as `ü`, `main/1` runs one `sh`, only for a `PATH` whose characters
+characters such as `ü`, `one_shot/1` runs one `sh`, only for a `PATH` whose characters
 are all in Latin-1 and not all in ASCII. `SHELLOPTS`, if exported, carries every
 `set` of a script into the next one when `/bin/sh` is bash: `nounset` of the launchers
 made `elixir` fail, and `errexit` of `elixir` reached the programs of the expression.
@@ -315,31 +550,53 @@ So both launchers turn `nounset` off before they start `elixir`, and the one-sho
 launcher saves this variable too. Reserved names instead of `EXPIPE_...`
 keep the launcher's variables apart from those of a user.
 
-Two checks run in the launcher because the VM cannot make them: with
+One check runs in the launcher because the VM cannot make it: with
 descriptor 1 closed, the VM opens `/dev/null` in its place, so every write
 would succeed; `true 3>&1` (a builtin, no extra process) fails exactly when
 descriptor 1 is not open, and the launcher exits 1 with `expipe: cannot write
-to standard output`. A directory on stdin crashes the terminal driver's
-reader during boot, and OTP 26 and 27 then hang; `[ -d /dev/stdin ]` catches
-it before the VM starts. A descriptor that is open but not readable
-(`0>file`) cannot be tested from `sh`; OTP 29 reports it, OTP 26 and 27 hang.
+to standard output`.
 
-For `--help`, `--version` and usage errors the launcher gives the VM `/dev/null`
-as stdin, because OTP 26 and 27 read stdin from boot on, whether or not the CLI
-asks for it. This comes before the check for a directory, so these calls work with
-any stdin. The launcher's function `without_expression` repeats the rules of
-`parse_args/1` in `lib/expipe/cli.ex` for this, and a test compares the two. In
-doubt the VM gets the input: an expression that is blank only by Unicode's rules
-is a usage error that the launcher does not see. Syntax errors are found only by
-the parser in the VM, so on OTP 26 and 27 such a call can consume input that it
-does not need; measured on 26.2.5.21 and 27.3.4.16 with a file and a pipe. On
-29.1.1 it did not. This is a [known
-limitation](TROUBLESHOOTING.md#a-syntax-error-uses-up-the-input-on-otp-26-and-27).
+**The input is not the VM's standard input.** The VM gets `/dev/null` there, and a
+duplicate of the caller's descriptor 0 on another number, which `__EXPIPE_STDIN` tells
+`one_shot/1`. Two reasons:
+
+- OTP 26 and 27 read standard input from boot on, whether or not somebody asks for it.
+  A call with a syntax error, which only the parser in the VM can find, consumed input
+  that the next program was meant to read, and an unreadable stdin made the VM hang.
+- Every release reads standard input at most 1 KiB at a time.
+
+A descriptor that the caller has opened is never replaced, because an expression can
+read it (`File.read!("/dev/fd/3")`). The native client makes the duplicate, on a free
+number above 9. It puts its process number in front, which the launcher has inherited by
+`exec`, so that a value left over from another program is not taken for it. In a build
+without the client the launcher takes the first of 9 to 3 that is free; there is no higher
+number in POSIX `sh`. If all seven are in use it exits 1 and says so, before the VM starts.
+With the input as its standard input the VM would lose it on OTP 26 and 27 whenever the
+expression turns out to be wrong. In the launcher alone the redirections belong to the
+command that starts `elixir`: some shells close descriptors that a separate `exec 9<&0`
+has opened.
+
+For `--help`, `--version` and usage errors the launcher passes no input at all. The
+launcher's function `without_expression` repeats the rules of `parse_args/1` in
+`lib/expipe/cli.ex` for this, and a test compares the two. In doubt the VM gets the
+descriptor, and does not read it: an expression that is blank only by Unicode's rules
+is a usage error that the launcher does not see. For the same reason the launcher does not
+judge the input itself, not even a directory. Whether it can be read is found out last, so
+usage and syntax errors do not depend on it.
+
+So the launcher and the compiled code must agree on what a call without an expression is.
+During an upgrade they can come from two versions. `make install` writes the launchers last,
+after the compiled code: a launcher is the entry point, and none is ever newer than the code
+it starts. What can occur is an older launcher in front of newer code. For ordinary calls that
+makes no difference. A launcher from before `--check` takes a check for a usage error and
+withholds its input, and a check that is true for empty input would pass. The variable
+`__EXPIPE_CHECK` covers this case: a launcher that knows the option sets it, and without it the
+CLI refuses a check with status 2 before anything is evaluated.
 
 - **Current directory.** Erlang's code path contains `.`; on OTP 26 and
   older it comes first, and a planted `.beam` file in the current directory
   could be loaded even during VM boot. The launcher therefore starts the VM
-  in the trusted ebin directory; `Expipe.CLI.main/1` removes `.` from the code
+  in the trusted ebin directory; `Expipe.CLI.one_shot/1` removes `.` from the code
   path and only then changes to the caller's directory (passed as
   `__EXPIPE_CWD`, with the logical `PWD` as `__EXPIPE_PWD`). `~/.erlang` is still
   read, as for any Erlang program. When the caller's directory no longer
@@ -350,14 +607,80 @@ limitation](TROUBLESHOOTING.md#a-syntax-error-uses-up-the-input-on-otp-26-and-27
 - **Ctrl+C.** `+Bd` makes SIGINT stop the VM at once instead of opening the
   BREAK menu, which would read from the terminal.
 - **SIGTERM.** The VM handles SIGTERM as `init:stop/0`: a notice and exit 0.
-  `Expipe.CLI.main/1` calls `:os.set_signal(:sigterm, :default)`, so the VM
-  dies from the signal (143 in a shell) without output.
+  `:os.set_signal(:sigterm, :default)` restores the default action, so the VM dies from
+  the signal (143 in a shell) without output. The launcher has this evaluated as early
+  as a switch can, and `one_shot/1` does it again; see [SIGTERM during the
+  start](#sigterm-during-the-start).
 - **Encodings.** `+fnu` treats file names as UTF-8 in any locale.
-  `-kernel standard_io_encoding latin1` makes the terminal driver pass stdin
-  bytes through unchanged; without it OTP 27 decodes piped input as UTF-8
-  under a UTF-8 locale and valid input was rejected. Input and output share
-  this setting, and OTP 26 and 27 read stdin from boot on, so the CLI switches
-  output to unicode only after the end of the input.
+  The input does not pass through the VM's terminal driver, which decodes it, so
+  output is switched to unicode at once.
+
+### SIGTERM during the start
+
+One process passes through all of the start: the native client, the launcher, the script
+`elixir`, the script `erl` and the VM replace each other with `exec`, so the caller's `$!`
+stays valid. Who handles a SIGTERM depends on the moment. The times are from macOS with
+OTP 29, in steps of 10 ms with three calls each, for a call that takes about 220 ms:
+
+| Phase | From | SIGTERM |
+| --- | --- | --- |
+| Client, launcher, `elixir`, `erl` | 0 ms | Default action: status 143 |
+| The VM has installed its handler; its process `erl_signal_server` does not exist yet | 70 to 80 ms | The C code of the VM finds no receiver and drops the signal. The expression runs, status 0 |
+| `erl_signal_server` runs, with the standard handler | about 160 ms | `init:stop/0`: a notice on the terminal, status 0, although nothing was evaluated |
+| `os:set_signal(sigterm, default)` | 210 ms before, now 160 to 170 ms | Default action: status 143 |
+
+These are observations and no bounds: each phase lasts as long as the VM needs for what it
+does in it, for example to read a file that a switch names.
+
+The third phase was the worse one, because it reported success for a call that did nothing.
+The launcher now shortens it to a few milliseconds: it puts `-eval
+os:set_signal(sigterm,default).` in front of the caller's `ELIXIR_ERL_OPTIONS`, the only
+place in front of the switches that start Elixir. Only `ERL_AFLAGS` comes before it: what
+that evaluates runs in the third phase. `one_shot/1` puts the variable back. This
+loads two modules earlier that every evaluation loads anyway, and costs every one-shot call
+about 1.1 ms on macOS ([measurement](ACCEPTANCE.md#cost-for-small-input-2026-12-31)).
+
+On Linux, in a container with OTP 26 and 29, the same phases follow each other faster: in steps
+of 20 ms with two calls each, the second began within the first 40 ms, and the fourth now
+begins at about 120 to 140 ms instead of 180 to 200 ms.
+
+The second phase remains, and the short rest of the third, as a [known
+limitation](TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts). A dropped signal
+leaves no trace that `one_shot/1` could look for, and no switch of `erl` keeps the VM from
+installing its handler.
+
+Both phases can be held without guessing a delay. In the second one the VM waits here for the
+end of its configuration, which comes after the signal. `exec` returns when the VM has opened
+the FIFO. This prints `ran` and 0:
+
+```sh
+mkfifo boot.config
+ERL_AFLAGS="-config $PWD/boot.config" expipe --one-shot 'then(fn _ -> "ran" end)' </dev/null &
+exec 6>boot.config
+kill -TERM $!
+printf '[].\n' >&6; exec 6>&-
+wait $!; echo $?
+```
+
+In the third one it evaluates a switch that comes before that of the launcher. This prints 0,
+`held` and `SIGTERM received - shutting down`:
+
+```sh
+ERL_AFLAGS='-eval io:write(held),timer:sleep(10000).' \
+  expipe --one-shot 'then(fn _ -> "ran" end)' </dev/null >out &
+until [ -s out ]; do sleep 0.02; done
+kill -TERM $!
+wait $!; echo $?; cat out
+```
+
+With `ELIXIR_ERL_OPTIONS` instead of `ERL_AFLAGS` the second example ends with 143, because
+the switch of the launcher comes first. The other ways were not taken:
+
+| Alternative | Effect | Why not |
+| --- | --- | --- |
+| A boot script of our own that restores the default action as soon as the modules of the kernel are loaded | A prototype shortened the second phase to about 40 ms and removed the third | It contains the versions of the installed Erlang, so it must be made for each and be replaced with it; an old one keeps the VM from starting. It does not close the window |
+| The launcher stays as the parent, takes the signal and ends the VM | Closes the window | Two processes for every call. `$!` is no longer the VM: SIGKILL or a resource limit for it leaves the VM running |
+| The native client blocks the signal until the VM can take it | None | The VM has no function to unblock it, so it would never arrive. There is a build without the client, too |
 
 ## Resident runtime
 
@@ -665,6 +988,58 @@ that has only begun), reacting only to a failure (the first call after each upgr
 be lost), and following `PATH` to a new version whose files lie next to the old ones (the
 old one works, and the search would have to run for each call).
 
+**Waiting for standard input.** The client waits with `poll` for its input and for the runtime at
+the same time. On macOS `poll` does not report that all writers of a named pipe have gone, so
+the end of the input would never come; `select` does report it. So on macOS, and only if stdin
+is a named pipe, that one wait uses `select`. A pipe of the shell and every other input keep
+`poll`, which has no limit for the number of a descriptor. Neither reports an end for a named pipe
+that was opened in non-blocking mode and has had no writer yet, although `read` returns 0 there;
+the client then waits ([limitation](TROUBLESHOOTING.md#the-resident-runtime)).
+
+**When another build is selected.** `EXPIPE_BIN`, `PATH` or a stable link of a package manager
+can lead to another build while the runtime of the old one is there. Until 0.1.0-rc.1 the old
+one went on answering, also `expipe --version`. Now the client says in its request which build it
+belongs to, and a runtime of another build refuses it, as it refuses another protocol version:
+the call runs one-shot with the selected build, and the old runtime ends if it is idle. The
+version of the protocol had to change for that, which is also what makes 0.1.0-rc.1 and later
+builds notice each other, in both directions.
+
+- *What a build is.* The file of the native client, by device, inode and the time of its last
+  status change: each installation and each checkout has its own. The version number is the same
+  in two checkouts or in two states of one. A path would need the same normalization on both
+  sides; what `stat` says is the same through every symbolic link. The inode alone is not enough,
+  because a file system can use it again once the old client is deleted. The modification time
+  would not help either: package managers set it to a fixed value, and copies can keep it. The
+  price is that `touch` or `chmod` on an unchanged client costs one start of the runtime. The client computes the id for the runtime that it starts and for each request with
+  the same code, so the two cannot differ for one build because Erlang or the launcher writes
+  a path or a number in another way. Such a difference would make every call slow. If only the
+  compiled code changes, the look at the directories, above, covers that.
+- *Why not the directory with the compiled code,* which is what counts? To find it, the client
+  has to resolve its own path and that of the launcher, which it otherwise does only for a
+  one-shot call or a start. In a first version that cost a warm call more than the one `stat`. The
+  client does so only if its file has several hard links, because a package manager can join
+  equal files of two builds that way, and if variables for tests select other code.
+- *Who compares.* The process that would evaluate, in the step in which it gives away its slot.
+  So there is no moment between the check and the call, no file that can be out of date, and
+  no additional connection. A warm call costs the client one system call more
+  ([measured](ACCEPTANCE.md#cost-of-the-build-id-w24-2026-12-31)); no VM is started to ask for a
+  version.
+- *A running request.* A runtime that is told to stop finishes its request, but not one that
+  has blocked the file server for 3 seconds, because nobody could reach that VM later. Another
+  build being selected is no reason to end a request, so a busy runtime only refuses.
+- *Two builds in turn* replace each other's runtime again and again. Each call is then about as
+  slow as one-shot, and right. Rejected: a runtime for each build, because each costs memory
+  until its idle timeout and the plugin would have to stop them all.
+- *Limit:* the client of 0.1.0-rc.1 still tells a busy runtime of a later build to stop.
+
+| Alternative | Reason against it |
+| --- | --- |
+| Compare the version numbers | Misses two builds with the same number, which is the usual case in development |
+| A hash of the compiled files, or an id written by the build | Reading or shipping one more file; a copy of a build would count as the same, although one of the two can change |
+| The runtime leaves its id in a file beside the socket, and the client compares before it connects | No new protocol version, but the file can belong to another VM than the one that answers, and a client of 0.1.0-rc.1 would not look at it |
+| Ask for the status before every request | One more connection for each call |
+| Only show the difference in `expipe-zsh status` | The wrong build goes on answering until somebody looks |
+
 **A failed start.** Without a memory of it, every call would wait for the start
 timeout before it runs one-shot. The marker `SOCKET.nostart` makes that happen
 once a minute at most.
@@ -729,12 +1104,102 @@ Evaluation runs once, with `Expipe.Helpers` imported, in a monitored process,
 so exits and crashes of linked processes are reported as errors. Compiler
 diagnostics are captured with `Code.with_diagnostics/2` and returned as data.
 
+`dbg/2` prints the source of each stage. So the generated variable is renamed to `input` in
+the parsed expression, with a context of its own as in a macro: the output is readable, and
+`input` in an expression is still an undefined variable. `Macro.dbg/3` colors its heading and
+arrows unless its option `syntax_colors` is `[]`, whether or not Elixir has colors switched on.
+So a call of `dbg` in the expression means a macro of `Expipe.Eval` that calls Elixir's own one
+and makes `[]` the default while `IO.ANSI.enabled?/0` is false. It gets there by the metadata of
+the call in the parsed expression, the same that a `quote` writes for an imported macro. The
+obvious ways have effects outside the expression: the setting `:dbg_callback` belongs to the whole
+VM, and a module that is compiled while it names a function of expipe needs expipe to run; an
+import reaches into the modules and quotes that the expression contains. These are left alone, as
+is an expression that has an `import` or `use`, which could bring a `dbg` of its own. A qualified
+`Kernel.dbg()` names its module itself, which the metadata cannot change, and `&dbg/0` has no
+argument that would make it an ordinary function; both stay plain Elixir, too. What the
+macro returns has no reference to expipe, and it leaves the options as they are if somebody has
+set another callback. In the resident runtime it is always false. Colors in a warm call at a terminal would need a new
+field in the request frame that says which descriptors of the client are terminals, and so a new
+version of the protocol. That is not worth it for the colors of a debugging aid.
+
 ## Input and output
 
-`Expipe.Input` reads stdin to EOF in latin1 binary mode, which on the BEAM
-means "bytes unchanged", then switches the device to unicode for the output,
-and validates UTF-8, reporting the offset of the first invalid byte instead of
-echoing data.
+`Expipe.Input` reads the input to EOF as bytes and validates UTF-8, reporting the
+offset of the first invalid byte instead of echoing data. In a one-shot call it reads
+the [descriptor of the launcher](#one-shot-launcher), after the arguments and the
+syntax have been checked. These ways to read were compared on macOS with OTP 29, for
+21 MB, without the start of the VM:
+
+| Way | 21 MB | Correct for every kind of input? |
+| --- | --- | --- |
+| Standard IO server (`IO.binread(:stdio, :eof)`), as before | 3.9 s | Yes, but OTP 26 and 27 read too early |
+| Raw file opened as `/dev/fd/N` | 8 to 26 ms | No. On Linux this opens a file again: it starts at offset 0 instead of where the caller has stopped, and needs the permission to open it |
+| Port on the descriptor (`{:fd, N, N}`) | 15 ms (pipe) | No. On macOS it never sees the end of a file or a FIFO, and stops within a FIFO; on both systems it waits forever on a descriptor that is not open for reading |
+| Raw file made from the descriptor (`:prim_file.file_desc_to_ref/2`) | 6 to 30 ms | Yes, if the descriptor is in blocking mode, or no more is read than is there |
+| `cat` as a helper process | not measured | One more process per call, and the VM closes the descriptor in its child processes |
+
+So the last but one is used. The function is not documented. It has been the same in the
+sources of OTP 26 to 29; the tests of the one-shot input fail if a release changes it, and
+without it every one-shot call ends with a message and status 127.
+
+A file is read from the current position in one piece of what is left, at most 256 MiB. A
+read returns less than it was asked for only at the end, so nothing is read after that: at
+a terminal it would take a second Ctrl+D.
+
+**Streams that are shared.** Non-blocking mode (`O_NONBLOCK`) belongs to the pipe, socket or
+terminal that is open, not to the descriptor. Another program that has it open can have set
+it, or do so during the call. In this mode `:file.read/2` fails when it does not get all it
+was asked for, and drops the part that it has read. To change the mode, as a port on the
+descriptor does, would change it for the other program, too, and nothing could put it back
+if a signal ends the call. So expipe never changes it, and reads in a way that depends on
+the kind of input:
+
+| Input | Linux | macOS |
+| --- | --- | --- |
+| Pipe | Opened again as `/proc/self/fd/N`: this gives an open file of its own, in blocking mode | Its size (`fstat`) is what there is to read: just that is read, or one byte to wait for more |
+| Terminal | as a pipe | Opened again as `/dev/ttysNNN` or `/dev/tty` |
+| Stream socket, seen by the native client | cannot be opened again: in pieces of 64 KiB in blocking mode, which `/proc/self/fdinfo/N` tells, else with the module `socket` | as a pipe |
+| Other socket, or one whose type is not known | in blocking mode with one read of up to 256 MiB, else with the module `socket` | the same |
+| FIFO | as a pipe | neither is possible: in pieces of 64 KiB in blocking mode, else byte by byte. Only the native client can ask for the mode, and marks it with a `+` in `__EXPIPE_STDIN` |
+
+**Sockets with messages.** This is how a one-shot call reads them. On a datagram or seqpacket socket a read that asks for less than the
+next message drops the rest of it, without an error. So one byte must never be read there to
+wait for more, and no piece may end inside a message. In blocking mode one large read takes
+message after message until the end. If it comes back full, the last message may have been cut,
+and the call fails with `message too long`. In non-blocking mode `:file.read/2` would drop the
+messages that it has when the next one is not there yet. The module `socket` of
+Erlang/OTP waits without that and takes one message at a time. It puts a socket into
+non-blocking mode when it takes it over, which is why expipe uses it only for one that is in
+this mode, and into blocking mode when it closes it, so expipe never closes it: the end of the
+VM does not change the mode.
+
+The type of a socket cannot be found out in the VM without taking it over. The native client
+asks for it and marks a stream with an `s` in `__EXPIPE_STDIN`. Without the mark a socket is
+read as if it had messages, which is right for a stream, too, but limits it to 256 MiB in
+blocking mode. Without the client the VM does not know the mode on macOS either. There it asks
+`lsof`, a part of macOS, which took 25 ms; this happens only if the input is a socket.
+
+An empty message is the end of the input, as in 0.1.0-rc.1 and for every program that calls
+`read(2)`, which returns 0 for it as at the end.
+
+This is about the input. On OTP 26 and 27 the VM puts its standard error into blocking mode,
+so a terminal that is both ends up in this mode, as in 0.1.0-rc.1.
+
+A read of one byte loses nothing if it fails; expipe then asks again every 10 ms. Byte by byte
+takes about 7 seconds for 1 MB. What remains are inputs that become non-blocking while they are
+read: a FIFO on macOS, and a socket, except a stream on macOS with the native client; and on
+macOS a FIFO in this mode in a build without the client. There the call can fail with `resource
+temporarily unavailable` ([known
+limitation](TROUBLESHOOTING.md#one-shot-calls-and-large-input)). A one-shot
+call never computes with a part of the input. A warm call does in one case: the client reads at
+most 64 KiB at a time, so it [cuts a longer message of a
+socket](TROUBLESHOOTING.md#a-long-message-from-a-socket-is-cut). On Linux a FIFO is opened for writing as well for a moment, because to open it
+for reading waits for a writer if there is none any more.
+
+A launcher of 0.1.0-rc.1 passes the input as standard input. For it `Expipe.Input` still reads
+the standard IO server in latin1 binary mode, which on the BEAM means "bytes unchanged", and
+then switches the device to unicode for the output.
+
 `Expipe.Render` prints valid UTF-8 strings as plain text (newline appended
 only when missing) and everything else with `inspect/2` (pretty, width 80, no
 limits, no colors, integer lists as lists, `safe: false`). With `safe: false`

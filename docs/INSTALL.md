@@ -123,7 +123,10 @@ The plugin then uses `bin/expipe` next to it, unless `EXPIPE_BIN` is set or ther
 `expipe` on `PATH`, for example an installed one: these
 [come first](#which-cli-the-plugin-uses). A plugin manager that sources
 `expipe.plugin.zsh` from a cloned repository should behave the same, provided
-`make build` was run in that directory; no plugin manager was tested.
+`make build` was run in that directory. That was not tested with a clone made by a plugin
+manager; what was tested with antidote and zinit is in
+[COMPATIBILITY.md](COMPATIBILITY.md#plugin-managers-and-history-tools). Do not let it load
+expipe deferred.
 
 ## Which CLI the plugin uses
 
@@ -157,15 +160,12 @@ brings you back. In a shell that has loaded the installed plugin, `source` would
 do nothing. To use such a shell, run `expipe-zsh unload` in it before the last three
 lines; that also stops its resident runtime.
 
-**A running runtime does not follow a switch to another build.** If `EXPIPE_BIN` or `PATH`
-selects another CLI while the resident runtime of the shell is running, that runtime goes
-on answering with the build it was started from
-(a [known limitation](TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)).
-`expipe-zsh status` already shows the new CLI and does not mention this.
-`"$EXPIPE_BIN" --runtime status` (or `expipe --runtime status`) shows what is running in the
-line `version=`. End it with `--runtime stop` in place of `--runtime status`; the next call
-starts the selected build. A change in place, by `make build` or `make install`,
-[needs no stop](#shells-that-are-open). For history entries that name the other CLI, see
+**A running runtime follows a switch to another build.** If `EXPIPE_BIN` or `PATH`
+selects another CLI while the resident runtime of the shell is running, the next call runs
+one-shot with the selected build and ends the old runtime; the call after it starts a new one.
+`expipe-zsh status` shows both versions, and a warning as long as the runtime would refuse the
+next call. [Details and exceptions](TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running).
+For history entries that name the other CLI, see
 [History](USAGE.md#history).
 
 ## Homebrew
@@ -176,10 +176,9 @@ brew install patsch1/expipe/expipe
 
 This adds the tap [patsch1/homebrew-expipe](https://github.com/patsch1/homebrew-expipe) and
 builds expipe from the source of the release. Homebrew 6.0 or newer loads a formula that is
-not one of its own only if you trust it. With the full name, as above, it asks `[y/n]` in a
-terminal, and the answer holds for this formula only. The short `brew install expipe` after
-`brew tap patsch1/expipe` is refused, with a hint to `brew trust`. If Homebrew cannot find
-the tap, it is not published yet: install [from source](#install).
+not one of its own only if you [trust it](#look-at-the-plan-first). With the full name, as
+above, it asks `[y/n]` in a terminal, and the answer holds for this formula only. The short
+`brew install expipe` after `brew tap patsch1/expipe` is refused, with a hint to `brew trust`.
 
 Then add the line that `brew` prints under "Caveats" to `~/.zshrc`, and open a new shell.
 `brew info patsch1/expipe/expipe` prints it again. The caveats also say what to do without a
@@ -200,8 +199,49 @@ Take this path and not one with `Cellar` in it, which the next upgrade removes.
 - **Not both.** An `expipe` in `~/.local/bin` and one from Homebrew do not disturb each
   other, but [only one of them is used](#which-cli-the-plugin-uses).
 
+### Look at the plan first
+
+`brew install --dry-run patsch1/expipe/expipe` alone does not work. While the tap is not
+added, it ends with `This command requires the tap patsch1/expipe. If you trust this tap, tap
+it explicitly and then try again`. After `brew tap` it is refused until the formula is
+trusted: `Refusing to load formula patsch1/expipe/expipe from untrusted tap patsch1/expipe`.
+These three commands print the plan and install nothing:
+
+```sh
+brew tap patsch1/expipe
+brew trust --formula patsch1/expipe/expipe
+brew install --dry-run patsch1/expipe/expipe
+```
+
+They were run on 2026-12-30 with Homebrew 7.0.24 in a Linux container (arm64); on macOS only
+the first refusal was seen.
+
+**What the trust decision is about.** A formula is a Ruby program. Homebrew runs it with your
+rights, also only to read it, as for a dry run. Homebrew's maintainers have not reviewed the
+formulas in other people's taps, so it asks you. You decide whether you trust the owner of
+[the tap](https://github.com/patsch1/homebrew-expipe), now and for later versions of the
+formula. To decide, read
+[the formula](https://github.com/patsch1/homebrew-expipe/blob/main/Formula/expipe.rb), which
+is short.
+
+- `y` at the question of `brew install patsch1/expipe/expipe`, and `brew trust --formula`,
+  cover this one formula. `brew trust patsch1/expipe` would cover everything that the tap has
+  or will have; expipe does not need that.
+- In a script, without a terminal, `brew install` with the full name does not ask.
+- **To take the trust back** after a look at the plan, without an installation:
+
+  ```sh
+  brew untrust --formula patsch1/expipe/expipe
+  brew untap patsch1/expipe
+  ```
+
+  `brew untap` alone keeps the trust: after the next `brew tap patsch1/expipe` Homebrew would
+  load the formula without a question. If expipe was installed, `brew uninstall expipe` removes
+  the trust by itself. `brew trust` lists what is trusted. Seen on 2026-12-31 with Homebrew
+  7.0.24 in a Linux container (arm64).
+
 What was tested, on which systems, and what was not, is recorded in
-[packaging/homebrew](../packaging/homebrew/README.md). The file `expipe.rb` there is a
+[packaging/homebrew](../packaging/homebrew/README.md#what-was-verified). The file `expipe.rb` there is a
 template and cannot be installed; the formula made from it is in the tap.
 
 ## Upgrade
@@ -278,11 +318,10 @@ own, and the one after it starts a new runtime. A call that is running at that m
 overwritten in place, for example with `cp`, and a second change within the same second as
 the last one before the runtime started. Run `expipe --runtime stop` after these.
 
-If the old version stays in place next to the new one, as some package and version managers
-leave it, the runtime goes on with it, which works. After such an upgrade of expipe,
-`expipe --version` still prints the old version and `expipe --one-shot --version` the new
-one. `expipe --runtime stop` in that shell ends the runtime, and the next call starts the
-new version.
+If the old version of expipe stays in place next to the new one, as some package and version
+managers leave it, the runtime also gives way to the new one: it answers only calls of its own
+build. If the old version of Elixir or Erlang stays in place, the runtime goes on with it, which
+works; `expipe --runtime stop` ends it.
 
 ### From the native client to a one-shot-only build
 
@@ -329,7 +368,8 @@ brew untap patsch1/expipe
 
 By default the first one also removes packages that were only installed for expipe, such as
 Elixir and Erlang; an Elixir that you installed yourself with `brew install elixir` stays. To
-keep them all, run `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall expipe`.
+keep them all, run `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall expipe`. It also ends the
+[trust](#look-at-the-plan-first) in the formula, which `brew untap` does not.
 
 Three things can remain:
 
@@ -367,20 +407,22 @@ key: §
 cli: /path/to/expipe/bin/expipe
 elixir: <elixir-dir>/elixir
 accept-line: user:_expipe_accept
-session: /path/to/runtime-dir/expipe-UID/PID-6181240e.sock
+display: command
+cli version: 0.1.0-rc.2.dev
+session: /path/to/runtime-dir/expipe-UID/PID-85294e6d.sock
 runtime: not running
 demo% printf 'web\ndb\nweb\n' | '/path/to/expipe/bin/expipe' '|>' 'lines() |> Enum.frequencies()'
 %{"db" => 1, "web" => 2}
 demo% printf 'web\ndb\nweb\n' | '/path/to/expipe/bin/expipe' '|>' 'lines() |> Enum.frequencies() |> map_size()'
 2
 demo% expipe-zsh status | tail -n 2
-session: /path/to/runtime-dir/expipe-UID/PID-6181240e.sock
-runtime: running, process 13241, 2 calls
+session: /path/to/runtime-dir/expipe-UID/PID-85294e6d.sock
+runtime: running, process 31831, 2 calls
 ```
 
 The second command was recalled with Up and extended. `make smoke` runs a
 longer scripted session against a temporary install; its transcript is in
 [docs/ACCEPTANCE.md](ACCEPTANCE.md#clean-session-smoke-test).
 
-No § key on your keyboard? Run `expipe-zsh key '^Xp'` (Ctrl+X, then p), or
+No § key on your keyboard? Choose a key with `expipe-zsh key`, or
 just type ` |> `. [More about keys](USAGE.md#another-key).

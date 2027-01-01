@@ -47,6 +47,7 @@
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
+#include <sys/select.h>
 #endif
 
 #ifndef PATH_MAX
@@ -66,12 +67,12 @@
 extern char **environ;
 
 enum {
-    PROTOCOL = 2,
+    PROTOCOL = 3,
     MAX_PAYLOAD = EXPIPE_MAX_PAYLOAD,
     MAX_DATA = 64 * 1024, /* of a D frame */
     MAX_INFO = 32 * 1024, /* of an I frame; far above its real size */
     HEADER = 5,           /* length and type */
-    CONTROL_FRAME = HEADER + 4 /* S and T: magic and version */
+    CONTROL_FRAME = HEADER + 4 /* S, T and U: magic and version */
 };
 
 enum {
@@ -82,6 +83,8 @@ enum {
     START_MAX_S = 3600,
     COOLDOWN_S = 60,      /* after a failed start, calls do not try again */
     START_ID = 64,        /* room for the id of a start */
+    BUILD_ID = 80,        /* room for the id of a build */
+    START_TRIES = 3,      /* of `--runtime start`, if others start theirs */
     RETRY_MS = 2,         /* between two connection attempts */
     STALE_TRIES = 5,      /* refused connections before a socket is stale */
     STALE_RETRY_MS = 10
@@ -258,6 +261,108 @@ static bool find_launcher(const char *argv0, const char *name,
     return false;
 }
 
+/* The launcher gives the VM another standard input and passes the caller's on a
+ * descriptor of its own. sh can only name 3 to 9, and the caller can have opened all
+ * of them, so the client makes the duplicate, above 9. __EXPIPE_STDIN tells its
+ * number and the process, which stays the same: so the launcher can tell it from a
+ * value that somebody has inherited. Two things that the VM cannot find out
+ * everywhere follow: "+" if the input is in non-blocking mode, "s" if it is a stream
+ * socket, which has no messages. Without a duplicate (stdin closed, no number left)
+ * the launcher does what it does without a client. */
+static void pass_stdin(void)
+{
+    char value[64];
+    int type = 0;
+    socklen_t size = sizeof type;
+    int flags = fcntl(STDIN_FILENO, F_GETFL);
+    int fd = fcntl(STDIN_FILENO, F_DUPFD, 10);
+
+    (void)unsetenv("__EXPIPE_STDIN");
+    if (fd == -1)
+        return;
+    (void)snprintf(value, sizeof value, "%ld:%d%s%s", (long)getpid(), fd,
+                   flags != -1 && (flags & O_NONBLOCK) != 0 ? "+" : "",
+                   getsockopt(STDIN_FILENO, SOL_SOCKET, SO_TYPE, &type, &size) == 0 &&
+                   type == SOCK_STREAM ? "s" : "");
+    if (setenv("__EXPIPE_STDIN", value, 1) != 0)
+        (void)close(fd);
+}
+
+/* The file of the running executable, without resolving its path. */
+static bool executable_stat(struct stat *st)
+{
+#if defined(__APPLE__)
+    char raw[PATH_MAX];
+    uint32_t size = sizeof raw;
+
+    return _NSGetExecutablePath(raw, &size) == 0 && stat(raw, st) == 0;
+#elif defined(__linux__)
+    return stat("/proc/self/exe", st) == 0;
+#else
+    (void)st;
+    return false;
+#endif
+}
+
+static bool is_set(const char *name)
+{
+    const char *value = getenv(name);
+
+    return value != NULL && value[0] != '\0';
+}
+
+/* Which build of expipe this client belongs to: device, inode and status
+ * change time of its own file, which every build has for itself and which are
+ * the same through every symlink. The time is there because the number of a
+ * deleted file is given to a new one; unlike the modification time it cannot
+ * be set. This is part of each call, so it is one stat. Two cases need more:
+ * a file with several hard links, because a package manager may have joined
+ * equal clients of two builds, and variables that select other code. Then it
+ * is the directory with the compiled code that the launchers would run, or
+ * the launchers' own if there is none. New code beside the same client is
+ * noticed by the runtime itself. The empty id is that of no runtime. */
+static const char *build_id(const char *argv0)
+{
+    static const char *const places[] = { "/../ebin",
+                                          "/../_build/prod/lib/expipe/ebin",
+                                          "" };
+    static char id[BUILD_ID];
+    char launcher[PATH_MAX], libexec[PATH_MAX], dir[PATH_MAX];
+    struct stat st;
+    const struct timespec *changed;
+    bool found = false;
+    size_t i;
+    int n;
+
+    if (is_set("EXPIPE_EBIN")) {
+        found = stat(getenv("EXPIPE_EBIN"), &st) == 0;
+    } else if (!is_set("EXPIPE_LIBEXEC") && executable_stat(&st) &&
+               st.st_nlink == 1) {
+        found = true;
+    } else if (find_launcher(argv0, "expipe-runtime", launcher) &&
+               realpath(launcher, libexec) != NULL) {
+        *strrchr(libexec, '/') = '\0';
+        for (i = 0; !found && i < sizeof places / sizeof places[0]; i++) {
+            n = snprintf(dir, sizeof dir, "%s%s", libexec, places[i]);
+            found = n > 0 && (size_t)n < sizeof dir && stat(dir, &st) == 0;
+        }
+    }
+    id[0] = '\0';
+    if (!found)
+        return id;
+#if defined(__APPLE__)
+    changed = &st.st_ctimespec;
+#else
+    changed = &st.st_ctim;
+#endif
+    (void)snprintf(id, sizeof id, "%llx-%llx-%llx-%lx",
+                   (unsigned long long)st.st_dev,
+                   (unsigned long long)st.st_ino,
+                   (unsigned long long)changed->tv_sec,
+                   (unsigned long)changed->tv_nsec);
+    return id;
+}
+
 /* Replaces this process with the one-shot launcher. ARGV[0] is overwritten;
  * the arguments after it are passed on unchanged. */
 static int one_shot(const char *argv0, char **argv)
@@ -271,6 +376,7 @@ static int one_shot(const char *argv0, char **argv)
                     "run 'make build' or install expipe again\n", stderr);
         return EXIT_NOT_FOUND;
     }
+    pass_stdin();
     restore_sigpipe();
     argv[0] = launcher;
     (void)execv(launcher, argv);
@@ -555,7 +661,8 @@ static void drop_descriptors(void)
     }
 }
 
-static pid_t spawn_runtime(char *launcher, char *path, const char *id)
+static pid_t spawn_runtime(char *launcher, char *path, const char *id,
+                           const char *build)
 {
     static char start[] = "start";
     char *const args[] = { launcher, start, path, NULL };
@@ -566,7 +673,8 @@ static pid_t spawn_runtime(char *launcher, char *path, const char *id)
         (void)setsid();
         drop_descriptors();
         restore_sigpipe();
-        if (setenv("EXPIPE_START_ID", id, 1) == 0)
+        if (setenv("EXPIPE_START_ID", id, 1) == 0 &&
+            setenv("EXPIPE_START_BUILD", build, 1) == 0)
             (void)execv(launcher, args);
         _exit(EXIT_NOT_FOUND);
     }
@@ -677,7 +785,7 @@ static bool start_runtime(const char *argv0, const char *path, bool asked)
         goto done;
     }
     memcpy(socket_name, path, strlen(path) + 1);
-    pid = spawn_runtime(launcher, socket_name, id);
+    pid = spawn_runtime(launcher, socket_name, id, build_id(argv0));
     if (pid < 0) {
         because("fork: %s", strerror(errno));
         result = UNUSABLE;
@@ -872,7 +980,8 @@ static bool is_variable(const char *entry)
 }
 
 /* The Q frame for ARGS, in memory from malloc. NULL if there is none. */
-static unsigned char *build_request(char **args, size_t *frame_size)
+static unsigned char *build_request(const char *build, char **args,
+                                    size_t *frame_size)
 {
     char cwd[PATH_MAX];
     unsigned char *frame, *to;
@@ -885,7 +994,7 @@ static unsigned char *build_request(char **args, size_t *frame_size)
         because("the working directory has no path");
         return NULL;
     }
-    fits = grow(&total, 4 + strlen(cwd));
+    fits = grow(&total, 4 + strlen(build)) && grow(&total, 4 + strlen(cwd));
     for (i = 0; fits && args[i] != NULL; i++, argc++)
         fits = grow(&total, 4) && grow(&total, strlen(args[i]));
     for (i = 0; fits && environ != NULL && environ[i] != NULL; i++)
@@ -904,7 +1013,8 @@ static unsigned char *build_request(char **args, size_t *frame_size)
     }
     put_header(frame, 'Q', total);
     put_magic(frame + HEADER);
-    to = put_bytes(frame + HEADER + 4, cwd);
+    to = put_bytes(frame + HEADER + 4, build);
+    to = put_bytes(to, cwd);
     put32(to, argc);
     to += 4;
     for (i = 0; i < argc; i++)
@@ -930,6 +1040,40 @@ static int lost(bool sent_end, bool consumed)
         : "expipe: resident runtime lost before the expression ran; "
           "no input was consumed, not retried\n", stderr);
     return EXIT_LOST;
+}
+
+/* Waits until one of the three is ready, P[1] being stdin. On macOS poll does
+ * not tell that all writers of a named pipe have gone; it would wait for good.
+ * select does. Pipes without a name, which have no device, are not concerned.
+ * While stdin is waited for, only the socket is as well, and only for reading.
+ * A descriptor too large for select needs a caller that has a thousand open. */
+static int wait_ready(struct pollfd p[3])
+{
+#if defined(__APPLE__)
+    static int named = -1;
+
+    if (p[1].fd >= 0 && named < 0) {
+        struct stat st;
+
+        named = fstat(p[1].fd, &st) == 0 && S_ISFIFO(st.st_mode) &&
+                st.st_dev != 0;
+    }
+    if (p[1].fd >= 0 && named == 1 && p[0].fd < FD_SETSIZE) {
+        fd_set ready;
+        int count;
+
+        FD_ZERO(&ready);
+        FD_SET(p[1].fd, &ready);
+        FD_SET(p[0].fd, &ready);
+        count = select(p[0].fd + 1, &ready, NULL, NULL, NULL);
+        if (count > 0) {
+            p[0].revents = FD_ISSET(p[0].fd, &ready) ? POLLIN : 0;
+            p[1].revents = FD_ISSET(p[1].fd, &ready) ? POLLIN : 0;
+        }
+        return count;
+    }
+#endif
+    return poll(p, 3, -1);
 }
 
 /* After A: writes the runtime's output to stdout and stderr and, once the
@@ -997,7 +1141,7 @@ static int relay(const unsigned char *data, size_t left)
             p[1].fd = STDIN_FILENO;
             p[1].events = POLLIN;
         }
-        if (poll(p, 3, -1) < 0) {
+        if (wait_ready(p) < 0) {
             if (errno == EINTR)
                 continue;
             (void)fprintf(stderr, "expipe: poll: %s\n", strerror(errno));
@@ -1055,6 +1199,122 @@ static int relay(const unsigned char *data, size_t left)
     }
 }
 
+/* Whether the info block of SIZE bytes has a line that begins with TEXT and,
+ * if WHOLE, ends there. */
+static bool info_line(size_t size, const char *text, bool whole)
+{
+    const char *at = (const char *)conn.in + conn.pos, *end = at + size, *stop;
+    size_t length = strlen(text);
+
+    for (; at < end; at = stop + 1) {
+        stop = memchr(at, '\n', (size_t)(end - at));
+        if (stop == NULL)
+            stop = end;
+        if ((size_t)(stop - at) >= length && memcmp(at, text, length) == 0 &&
+            (!whole || (size_t)(stop - at) == length))
+            return true;
+        if (stop == end)
+            break;
+    }
+    return false;
+}
+
+static bool info_has(size_t size, const char *line)
+{
+    return info_line(size, line, true);
+}
+
+static bool same_protocol(size_t size)
+{
+    char ours[24];
+
+    (void)snprintf(ours, sizeof ours, "protocol=%d", (int)PROTOCOL);
+    return info_has(size, ours);
+}
+
+/* Why the runtime with this info block would refuse a call of a client of
+ * BUILD, in one word, also if it had nothing else to do; "no" if it would not.
+ * One that names no build takes calls of any. */
+static const char *refusal(size_t size, const char *build)
+{
+    char ours[sizeof "build=" + BUILD_ID];
+
+    if (!same_protocol(size))
+        return "protocol";
+    if (info_has(size, "stopping=1"))
+        return "stopping";
+    (void)snprintf(ours, sizeof ours, "build=%s", build);
+    if (!info_has(size, ours) && info_line(size, "build=", false))
+        return "build";
+    return info_has(size, "code_changed=1") ? "code" : "no";
+}
+
+/* Ends the runtime if no call uses it. *BUSY tells that one does. A call can
+ * begin after the status said that there is none, and a T would cut it off if
+ * it waits for a file. So the runtime decides, in one step, with U. One of
+ * VERSION_2 does not know U. There a request of ours takes the slot first, and
+ * the runtime is told to stop while we hold it. It asks for the input of that
+ * request and does not get it, so nothing is evaluated. */
+static bool end_idle(const char *path, bool version_2, long long ms, bool *busy)
+{
+    static const unsigned char take[] = {
+        0, 0, 0, 39, 'Q', 'X', 'P', 0, 2,
+        0, 0, 0, 1, '/',                                    /* directory */
+        0, 0, 0, 2, 0, 0, 0, 2, '-', '-',                   /* arguments */
+        0, 0, 0, 11, 'b', 'y', 't', 'e', '_', 's', 'i', 'z', 'e', '(', ')',
+        0, 0, 0, 0                                          /* environment */
+    };
+    unsigned char ask[CONTROL_FRAME];
+    const unsigned char *data = version_2 ? take : ask;
+    size_t left = version_2 ? sizeof take : sizeof ask, size;
+    char type = 0;
+    bool ended;
+    int held;
+
+    *busy = false;
+    if (try_connect(path) != CONNECTED)
+        return true; /* gone since, or start_runtime tells why not */
+    put_header(ask, 'U', sizeof ask - HEADER);
+    put_magic(ask + HEADER);
+    if (!exchange(&data, &left, ms, &type, &size))
+        return false;
+    if (type == 'N') {
+        because("the runtime refused to end");
+        *busy = size > 0 && wait_payload(1, ms) && conn.in[conn.pos] == 2;
+        return false;
+    }
+    if (!version_2)
+        return type == 'I';
+    if (type != 'A') {
+        because("the runtime sent an unexpected reply");
+        return false;
+    }
+    held = conn.fd;
+    conn.fd = -1;
+    ended = try_connect(path) == CONNECTED && control('T', ms, &size);
+    disconnect();
+    (void)close(held);
+    return ended;
+}
+
+/* Stops a runtime of another protocol version, so that the next call starts
+ * ours. Not while it evaluates: see end_idle(). Not if another call has
+ * replaced it since. */
+static void retire(const char *path)
+{
+    size_t size;
+    bool stop, version_2, busy;
+
+    if (path == NULL || try_connect(path) != CONNECTED ||
+        !control('S', REPLACE_MS, &size))
+        return;
+    stop = !info_has(size, "busy=1") && !same_protocol(size);
+    version_2 = info_has(size, "protocol=2");
+    disconnect();
+    if (stop)
+        (void)end_idle(path, version_2, REPLACE_MS, &busy);
+}
+
 /* The runtime said N. Names the reason; its text is shown only to people who
  * asked for it, and without control characters. */
 static void refused(size_t size)
@@ -1078,14 +1338,11 @@ static void refused(size_t size)
     message[length] = '\0';
     because("the runtime refused the request (code %d): %s", code, message);
     if (code == 1) {
-        /* Another version. Stop it, so that the next call starts ours. */
         char kept[sizeof why];
-        const char *path = getenv("EXPIPE_SOCKET");
 
         memcpy(kept, why, sizeof kept);
         disconnect();
-        if (path != NULL && try_connect(path) == CONNECTED)
-            (void)control('T', REPLACE_MS, &size);
+        retire(getenv("EXPIPE_SOCKET"));
         memcpy(why, kept, sizeof why);
     }
 }
@@ -1134,7 +1391,7 @@ static bool evaluate(const char *argv0, char **args, int *status)
     char type = 0;
     bool accepted = false;
 
-    request = build_request(args, &left);
+    request = build_request(build_id(argv0), args, &left);
     if (request == NULL)
         return false;
     data = request;
@@ -1159,7 +1416,8 @@ static bool evaluate(const char *argv0, char **args, int *status)
 
 /* ---- --runtime status, start, stop ---- */
 
-static int runtime_status(const char *path)
+/* The info block, and a line of the client: whether a call would be refused. */
+static int runtime_status(const char *argv0, const char *path)
 {
     size_t size;
 
@@ -1174,6 +1432,7 @@ static int runtime_status(const char *path)
         return 1;
     }
     if (fwrite(conn.in + conn.pos, 1, size, stdout) != size ||
+        printf("refuses=%s\n", refusal(size, build_id(argv0))) < 0 ||
         fflush(stdout) != 0) {
         (void)fputs("expipe: cannot write to standard output\n", stderr);
         return 1;
@@ -1181,16 +1440,44 @@ static int runtime_status(const char *path)
     return 0;
 }
 
+/* Success means that a runtime is there which takes calls of this client, one
+ * at a time. So one that would refuse them is replaced, unless it evaluates;
+ * see retire(). */
 static int runtime_start(const char *argv0, const char *path)
 {
-    enum attempt result = try_connect(path);
+    const char *build = build_id(argv0);
+    size_t size;
+    int tries;
 
-    if (result == CONNECTED) {
-        clear_failure(path);
-        return 0;
+    for (tries = 0; tries < START_TRIES; tries++) {
+        enum attempt result = try_connect(path);
+        const char *refuses;
+        bool version_2, busy;
+
+        if (result == UNUSABLE ||
+            (result != CONNECTED && !start_runtime(argv0, path, true)) ||
+            !control('S', start_timeout_ms(), &size))
+            break;
+        refuses = refusal(size, build);
+        if (strcmp(refuses, "no") == 0) {
+            clear_failure(path);
+            return 0;
+        }
+        busy = info_has(size, "busy=1");
+        version_2 = info_has(size, "protocol=2");
+        disconnect();
+        if (busy || !end_idle(path, version_2, REPLY_MS, &busy)) {
+            if (busy)
+                because("one %s is evaluating a call",
+                        strcmp(refuses, "code") == 0 ? "whose code was changed"
+                        : strcmp(refuses, "stopping") == 0
+                            ? "that is ending"
+                            : "of another build");
+            break;
+        }
+        disconnect();
+        because("it was replaced again and again");
     }
-    if (result != UNUSABLE && start_runtime(argv0, path, true))
-        return 0;
     (void)fprintf(stderr, "expipe: cannot start the resident runtime: %s\n",
                   why);
     return 1;
@@ -1272,7 +1559,7 @@ static int manage(const char *argv0, char **args)
         return 1;
     }
     if (strcmp(command, "status") == 0)
-        return runtime_status(path);
+        return runtime_status(argv0, path);
     if (strcmp(command, "start") == 0)
         return runtime_start(argv0, path);
     return runtime_stop(path);
@@ -1290,7 +1577,9 @@ int main(int argc, char **argv)
         return manage(argv0, argv + 2);
     if (argc > 1 && strcmp(argv[1], "--one-shot") == 0) {
         because("--one-shot was given");
-        return one_shot(argv0, argv + 1);
+        /* The launcher takes the option away, here as without a client. If both
+         * did, a second one would be lost. */
+        return one_shot(argv0, argv);
     }
     if (runtime_allowed() && evaluate(argv0, argv + 1, &status))
         return status;

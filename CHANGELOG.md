@@ -6,6 +6,125 @@ have no dates: the date of a release is the date of its tag, listed on the
 [releases page](https://github.com/patsch1/expipe/releases). The project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `EXPIPE_DISPLAY=typed`, above the line that loads the plugin, keeps the line on the screen after
+  Enter as it was typed, with ` |> `, also with transient prompts; `expipe-zsh display typed`
+  does it for the current shell ([details](docs/USAGE.md#what-the-screen-shows),
+  [#6](https://github.com/patsch1/expipe/issues/6)). The default stays: the screen shows the
+  generated command. The history and the command that runs are the same with both. With `typed`,
+  other plugins' `zle-line-finish` hooks see the typed line
+  ([details](docs/COMPATIBILITY.md#limitations)). `expipe-zsh display` and `expipe-zsh status`
+  say which one is in use.
+- Two widgets, `expipe-history-search-backward` and `expipe-history-search-forward`, search the
+  history for a part of the line as it was typed, such as `|> lines`. They are not bound to a
+  key; `Ctrl+R` is left alone ([how to use them](docs/USAGE.md#search-for-a-typed-line)).
+- A strategy for zsh-autosuggestions, `ZSH_AUTOSUGGEST_STRATEGY=(expipe history)`, suggests
+  ` |> ` lines as they were typed.
+- `expipe-zsh key` without an argument lets you choose the key by pressing it. It works at
+  once, and the command prints the line for `~/.zshrc`. Ctrl+C changes nothing, and no pasted
+  line runs
+  ([details](docs/USAGE.md#another-key), [#7](https://github.com/patsch1/expipe/issues/7)).
+- `expipe-zsh status` says so when `EXPIPE_KEY` or `EXPIPE_DISPLAY` was set too late to have an
+  effect.
+- The compatibility tests now cover the plugin managers antidote and zinit with deferred
+  loading, fzf, Atuin, zsh-history-substring-search and zsh-autocomplete. What to expect with
+  them, and why expipe itself should not be deferred, is in
+  [COMPATIBILITY.md](docs/COMPATIBILITY.md#plugin-managers-and-history-tools).
+- `expipe --check EXPRESSION` for scripts and CI: the exit status is 3 if the result is `false`
+  or `nil`. The result is printed as before, and errors keep their statuses
+  ([#8](https://github.com/patsch1/expipe/issues/8),
+  [details](docs/USAGE.md#checks-in-scripts-and-ci)).
+- After an error of `json()`, a second line says what the input looks like where that is
+  clear: empty, an HTML page, text, one JSON document per line, or several documents. It
+  quotes nothing of the input
+  ([#11](https://github.com/patsch1/expipe/issues/11),
+  [details](docs/TROUBLESHOOTING.md#troubleshooting)).
+- A hint for a misspelled helper: `line()` is followed by `did you mean lines()?`.
+- `expipe-zsh status` shows the version of the CLI and of the resident runtime, and a warning
+  with the command to run if the runtime would refuse the next call. The last two lines are still
+  `session:` and `runtime:` ([#9](https://github.com/patsch1/expipe/issues/9)).
+- [How to look at the plan](docs/INSTALL.md#look-at-the-plan-first) of an installation with
+  Homebrew before it installs anything, and what its question about trust means.
+
+### Changed
+
+- `expipe-zsh unload` waits for the next prompt if a hook or a trap calls it while a line is
+  being accepted.
+- `expipe-zsh key KEY` names the widget or macro that the key was bound to. Loading the plugin
+  still prints nothing.
+- The hint that everything after `|>` is Elixir also comes after `&& COMMAND`, `|| COMMAND`,
+  `; COMMAND`, `> out &` and `> README.md`. It names the path of the command if `expipe` is
+  not on `PATH`, and after `| COMMAND` the compiler's long explanation no longer stands in
+  front of it ([details](docs/TROUBLESHOOTING.md#troubleshooting)).
+- `dbg()` shows the input as `input` instead of an internal name.
+- One-shot calls, which scripts use, read large input much faster: a call with 21 MB took 0.29
+  seconds instead of 4.2 (median, Apple M1 Pro, macOS, OTP 29). A call with small input takes
+  a few milliseconds (1 to 2 %) longer, about 1 ms of it for the handling of SIGTERM below
+  ([#10](https://github.com/patsch1/expipe/issues/10),
+  [figures](docs/USAGE.md#larger-input)). While an expression runs, the standard input of
+  the VM is now empty, as in the resident runtime.
+- A launcher and compiled code of different versions, for example with an old `EXPIPE_EBIN`,
+  are refused with status 127 if the code would not find the input.
+- In a build without the native client, a one-shot call that needs input is refused if the
+  caller has all of the descriptors 3 to 9 open. A named pipe in non-blocking mode on macOS is
+  read slowly, and the call can fail if another program sets a socket or a named pipe to this
+  mode while it is read ([details](docs/TROUBLESHOOTING.md#one-shot-calls-and-large-input)).
+- The generator of the Homebrew tap also writes the workflow that installs and tests expipe
+  from the tap. A file that was changed in the tap stays, and a workflow file that was deleted
+  there stays away, unless `--update-texts` asks for the ones of this repository.
+
+### Fixed
+
+- A key that was bound to a widget whose name needs quotes, such as `custom widget`, gets that
+  widget back when the key of expipe is changed, switched off or unloaded. Before, it was bound to
+  a name with the quotes in it, which does not exist.
+- Zsh could crash at the next prompt if a widget had been deleted (`zle -D`) that still had a key.
+  This is an error in Zsh, which expipe set off by the way in which it searched the list of
+  widgets.
+- With zsh-history-substring-search, Up no longer stops at a ` |> ` line.
+- An error of `json()` no longer shows a part of the input. For a wrong escape sequence or a
+  number that is too large, 0.1.0-rc.1 quoted up to 300 characters of it, which could end up
+  in the log of a CI job. The message is now `unexpected sequence at position (byte offset) N`.
+  The same holds for a `JSON.DecodeError` inside an exit reason, a thrown value or another
+  exception, where its field `data`, the decoded text, is not shown either
+  ([#11](https://github.com/patsch1/expipe/issues/11)).
+- `dbg()` no longer writes color codes into a file or a pipe
+  ([details](docs/USAGE.md#look-at-intermediate-values)).
+- On OTP 26 and 27, a one-shot call with a syntax error, or with an expression of Unicode
+  whitespace only, no longer consumes the input that the next program was meant to read
+  ([#1](https://github.com/patsch1/expipe/issues/1)).
+- On OTP 26 and 27, a one-shot call whose stdin is open but not readable reports this
+  instead of hanging. A pipe that is open only for writing is reported on every release.
+- A one-shot call with an expression of Unicode whitespace only, or with a syntax error, ends
+  with status 2 also if stdin is a directory.
+- A one-shot call takes the messages of a datagram or seqpacket socket as its input completely.
+  A message above 1,024 bytes was cut.
+- `--one-shot` given twice is a usage error in every build. With the native client the second
+  one was ignored, and the expression ran.
+- SIGTERM shortly before a one-shot call evaluates its expression ends the call with status
+  143 and without output, and no longer with status 0 and a message of the Erlang VM. This
+  is a part of the start only: earlier, while the VM boots, it still ignores the signal, or,
+  for a few milliseconds, ends with status 0
+  ([#2](https://github.com/patsch1/expipe/issues/2),
+  [details](docs/TROUBLESHOOTING.md#sigterm-while-a-one-shot-call-starts)).
+- When `EXPIPE_BIN`, `PATH` or an upgrade that keeps the old files selects another build of
+  expipe, the resident runtime of the old one no longer goes on answering, also if both have the
+  same version number. The next call runs one-shot with the selected build, and the one after it
+  starts a new runtime. A call that is running is not interrupted
+  ([#9](https://github.com/patsch1/expipe/issues/9),
+  [details](docs/TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)).
+- `expipe --runtime start` no longer reports success for a runtime that does not answer or
+  that would refuse the next call. It replaces an idle one of another build, or whose code on
+  disk was changed, and otherwise exits 1 with the reason ([#9](https://github.com/patsch1/expipe/issues/9)).
+- On macOS a call that the resident runtime serves no longer hangs when its input is a named
+  pipe (`mkfifo`). It took all bytes and never saw the end, in 0.1.0-rc.1 with every named pipe;
+  there `--one-shot` helps. Ordinary pipes and files were not affected, nor was Linux. A pipe
+  that was opened in non-blocking mode and never had a writer
+  [still makes it wait](docs/TROUBLESHOOTING.md#the-resident-runtime).
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

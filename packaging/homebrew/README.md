@@ -8,17 +8,16 @@ itself, and nothing here can be installed with `brew`. The tap is the repository
 brew install patsch1/expipe/expipe
 ```
 
-**Status on 2026-12-30:** the tap is prepared and was tested in a container; it is not
-published. No release archive exists yet, so nothing here names a checksum of one. This text
-is part of the release that it describes, and the tap is published after the tag. The current
-state is in
-[the file on `main`](https://github.com/patsch1/expipe/blob/main/packaging/homebrew/README.md).
+**Status on 2026-12-30:** the tap is
+[published](https://github.com/patsch1/homebrew-expipe), with the formula of 0.1.0-rc.1. A
+workflow in it installs expipe on macOS and Linux after every push.
 
 | File | Purpose |
 | --- | --- |
 | `expipe.rb` | **Template** of the formula. Loading it raises an error on purpose |
 | `tap/README.md` | The README of the tap repository |
-| `make-tap.sh` | Writes the complete tap directory: README, license and formula |
+| `tap/.github/` | The workflow of the tap that installs and tests expipe, and its two scripts |
+| `make-tap.sh` | Writes the complete tap directory: README, license, workflow and formula |
 | `fill-formula.sh` | Writes the formula for a URL, a checksum and a version |
 | `local-formula.sh` | Archives a commit and writes a formula for that local file |
 
@@ -40,19 +39,31 @@ touches a shell startup file; `caveats` prints the line for `~/.zshrc`.
 ## The tap repository
 
 ```text
-README.md              install, upgrade, uninstall, the source line
-LICENSE                a copy of the one of expipe (MIT)
-Formula/expipe.rb      formula of the latest release
+README.md                         install, upgrade, uninstall, the source line
+LICENSE                           a copy of the one of expipe (MIT)
+Formula/expipe.rb                 formula of the latest release
+.github/workflows/install.yml     installs and tests expipe after every push
+.github/scripts/install-test.sh   the steps of that workflow
+.github/scripts/pty-session.py    types into an interactive Zsh, for these steps
 ```
 
 - **The name.** Homebrew maps `patsch1/expipe` to `github.com/patsch1/homebrew-expipe`. The
   tap can have the name of its only formula: the last part of the command is always the
   formula. The short form `brew install expipe` needs the tap and trust first (see below).
-- **Only the README is stored here**, not a formula: it would need an invented address or
-  checksum. The license is copied from the root, so that there is one text.
-- **No CI and no bottles in the tap.** `brew tap-new` would add workflows that build bottles,
-  publish them and look for new versions. One formula that changes with a release, and is
-  tested [by hand](#publish-a-release) before it is pushed, does not need them.
+- **`tap/` holds what does not depend on the version**, and no formula: that would need an
+  invented address or checksum. The license is copied from the root, so that there is one
+  text.
+- **One workflow, no bottles.** The workflow [Install](tap/.github/workflows/install.yml) runs
+  after every push to `main` of the tap, on macOS (Apple silicon) and Linux (x86_64). It
+  installs expipe from the public tap with the command for users, runs `brew test`,
+  `brew style` and `brew audit --strict`, uses the CLI and the plugin, and uninstalls
+  everything. It publishes nothing. `brew tap-new` would add workflows that build bottles,
+  publish them and look for new versions; one formula that changes with a release does not
+  need them.
+- **A limit of the install test.** Its typed part starts a Zsh with the startup files of the
+  system. With Ubuntu's own Zsh these can ask a question first (`compinit`, if others may write to a
+  directory of `fpath`), which takes the first typed key, and the test fails. With
+  `skip_global_compinit=1` in the environment they do not ask.
 
 ## Where make-tap.sh writes
 
@@ -63,7 +74,7 @@ Formula/expipe.rb      formula of the latest release
 - an expipe tap that it wrote earlier, if no change in it would be lost.
 
 It refuses everything else and leaves it as it is. A directory `.git` or a file
-`Formula/expipe.rb` alone proves nothing. **An expipe tap** has all three files, and each is
+`Formula/expipe.rb` alone proves nothing. **An expipe tap** has these three files, and each is
 recognized by its content:
 
 | File | Recognized by |
@@ -73,22 +84,45 @@ recognized by its content:
 | `Formula/expipe.rb` | `class Expipe`, the homepage of expipe, and the line that names `fill-formula.sh` |
 
 Later versions of the script must still find these lines in the taps that are published by
-then, so do not change them. Other files in a tap are not touched.
+then, so do not change them. The files below `.github/` are not needed for that: the script of
+0.1.0-rc.1 did not write them, and a tap that never had them gets them. Other files in a tap,
+such as a second workflow, are not touched.
 
-**No change is lost.** Each of the three files must be exactly what the script writes for the
-values in it, or the same as in the last commit of the tap. If the script refuses a tap for
-this reason, commit the changes or drop them, and run it again. Without a git repository, use
-a new directory. This also happens to a local test tap after a change of the template; delete
-that tap then. The script cannot tell a formula in which only the address, the checksum, the
-version or the revision was edited by hand from one of its own, and replaces it.
+**An adjustment stays.** The formula is always written. `README.md`, `LICENSE` and the files
+below `.github/` are left alone if the last commit of the tap has them with another text than
+this checkout; the script names them in a line that begins with `kept`. It cannot tell a
+change that somebody made in the tap from an older text of its own, so you decide. Compare
+the two, and to take the texts of this checkout run it with `--update-texts`:
+
+```sh
+packaging/homebrew/make-tap.sh release --update-texts DIR "$url" SHA256 "$version"
+```
+
+A file below `.github/` that was deleted with a commit is an adjustment, too: it stays away,
+and the script names it in a line that begins with `left out`. `--update-texts` brings it back.
+The script finds the deletion in the history, so it cannot see it in a shallow clone. Whatever
+the reason is, files that the last commit does not have are named as `added`.
+
+`--update-texts` writes all of these files, and the previous ones are still in the history. So an
+adjustment that should last belongs into `tap/` here. The tap as published for 0.1.0-rc.1 has
+a README that was changed by hand: without the option only its formula changes.
+
+**No change is lost.** Each of the files must be exactly what the script writes for the
+values in it, or the same as in the last commit of the tap; a deletion must be committed, too.
+This also holds with `--update-texts`. If the script refuses a tap for this reason, commit the
+changes or drop them, and run it again. Without a git repository, use a new directory. This also
+happens to a local test tap after a change of the template; delete that tap then. The script
+cannot tell a formula in which only the address, the checksum, the version or the revision was
+edited by hand from one of its own, and replaces it.
 
 **Release and test stay apart.** A local tap is never written into a git repository or into a
 release tap, and a release never into a local test tap.
 
-**Links and the checkout.** The target, `Formula` and the three files must not be symbolic
-links. The target must not be in the checkout of expipe that the script belongs to, except
-below its `tmp/`, which git ignores. A `..` after a symbolic link means what it means to `ls`
-and `cp`: the directory above the one that the link leads to.
+**Links and the checkout.** The target, `Formula`, `.github`, its two directories and the
+files that the script writes must not be symbolic links. The target must not be in the
+checkout of expipe that the script belongs to, except below its `tmp/`, which git ignores. A
+`..` after a symbolic link means what it means to `ls` and `cp`: the directory above the one that
+the link leads to.
 
 **One run at a time.** While the script runs, a lock is next to the target: the empty directory
 `.NAME.make-tap-lock` for a target `NAME`. So the directory above the target must be writable. A
@@ -98,9 +132,10 @@ remove it. Such a run can also leave a directory `.make-tap.*` in the target, wi
 files in it.
 
 The script makes all files in a temporary directory and then moves them into place. If a step
-fails, it puts the previous files back and says so. The three files get the mode 644 and
-`Formula` 755, whatever the umask is. There is no option to skip the checks. The tests are in
-`test/expipe/make_tap_test.exs`.
+fails, it puts the previous files back and says so. The files that it writes get the mode 644
+and their directories 755, whatever the umask is. There is no option to skip the checks. The
+tests are in `test/expipe/make_tap_test.exs`; `test/homebrew/tap-0.1.0-rc.1` is a copy of the
+published tap for them.
 
 **The values.** `fill-formula.sh` refuses a version that is not the one in the file name of the
 address, if there is one, such as 9.9.9 for `v1.2.3.tar.gz`; a version with an empty part, such
@@ -152,10 +187,20 @@ On 2026-12-30, in the documentation ([Taps](https://docs.brew.sh/Taps),
   this one formula, not the tap. In a terminal Homebrew asks first: `Homebrew will trust and
   load this formula. [...] Do you want to proceed with the trust change? [y/n]`; in a script
   it does not ask. *Seen.*
+- `brew install --dry-run patsch1/expipe/expipe` does not add the tap: `This command requires
+  the tap patsch1/expipe. If you trust this tap, tap it explicitly and then try again`. After
+  `brew tap patsch1/expipe` it is refused like the short form in the next entry. After
+  `brew trust --formula patsch1/expipe/expipe` it prints the plan and installs nothing. *Seen*
+  on 2026-12-30 with 7.0.24 in a Linux container (arm64), from the public tap; the first refusal
+  on macOS, too.
+  [The installation page](../../docs/INSTALL.md#look-at-the-plan-first) explains the three
+  commands and the decision to users.
 - After `brew tap patsch1/expipe` alone, `brew install expipe` stops with `Refusing to load
   formula patsch1/expipe/expipe from untrusted tap patsch1/expipe`, and names the command
-  that helps: `brew trust --formula patsch1/expipe/expipe`. `brew untap` removes the trust.
-  *Seen.*
+  that helps: `brew trust --formula patsch1/expipe/expipe`. *Seen.*
+- `brew untap` does not remove the trust. `brew untrust --formula patsch1/expipe/expipe` does,
+  before or after it, and so does `brew uninstall expipe` after an installation. *Seen* on
+  2026-12-31 with 7.0.24 in a Linux container (arm64), with the public tap.
 - Homebrew reads the version `0.1.0-rc.1` from `.../archive/refs/tags/v0.1.0-rc.1.tar.gz`,
   and sorts `0.1.0-rc.1`, `0.1.0-rc.2`, `0.1.0-rc.10`, `0.1.0` in this order. So users of a
   candidate get the final release with `brew upgrade`. *Seen* with `brew ruby`.
@@ -171,8 +216,32 @@ On 2026-12-30, in the documentation ([Taps](https://docs.brew.sh/Taps),
 
 ## What was verified
 
-This record is from the private development of expipe, before the first release. Readers
-cannot inspect the runs themselves. The commands [below](#test-with-a-real-homebrew) repeat
+**From the public tap.** After the first push of the tap, on 2026-12-30, its workflow
+[ran](https://github.com/patsch1/homebrew-expipe/actions/runs/52822376436) on two systems:
+
+| System | Homebrew | Erlang/OTP | Elixir | Result |
+| --- | --- | --- | --- | --- |
+| macOS 26.7, arm64 | 7.0.21 | 29.2 | 1.20.5 | 22 checks passed, 0 failed |
+| Ubuntu 24.04, x86_64 | 7.0.17 | 29.2.1 | 1.20.5 | 22 checks passed, 0 failed |
+
+On both it ran `brew install patsch1/expipe/expipe` with the public tap and the archive of the
+tag, `brew test`, `brew style`, `brew audit --strict`, the CLI, the plugin in an interactive
+Zsh with typed keys (sent through a pseudo-terminal), and the uninstall.
+
+On the same day the maintainer installed 0.1.0-rc.1 by hand on a Mac with Apple silicon in
+daily use, which already had Elixir and Erlang from Homebrew. The tap was added automatically;
+build and installation took 7 seconds; the Zsh integration, a pipeline and the resident runtime
+worked, and so did uninstall and untap.
+
+**The tap from the generator.** On 2026-12-31, in a container of
+`ghcr.io/homebrew/brew:7.0.24` (Ubuntu 24.04, arm64) with `python3` installed in it,
+`make-tap.sh local` wrote a complete tap for a development version, and the test script of that
+tap ran: 21 checks passed, 0 failed. The workflow file itself did not run there. An earlier run
+had failed in two checks, because Homebrew read the version `0.1.0-rc.2` from the name of
+an archive of `0.1.0-rc.2.dev`; since then the formula of a development version names its version.
+
+**Before the release.** The rest of this record is from the private development of expipe.
+Readers cannot inspect these runs. The commands [below](#test-with-a-real-homebrew) repeat
 most of them; they put the tap in place as a plain directory, so they do not show how Homebrew
 adds the tap by itself, nor `brew update`.
 
@@ -227,12 +296,11 @@ another volume). Run the latter with `zsh test/zsh/run.zsh X_install`.
 
 **Not verified:**
 
-- **A real `brew install` on macOS.** It upgrades outdated dependencies, such as `erlang`, and
-  with them what other programs use. So a maintainer should do it on a machine where that is
-  acceptable, with the commands below.
-- Intel Macs, and Linux on x86_64. Nothing in the formula is specific to one platform.
-- The tap on GitHub and the real release archive with its checksum. Neither existed then.
+- Homebrew on an Intel Mac. Nothing in the formula is specific to one platform.
+- Homebrew next to an Elixir from a version manager. Only another `elixir` and `erl` first on
+  `PATH` were tried, in the container.
 - `brew audit --new` and `--online` with a public repository, `--HEAD`, and bottles.
+- `brew upgrade` from one published release to the next: there is only one so far.
 
 ## Test with a real Homebrew
 
@@ -291,8 +359,11 @@ in another terminal, then recall the line with Up and run it again.
 
 ## Publish a release
 
-Each step needs approval. Steps 1 and 2 belong to the release itself. The tap does not
-exist yet, so the steps after them have never been done with a real release.
+Each step needs approval. Steps 1 and 2 belong to the release itself. For 0.1.0-rc.1 the tag
+and a new tap were pushed, and both jobs of the workflow passed before the GitHub release was
+published. **Not verified yet:** the steps in exactly this form, because the script did not write
+the workflow then; the test in step 5 with the files of a release; and the update of a published
+tap, which has only been tried on a copy.
 
 1. The repository `patsch1/expipe` must be public: Homebrew downloads without credentials.
 2. Set the version in `mix.exs`, finish the changelog, tag `vVERSION`, push the tag.
@@ -308,31 +379,39 @@ exist yet, so the steps after them have never been done with a real release.
    ```
 
    An archive uploaded to the GitHub release is an alternative; its bytes are fixed.
-4. Write the content of the tap. For the first release `DIR` is a new directory, later a
-   clone of the tap repository, whose three files are replaced. The clone must have no
-   changes that are not committed ([details](#where-make-tapsh-writes)). `DIR` is outside
-   this checkout, for example `../homebrew-expipe`:
+4. Write the content of the tap. `DIR` is a clone of the tap repository, or a new directory
+   for a tap that does not exist yet. The clone must have no changes that are not committed
+   ([details](#where-make-tapsh-writes)). `DIR` is outside this checkout, for example
+   `../homebrew-expipe`:
 
    ```sh
    packaging/homebrew/make-tap.sh release DIR "$url" SHA256 "$version"
+   git -C DIR status --short
    ```
 
+   If it says that it `kept` files, compare them with the ones in `tap/`. For the first
+   release after 0.1.0-rc.1 this is the README. To take the texts of this checkout, run the
+   command again with `--update-texts` after `release`.
+
 5. Test it on macOS and Linux before it is public. Copy the directory to the place of the
-   tap, and go through the commands [above](#test-with-a-real-homebrew) without the two calls
-   of `make-tap.sh`:
+   tap:
 
    ```sh
    tap=$(brew --repository)/Library/Taps/patsch1/homebrew-expipe
-   mkdir -p "$tap" && cp -R DIR/README.md DIR/LICENSE DIR/Formula "$tap/"
+   mkdir -p "$tap" && cp -R DIR/README.md DIR/LICENSE DIR/Formula DIR/.github "$tap/"
    ```
 
-   Run `brew audit --new patsch1/expipe/expipe` as well, for the first release only.
-   `brew untap patsch1/expipe` at the end removes the copy.
+   Then go through the commands [above](#test-with-a-real-homebrew): "Install and test" without
+   the call of `make-tap.sh`, which would refuse this tap, then "Uninstall", which also removes
+   the copy, and "Nothing is left". Leave out "Upgrade": it needs a second version of the
+   formula, which only the local test tap has. For the first release only, run `brew audit --new
+   patsch1/expipe/expipe` as well.
 
    `fill-formula.sh` writes a `version` line only if the file name in the address is
-   neither `vVERSION.tar.gz` nor `expipe-VERSION.tar.gz`. From these names Homebrew
-   reads the version itself, and `brew audit --strict` rejects the line as redundant.
-6. Commit the three files on the branch `main` and push them to the public repository
+   neither `vVERSION.tar.gz` nor `expipe-VERSION.tar.gz`, or if the version ends in `dev`.
+   From the names of a release Homebrew reads the version itself, and `brew audit --strict`
+   rejects the line as redundant. From `expipe-0.1.0-rc.2.dev.tar.gz` it reads `0.1.0-rc.2`.
+6. Commit the files on the branch `main` and push them to the public repository
    `patsch1/homebrew-expipe`. Each commit publishes a name and an e-mail address. Use an
    address that may be public, such as the noreply address of your GitHub account. The two
    `git config` commands below set the identity in this repository only; a new clone of the tap
@@ -340,7 +419,7 @@ exist yet, so the steps after them have never been done with a real release.
    which often contains an address, too. If that must not be public, also run
    `git config commit.gpgSign false` there.
 
-   For the first release, create the repository. **Not verified yet.** First the commit; the
+   For a tap that does not exist yet, create the repository. First the commit; the
    last command shows the name and the address in it:
 
    ```sh
@@ -348,7 +427,7 @@ exist yet, so the steps after them have never been done with a real release.
    git init -b main
    git config user.name 'NAME'
    git config user.email 'ID+USER@users.noreply.github.com'
-   git add README.md LICENSE Formula
+   git add README.md LICENSE Formula .github
    git commit -m "expipe $version"
    git log --format='%h  %an <%ae>  %cn <%ce>'
    ```
@@ -363,13 +442,32 @@ exist yet, so the steps after them have never been done with a real release.
 
    For a later release `DIR` is a clone, and the two `git config` commands, `git add`,
    `git commit`, the look at the last commit and `git push` are enough.
-7. In a clean account: `brew install patsch1/expipe/expipe`, add the line from the
-   caveats, open a shell, press §. The main README and the release notes name the command
-   already, so do this before the GitHub release is published;
-   [RELEASING.md](../../docs/RELEASING.md#if-the-tap-cannot-be-published) says what to do if
-   it fails. Then correct the status at the top of this file.
+7. Wait for both jobs of the workflow that the push has started. They install the new version
+   from the public tap. The main README and the release notes name the command already, so
+   publish the GitHub release only after both have passed:
 
-**Upgrades.** For a new release repeat steps 2 to 6; users get it with
+   ```sh
+   commit=$(git -C DIR rev-parse HEAD)
+   run=
+   while [ -z "$run" ]; do
+     sleep 5
+     run=$(gh run list -R patsch1/homebrew-expipe --workflow install.yml \
+       --commit "$commit" --limit 1 --json databaseId --jq '.[0].databaseId')
+   done
+   gh run watch "$run" -R patsch1/homebrew-expipe --exit-status
+   ```
+
+   The loop is there because GitHub lists the run only some time after the push. If it does not
+   end within a few minutes, stop it with Ctrl+C: the push has started no run, and the page
+   "Actions" of the tap may say why.
+
+   [RELEASING.md](../../docs/RELEASING.md#if-the-tap-cannot-be-published) says what to do if
+   one fails.
+8. On a machine of your own: `brew install patsch1/expipe/expipe`, add the line from the
+   caveats, open a shell, press §. The workflow sends keys through a pseudo-terminal, which
+   is no test of a real keyboard. Then correct the status at the top of this file.
+
+**Upgrades.** For a new release repeat steps 2 to 8; users get it with
 `brew update && brew upgrade`. For a new formula with the same archive, pass a
 REVISION to `make-tap.sh release`. After a new major version of Erlang or minor version of
 Elixir in Homebrew, publish a revision so that expipe is compiled again; whether the old

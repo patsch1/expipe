@@ -621,9 +621,9 @@ test_C06_ctrl_c_slow_producer() {
   t_tmp; t_session -p "$T/stub:$T/bin:/usr/bin:/bin"
   t_ready_count; local -i n=$REPLY
   t_type $'sleep 30 |> String.upcase()\r'
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while [[ ! -s $T/spy/1.pid ]]; do
-    (( EPOCHREALTIME > deadline )) && t_fail "CLI did not start"
+    (( t_clock() > deadline )) && t_fail "CLI did not start"
     _t_drain 2
   done
   local spypid=$(<$T/spy/1.pid)

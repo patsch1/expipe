@@ -197,10 +197,10 @@ c_result() {  # result line
 # POSTDISPLAY of a new dump -> REPLY
 c_post() { t_buffer; REPLY=$(<$T/ctl/post.$T_DUMPS) }
 c_wait_post() {  # expected: suggestions arrive asynchronously
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while :; do
     c_post; [[ $REPLY == "$1" ]] && return 0
-    (( EPOCHREALTIME > deadline )) && t_fail "suggestion: expected ${(qqqq)1}, got ${(qqqq)REPLY}"
+    (( t_clock() > deadline )) && t_fail "suggestion: expected ${(qqqq)1}, got ${(qqqq)REPLY}"
     _t_drain 5
   done
 }

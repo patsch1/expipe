@@ -238,6 +238,10 @@ needs a git checkout. The network is used only while building the image.
 `scripts/container-test.sh 'make build && make bench'`. To run the sanitizer
 tests there, use `scripts/container-test.sh 'make test-client-sanitize'`.
 
+Where containers run in a virtual machine, as on macOS, its clock can be wrong after the
+computer has slept, and be corrected in the middle of a run. Compare `date -u` in a container
+with that of the computer before a run, and restart the machine if they differ.
+
 The platforms with recorded local runs are listed in
 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md#platform-runs).
 
@@ -467,6 +471,9 @@ Name it `test_ID_what_it_shows`, and run it alone with `zsh test/zsh/run.zsh ID_
   that starts at a known state. `Expipe.ProcessCase.sh/3` gives the real client more
   time to start a runtime than the 5 seconds of the product; a test about that limit
   passes its own `EXPIPE_START_TIMEOUT`.
+- A wait in the Zsh suite takes its limit from `t_clock()`, not from `EPOCHREALTIME` or
+  `SECONDS`, which jump when the clock is set or the computer has slept. `t_clock()` leaves
+  such a jump out, but it is right only in a loop that looks often.
 - No network access in tests. Use synthetic fixtures only; never real logs,
   credentials or API responses.
 - Interactive behavior is tested in a real `zsh -d -i` inside a pseudo-terminal

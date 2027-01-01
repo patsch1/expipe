@@ -34,10 +34,10 @@ _w_info() {
 _w_running() { _w_info || t_fail "no runtime: $1" }
 _w_no_vm()   { _t_vms $T_RT && t_fail "a VM is running: $1"; return 0 }
 _w_until() {  # seconds message command...
-  local -F deadline=$(( EPOCHREALTIME + $1 ))
+  local -F deadline=$(( t_clock() + $1 ))
   local what=$2; shift 2
   until "$@"; do
-    (( EPOCHREALTIME > deadline )) && t_fail "timeout: $what"
+    (( t_clock() > deadline )) && t_fail "timeout: $what"
     _t_drain 2
   done
 }
@@ -285,10 +285,10 @@ test_W06_real_ctrl_c() {
     t_type "$line"$'\r'
     if [[ $line == printf* ]]; then _w_until 20 "the expression runs" test -e $T/work/running
     else t_settle 0.5; fi
-    t0=$EPOCHREALTIME
+    t0=$(( t_clock() ))
     t_type $'\C-C'
     t_wait_ready $(( n + 1 ))
-    (( EPOCHREALTIME - t0 < 1.5 )) || t_fail "prompt returned after $(( EPOCHREALTIME - t0 ))s"
+    (( t_clock() - t0 < 1.5 )) || t_fail "prompt returned after $(( t_clock() - t0 ))s"
     t_last_status; [[ $REPLY == 130\|* ]] || t_fail "status after ^C: $REPLY"
     _w_run 'printf next |> String.upcase()' $'NEXT\n'
     t_type $'\e[A\e[A'; t_expect_buffer "$line"; t_type $'\e>\C-U'
@@ -306,14 +306,14 @@ test_W06_real_ctrl_c() {
 test_W07_real_reader_closes_early() {
   _w_session
   _w_run 'printf abc |> String.upcase()' $'ABC\n'
-  local -F t0=$EPOCHREALTIME
+  local -F t0=$(( t_clock() ))
   # SIGPIPE ends a stock filter with 141 as well.
   _w_run 'printf "line\n" | yes | head -n 1' $'y\n' '0|0 141 0'
   _w_run "printf 'line\\n' | expipe 'String.duplicate(2_000_000)' | head -n 1" $'line\n' '0|0 141 0'
   t_run 'setopt pipefail'
   _w_run "printf 'line\\n' | expipe 'String.duplicate(2_000_000)' | head -n 1" $'line\n' '141|0 141 0'
   t_run 'unsetopt pipefail'
-  (( EPOCHREALTIME - t0 < 8 )) || t_fail "took $(( EPOCHREALTIME - t0 ))s"
+  (( t_clock() - t0 < 8 )) || t_fail "took $(( t_clock() - t0 ))s"
   # The runtime replaces a VM whose request was cancelled. A call before that VM has
   # given up its slot would run one-shot and start none.
   _w_until 5 "the runtime has settled after the cancelled calls" _w_settled
@@ -431,9 +431,9 @@ test_W12_real_stops_with_the_shell() {
     case $how in
       (exit)
         t_type $'exit 3\r'
-        local -F t0=$EPOCHREALTIME
-        while zpty -t $T_NAME; do _t_drain 1; (( EPOCHREALTIME - t0 < 5 )) || t_fail "the shell hangs"; done
-        (( EPOCHREALTIME - t0 < 1 )) || t_fail "exit took $(( EPOCHREALTIME - t0 ))s"
+        local -F t0=$(( t_clock() ))
+        while zpty -t $T_NAME; do _t_drain 1; (( t_clock() - t0 < 5 )) || t_fail "the shell hangs"; done
+        (( t_clock() - t0 < 1 )) || t_fail "exit took $(( t_clock() - t0 ))s"
         _t_ended; zpty -d $T_NAME ;;
       (unload)
         t_run 'expipe-zsh unload'

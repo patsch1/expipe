@@ -29,7 +29,21 @@ typeset -g T_START_LIMIT=
 # the runner notes the test in T_HUNG, which the later tests of the run can read.
 typeset -g T_START_OF=
 typeset -gA T_HUNG           # what the start was of -> name of the test
-typeset -gF T_START_AT       # when the last shell was started
+typeset -gF T_START_AT       # when the last shell was started, by the wall clock
+# The clock for limits: t_clock() in arithmetic, in seconds. Zsh 5.9 has only the wall clock
+# (SECONDS follows it, too), and that can jump: somebody sets it, or the computer or a
+# virtual machine has slept. So this adds up the time between one look and the next, and a
+# step back counts as nothing, a longer pause as one second. Not zero, so that a loop ends
+# even if each round takes longer. It is right only for loops that look often, as all waits
+# here do, and not for the duration of one long command.
+typeset -gF T_CLOCK=0 T_CLOCK_SEEN=$EPOCHREALTIME
+_t_clock() {
+  local -F now=$EPOCHREALTIME
+  local -F passed=$(( now - T_CLOCK_SEEN ))
+  T_CLOCK_SEEN=$now
+  (( T_CLOCK += passed > 1 ? 1 : passed > 0 ? passed : 0 ))
+}
+functions -M t_clock 0 0 _t_clock
 typeset -g T T_FD T_OUT T_NAME=expipe_t
 typeset -ga T_ALL
 typeset -gi T_DUMPS=0
@@ -79,10 +93,10 @@ _t_vms() {
 # Wait $1 seconds for these VMs to end by themselves, then end them by force.
 # Status 1 if that was necessary.
 _t_reap() {  # seconds directory...
-  local -F deadline=$(( EPOCHREALTIME + $1 ))
+  local -F deadline=$(( t_clock() + $1 ))
   shift
   while _t_vms "$@"; do
-    if (( EPOCHREALTIME > deadline )); then
+    if (( t_clock() > deadline )); then
       kill -KILL $reply 2>/dev/null
       return 1
     fi
@@ -96,13 +110,13 @@ _t_reap() {  # seconds directory...
 # the exit hook of the plugin has begun prevents it (see _expipe_exit).
 _t_hangup() {  # directory...
   local d pid
-  local -F deadline=$(( EPOCHREALTIME + 3 ))
+  local -F deadline=$(( t_clock() + 3 ))
   for d in "$@"; do
     [[ -f $d/ctl/pid ]] && pid=$(<$d/ctl/pid) || continue
     # Only a child of this process: the number may be in use again.
     [[ ${$(ps -o ppid= -p $pid 2>/dev/null)// /} == $sysparams[pid] ]] || continue
     kill -HUP $pid 2>/dev/null
-    while kill -0 $pid 2>/dev/null && (( EPOCHREALTIME < deadline )); do zselect -t 2; done
+    while kill -0 $pid 2>/dev/null && (( t_clock() < deadline )); do zselect -t 2; done
   done
 }
 
@@ -152,11 +166,11 @@ _t_cleanup() {
   local -A before=("${(@kv)T_PROCS}")
   kill -HUP $shells 2>/dev/null
   kill -CONT $shells 2>/dev/null
-  local -F deadline=$(( EPOCHREALTIME + 3 ))
+  local -F deadline=$(( t_clock() + 3 ))
   while _t_procs ${(k)before}; do
     # The pty goes when the shells have, or have had their time.
     kill -0 $shells 2>/dev/null || zpty -d 2>/dev/null
-    (( EPOCHREALTIME > deadline )) && break
+    (( t_clock() > deadline )) && break
     zselect -t 5
   done
   zpty -d 2>/dev/null
@@ -269,6 +283,7 @@ RC
     PATH=$path_ SPY_DIR=$T/spy TMPDIR=$T USER=tester $envx
   )
   T_START_AT=$EPOCHREALTIME
+  local -F started=$(( t_clock() ))
   zpty -b $T_NAME "stty rows 40 cols 200 2>/dev/null; exec env -i ${(j: :)${(@qq)envv}} ${(qq)T_ZSH} -d -i" \
     || t_fail "cannot start zpty"
   _t_shells; T_PIDS[$T_NAME]=${T_SHELLS[$T_NAME]}
@@ -276,21 +291,21 @@ RC
   unset "T_DIES[$T_NAME]"
   T_SESSIONS[$T_NAME]="$REPLY $T"
   T_FD=$REPLY
-  _t_wait_start $(( ready + 1 ))
+  _t_wait_start $(( ready + 1 )) $started
 }
 
 # Wait for the first prompt of a new shell: its editor says that it takes keys.
-_t_wait_start() {  # number of the prompt
-  local -F limit=${T_START_LIMIT:-$T_TIMEOUT} now
+_t_wait_start() {  # number of the prompt, t_clock() at the start
+  local -F limit=${T_START_LIMIT:-$T_TIMEOUT} took
   while :; do
     # In this order: a shell that ends right after its first prompt was ready.
-    now=$EPOCHREALTIME
+    took=$(( t_clock() - $2 ))
     zpty -t $T_NAME; local -i gone=$?
     t_ready_count; (( REPLY >= $1 )) && break
     if (( gone )); then
       _t_drain 0; _t_phases
       t_fail "the shell ended before its editor was ready"$'\n'"$REPLY"
-    elif (( now - T_START_AT > limit )); then
+    elif (( took > limit )); then
       [[ -z $T_START_OF ]] || print -r -- "$T_START_OF" > $T_RESULT_DIR/hung
       _t_phases; local phases=$REPLY; _t_stuck
       t_fail "timeout waiting for editor ready (#$1): the shell did not start within $(printf %g $limit)s"$'\n'"$phases"$'\n'"$REPLY"
@@ -299,7 +314,7 @@ _t_wait_start() {  # number of the prompt
   done
   # The runner reports the slowest one, so that a start that comes near its limit is
   # seen before it fails.
-  printf '%.2f\n' $(( now - T_START_AT )) >> $T_RESULT_DIR/starts
+  printf '%.2f\n' $took >> $T_RESULT_DIR/starts
   _t_drain 0
 }
 
@@ -324,10 +339,10 @@ _t_drain() {
 
 # Wait until a file has at least N lines.
 _t_wait_lines() {  # file n what
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while :; do
     _t_lines $1; (( REPLY >= $2 )) && { _t_drain 0; return 0 }
-    (( EPOCHREALTIME > deadline )) && t_fail "timeout waiting for $3 (#$2)"
+    (( t_clock() > deadline )) && t_fail "timeout waiting for $3 (#$2)"
     _t_drain 2
   done
 }
@@ -372,11 +387,11 @@ t_enter_refused() {
 t_cancel() {  # [when]
   local what="a prompt after Ctrl+C${1:+ $1}"
   t_ready_count; local -i n=$REPLY
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   t_type $'\C-C'
   t_type $'\C-U'
   while t_ready_count; (( REPLY <= n )); do
-    if (( EPOCHREALTIME > deadline )); then
+    if (( t_clock() > deadline )); then
       _t_stuck
       t_fail "timeout waiting for $what (#$(( n + 1 )))"$'\n'"$REPLY"
     fi
@@ -385,16 +400,16 @@ t_cancel() {  # [when]
   _t_drain 0
 }
 
-t_settle() { local -F end=$(( EPOCHREALTIME + ${1:-0.3} )); while (( EPOCHREALTIME < end )); do _t_drain 5; done }
+t_settle() { local -F end=$(( t_clock() + ${1:-0.3} )); while (( t_clock() < end )); do _t_drain 5; done }
 
 # Ask the child for BUFFER/CURSOR. Sets T_BUF and T_CUR.
 typeset -g T_BUF T_CUR
 t_buffer() {
   (( ++T_DUMPS ))
   t_type $'\C-Xz'
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while [[ ! -f $T/ctl/dumps || $(<$T/ctl/dumps) != $T_DUMPS ]]; do
-    (( EPOCHREALTIME > deadline )) && t_fail "timeout waiting for buffer dump"
+    (( t_clock() > deadline )) && t_fail "timeout waiting for buffer dump"
     _t_drain 2
   done
   T_BUF=$(<$T/ctl/buf.$T_DUMPS; print -n x); T_BUF=${T_BUF%x}
@@ -474,9 +489,9 @@ t_exit() {
 }
 
 _t_wait_exit() {  # what should have ended it
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while zpty -t $T_NAME; do
-    if (( EPOCHREALTIME > deadline )); then
+    if (( t_clock() > deadline )); then
       _t_stuck
       t_fail "the shell did not exit within ${T_TIMEOUT}s after $1"$'\n'"$REPLY"
     fi
@@ -491,11 +506,11 @@ _t_wait_exit() {  # what should have ended it
 _t_stuck() {
   local text='(the editor does not answer)' pid
   local -i n=$(( T_DUMPS + 1 ))
-  local -F deadline=$(( EPOCHREALTIME + 1 ))
+  local -F deadline=$(( t_clock() + 1 ))
   # Ctrl+D in a line that is not empty may have asked about completions.
   t_screen; [[ ${REPLY##*$'\n'} == *'do you wish to see all '* ]] && t_type n
   t_type $'\C-Xz'
-  while (( EPOCHREALTIME < deadline )); do
+  while (( t_clock() < deadline )); do
     if [[ -f $T/ctl/dumps && $(<$T/ctl/dumps) == $n ]]; then
       text=${(qqqq)"$(<$T/ctl/buf.$n)"}; break
     fi
@@ -606,15 +621,15 @@ _t_probe_run() {
   T_PROBE_DIR=$d
   zpty -b expipe_probe "_t_probe_child ${(qq)d}" ||
     { T_REAL_FAIL="cannot start zpty for the probe"; rm -rf $d; return }
-  local -F deadline=$(( EPOCHREALTIME + T_PROBE_TIMEOUT ))
-  while [[ ! -s $d/rc ]] && (( EPOCHREALTIME < deadline )); do zselect -t 5; done
+  local -F deadline=$(( t_clock() + T_PROBE_TIMEOUT ))
+  while [[ ! -s $d/rc ]] && (( t_clock() < deadline )); do zselect -t 5; done
   [[ -s $d/rc ]] && rc=$(<$d/rc)
   [[ -s $d/pid ]] && pid=$(<$d/pid)
   [[ -n $pid ]] && kill -KILL -- -$pid 2>/dev/null
   zpty -d expipe_probe
   if [[ -n $pid ]]; then
-    deadline=$(( EPOCHREALTIME + 2 ))
-    while kill -0 -- -$pid 2>/dev/null && (( EPOCHREALTIME < deadline )); do zselect -t 2; done
+    deadline=$(( t_clock() + 2 ))
+    while kill -0 -- -$pid 2>/dev/null && (( t_clock() < deadline )); do zselect -t 2; done
   fi
   [[ -f $d/out ]] && out=$(<$d/out)
   rm -rf $d

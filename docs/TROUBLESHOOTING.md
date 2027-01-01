@@ -360,6 +360,7 @@ its own; the others are in the lists.
   - [The runtime ends some seconds after its shell](#the-runtime-ends-some-seconds-after-its-shell)
   - [A host name lookup ends the runtime](#a-host-name-lookup-ends-the-runtime)
   - [Short lines take more than 10 ms](#short-lines-take-more-than-10-ms)
+  - [A long message from a socket is cut](#a-long-message-from-a-socket-is-cut)
 - [One-shot calls and large input](#one-shot-calls-and-large-input)
   - [SIGTERM while a one-shot call starts](#sigterm-while-a-one-shot-call-starts)
   - [A syntax error uses up the input on OTP 26 and 27](#a-syntax-error-uses-up-the-input-on-otp-26-and-27)
@@ -525,6 +526,18 @@ A warm call takes roughly as long as any other short pipeline. The development a
 median of 10 ms from Enter to the next prompt. The shortest lines do not reach it: they took
 15 to 17 ms on the machine of the [measurements](USAGE.md#performance). Most of that is the
 time in which an interactive shell starts a process, so no setting changes it.
+
+#### A long message from a socket is cut
+
+If standard input is a datagram or sequenced-packet (`SOCK_SEQPACKET`) socket, a call that the
+resident runtime answers takes at most 64 KiB (65,536 bytes) of each message. The system drops
+the rest of a longer one. There is no error: the expression computes with the part, and the
+status is 0. 0.1.0-rc.1 does the same. Pipes, files, terminals and stream sockets are not
+affected.
+
+- **What to do:** run the call one-shot, with `expipe --one-shot` or `EXPIPE_ONESHOT=1`. It
+  takes every message completely, or fails with status 1
+  ([when](#one-shot-calls-and-large-input)). 0.1.0-rc.1 cut messages at 1,024 bytes there.
 
 ### One-shot calls and large input
 

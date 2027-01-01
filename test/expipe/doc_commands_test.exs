@@ -20,6 +20,19 @@ defmodule Expipe.DocCommandsTest do
     assert found == [], Enum.join(found, "\n")
   end
 
+  # The decoder counts bytes from 0 and `tail` from 1.
+  test "U13 the documented look at the byte offset of an error starts at that byte" do
+    text = File.read!(Path.join(@root, "docs/TROUBLESHOOTING.md"))
+    assert [_, command] = Regex.run(~r/`COMMAND \\\| (tail -c [^`]*)`/, text)
+    command = String.replace(command, "\\|", "|")
+
+    for {input, seen} <- [{~s({"a":1}X rest), "X rest"}, {"INFO", "INFO"}] do
+      error = assert_raise JSON.DecodeError, fn -> JSON.decode!(input) end
+      script = "M=#{error.offset}; printf %s \"$1\" | " <> command
+      assert System.cmd("/bin/sh", ["-c", script, "sh", input]) == {seen, 0}
+    end
+  end
+
   test "comments are found in blocks of commands only" do
     text = """
     # Heading

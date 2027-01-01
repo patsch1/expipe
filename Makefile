@@ -206,6 +206,8 @@ endef
 #   $(PREFIX)/share/expipe/LICENSE
 # Shell startup files are never edited. An existing bin/expipe is removed
 # first: writing through an old symlink would hit the launcher behind it.
+# The launchers come after the compiled code, so that no launcher is ever newer than the
+# code it starts, also after an installation that was stopped.
 # `install -d` on macOS resets the mode of a directory that is already there.
 install: $(BUILD_EBIN)/Elixir.Expipe.CLI.beam $(CLIENT_STAMP)
 	$(check_prefix)

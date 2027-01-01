@@ -6,6 +6,40 @@ have no dates: the date of a release is the date of its tag, listed on the
 [releases page](https://github.com/patsch1/expipe/releases). The project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `expipe --check EXPRESSION` for scripts and CI: the exit status is 3 if the result is `false`
+  or `nil`. The result is printed as before, and errors keep their statuses
+  ([#8](https://github.com/patsch1/expipe/issues/8),
+  [details](docs/USAGE.md#checks-in-scripts-and-ci)).
+- After an error of `json()`, a second line says what the input looks like where that is
+  clear: empty, an HTML page, text, one JSON document per line, or several documents. It
+  quotes nothing of the input
+  ([#11](https://github.com/patsch1/expipe/issues/11),
+  [details](docs/TROUBLESHOOTING.md#troubleshooting)).
+- A hint for a misspelled helper: `line()` is followed by `did you mean lines()?`.
+
+### Changed
+
+- The hint that everything after `|>` is Elixir also comes after `&& COMMAND`, `|| COMMAND`,
+  `; COMMAND`, `> out &` and `> README.md`. It names the path of the command if `expipe` is
+  not on `PATH`, and after `| COMMAND` the compiler's long explanation no longer stands in
+  front of it ([details](docs/TROUBLESHOOTING.md#troubleshooting)).
+- `dbg()` shows the input as `input` instead of an internal name.
+
+### Fixed
+
+- An error of `json()` no longer shows a part of the input. For a wrong escape sequence or a
+  number that is too large, 0.1.0-rc.1 quoted up to 300 characters of it, which could end up
+  in the log of a CI job. The message is now `unexpected sequence at position (byte offset) N`.
+  The same holds for a `JSON.DecodeError` inside an exit reason, a thrown value or another
+  exception, where its field `data`, the decoded text, is not shown either
+  ([#11](https://github.com/patsch1/expipe/issues/11)).
+- `dbg()` no longer writes color codes into a file or a pipe
+  ([details](docs/USAGE.md#look-at-intermediate-values)).
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

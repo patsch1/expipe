@@ -437,6 +437,16 @@ defmodule Expipe.ProcessTest do
       end
     end
 
+    test "U16 dbg() writes no color codes into a pipe or a file", %{tmp_dir: d} do
+      expected =
+        ~s([expipe:1: \(file\)]\ninput #=> "a\\n"\n|> String.upcase\(\) #=> "A\\n"\n\nA\n)
+
+      expression = "String.upcase() |> dbg()"
+      assert pipe(d, "a\n", [expression]) == %{status: 0, out: expected, err: ""}
+      script = ~S(echo a | "$L" "$1" >out; cat out)
+      assert sh(script, [expression], dir: d) == %{status: 0, out: expected, err: ""}
+    end
+
     test "log output and crash reports of processes the expression starts go to stderr",
          %{tmp_dir: d} do
       expr = ~S"""
@@ -520,6 +530,122 @@ defmodule Expipe.ProcessTest do
       end
     end
 
+    test "U14 --check with the client, with --one-shot and with the launcher alone", %{tmp_dir: d} do
+      oneshot = Path.join(root(), "libexec/expipe-oneshot")
+
+      for exe <- [launcher(), oneshot], first <- [[], ["--one-shot"]] do
+        call = &pipe(d, "[1,2,3]", first ++ ["--check" | &1], env: [{"L", exe}])
+
+        assert call.(["json() |> Enum.all?(&(&1 > 2))"]) == %{status: 3, out: "false\n", err: ""}
+        assert call.(["|>", "json() |> Enum.all?()"]) == %{status: 0, out: "true\n", err: ""}
+        assert %{status: 1, out: "", err: "expipe: ** " <> _} = call.(["json() |> Map.keys()"])
+      end
+    end
+
+    # During `make install`, or after one that was stopped, the launcher and the compiled
+    # code can come from two versions. A launcher from before --check takes a check for a
+    # usage error and withholds its input: this one would then pass for any input.
+    test "U14 a check does not run behind a launcher that does not know --check", %{tmp_dir: d} do
+      new = File.read!(Path.join(root(), "libexec/expipe-oneshot"))
+      old = Path.join(d, "expipe-oneshot")
+
+      # The two places where the launcher knows the option.
+      without = String.replace(new, ~r/^  while .*--check.*\n/m, "")
+      assert without != new
+      File.write!(old, String.replace(without, ~r/^.*__EXPIPE_CHECK.*\n/m, ""))
+      File.chmod!(old, 0o755)
+      env = [{"L", old}]
+
+      for marker <- [[], ["|>"]] do
+        assert %{status: 2, out: "", err: err} =
+                 pipe(
+                   d,
+                   "down\n",
+                   ["--check" | marker] ++ [~s{lines() |> Enum.all?(&(&1 == "up"))}],
+                   env: env
+                 )
+
+        assert err =~ ~r/^expipe: --check .* install expipe again\n$/
+      end
+
+      # Everything else works, and the variable is not left for the expression.
+      assert %{status: 0, out: "A\n", err: ""} = pipe(d, "a", ["String.upcase()"], env: env)
+      assert %{status: 0, out: "expipe " <> _} = pipe(d, "", ["--check", "--version"], env: env)
+
+      names = ~s|then(fn _ -> for {"__EXPIPE" <> _ = n, _} <- System.get_env(), do: n end)|
+      launcher = [{"L", Path.join(root(), "libexec/expipe-oneshot")}]
+      assert %{status: 0, out: "[]\n", err: ""} = pipe(d, "", ["--check", names], env: launcher)
+      assert %{status: 0, out: "[]\n", err: ""} = pipe(d, "", [names], env: launcher)
+    end
+
+    test "U03 the hint names a command that this shell finds", %{tmp_dir: d} do
+      hint = fn opts ->
+        assert %{status: 1, out: "", err: err} = pipe(d, "a", ["lines() | sort"], opts)
+        assert [_, text] = Regex.run(~r/ use: COMMAND \| (.*) 'ELIXIR' > FILE\n$/, err)
+        text
+      end
+
+      path = System.get_env("PATH")
+      bin = Path.join(d, "with space")
+      File.mkdir!(bin)
+      # In a directory of this name there is no program.
+      File.mkdir_p!(Path.join(d, "other/expipe"))
+      File.ln_s!(launcher(), Path.join(bin, "expipe"))
+      assert hint.(env: [{"PATH", bin <> ":" <> path}]) == "expipe"
+
+      # Not on PATH: the command that belongs to the code, as one word for a shell.
+      plain = Path.join(d, "other") <> ":" <> Expipe.ParityCases.plain_path(Path.join(d, "plain"))
+      command = hint.(env: [{"PATH", plain}])
+      assert command =~ "/bin/expipe"
+      assert %{status: 0, out: "A\n"} = sh("printf a | #{command} 'String.upcase()'", [], dir: d)
+
+      # Code in a place without a command next to it.
+      ebin = Path.join(d, "ebin")
+      File.cp_r!(ebin(), ebin)
+      assert hint.(env: [{"PATH", plain}, {"EXPIPE_EBIN", ebin}]) == "expipe"
+    end
+
+    # A diagnostic is one line of bounded length with single spaces.
+    test "U03 the hint shows a path only if it can show it unchanged", %{tmp_dir: d} do
+      # The path of a test directory is long already.
+      short = Expipe.RuntimeClient.runtime_dir()
+      on_exit(fn -> File.rm_rf!(short) end)
+      plain = Expipe.ParityCases.plain_path(Path.join(d, "plain"))
+      oneshot = Path.join(root(), "libexec/expipe-oneshot")
+
+      for {name, shown?} <- [
+            {"one space", true},
+            {"it's", true},
+            {"ä$x", true},
+            {"two  spaces", false},
+            {"tab\there", false},
+            {"line\nfeed", false},
+            {String.duplicate("x", 220), false},
+            # Two codepoints for each character that one sees.
+            {String.duplicate("x", 60) <> "/" <> String.duplicate("q\u0307", 80), false},
+            # The line has just enough room.
+            {String.duplicate("x", 150), true}
+          ] do
+        own = Path.join(short, name)
+        ebin = Path.join(own, "lib/expipe/ebin")
+        File.mkdir_p!(Path.join(own, "bin"))
+        File.mkdir_p!(Path.dirname(ebin))
+        File.cp_r!(ebin(), ebin)
+        File.ln_s!(launcher(), Path.join(own, "bin/expipe"))
+        env = [{"PATH", plain}, {"EXPIPE_EBIN", ebin}, {"L", oneshot}]
+        assert %{status: 1, out: "", err: err} = pipe(d, "a", ["lines() | sort"], env: env)
+        assert [_, hint, ""] = String.split(err, "\n")
+        assert String.length(hint) <= 310
+        assert [_, command] = Regex.run(~r/ use: COMMAND \| (.*) 'ELIXIR' > FILE$/, hint)
+        assert {name, command != "PATH_OF_EXPIPE"} == {name, shown?}
+
+        if shown? do
+          script = "printf a | #{command} 'String.upcase()'"
+          assert {name, sh(script, [], dir: d)} == {name, %{status: 0, out: "A\n", err: ""}}
+        end
+      end
+    end
+
     # On some OTP releases a VM reads standard input from boot on, so the
     # launcher does not give it to a VM that needs none. The stand-in for
     # `elixir` takes all it can get.
@@ -573,7 +699,18 @@ defmodule Expipe.ProcessTest do
       ["--", "a", "b"],
       ["|>", "a", "b"],
       ["--", "--", "lines()"],
-      ["|>", "--", "lines()"]
+      ["|>", "--", "lines()"],
+      ["--check"],
+      ["--check", "--"],
+      ["--check", " "],
+      ["--check", "-x"],
+      ["--check", "--help"],
+      ["--check", "--version"],
+      ["--check", "a", "b"],
+      ["--check", "|>", "a", "b"],
+      ["--check", "--check"],
+      ["lines()", "--check"],
+      ["|>", "--check", "lines()"]
     ]
     @expression [
       ["lines()"],
@@ -604,6 +741,11 @@ defmodule Expipe.ProcessTest do
       ["'"],
       ["ä"],
       ["\u00A0x"],
+      ["--check", "lines()"],
+      ["--check", "--", "lines()"],
+      ["--check", "|>", "-x"],
+      ["--check", "--check", "lines()"],
+      ["--", "--check"],
       # Only the parser in the VM finds these errors.
       ["Enum.map("],
       ["# nothing"]

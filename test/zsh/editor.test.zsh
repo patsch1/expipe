@@ -1372,6 +1372,7 @@ test_X_status_shows_control_characters() {
   local dir=$T/d$bad$'\n'e
   mkdir -p $dir/bin $dir/lib/expipe/ebin
   print -r -- "{application,expipe,[{vsn,\"1$bad"$'\n'"2\"}]}." > $dir/lib/expipe/ebin/expipe.app
+  : > $dir/lib/expipe/ebin/Elixir.Expipe.CLI.beam
   print -r -- 'if [ "$2" = stop ]; then printf %s "$0" > "$T/ctl/stopped"; exit; fi
 for i in version os_pid requests ebin; do printf "%s=/%s\\033]0;a\\a\\033[2J\\n" $i $i; done' > $dir/bin/expipe
   chmod +x $dir/bin/expipe
@@ -1393,6 +1394,41 @@ warning: the runtime belongs to another build than the CLI: /ebin$v" "versions"
   t_eq "$(<$T/ctl/stopped)" "$dir/bin/expipe" "recommendation"
 }
 
+# The version is that of the code which the launcher runs: of the directories that it looks
+# in, the first with the module that it needs.
+test_X_status_version_is_that_of_the_code_that_runs() {
+  t_tmp
+  _x_code() {  # DIR VERSION [without the module]
+    mkdir -p $1; print -r -- "{application,expipe,[{vsn,\"$2\"}]}." > $1/expipe.app
+    [[ -n $3 ]] || : > $1/Elixir.Expipe.CLI.beam
+  }
+  local lib=$T/tree/_build/prod/lib/expipe/ebin
+  mkdir -p $T/tree/bin $T/tree/libexec $T/other/libexec
+  # Without `#!`, so that the plugin takes it for the client.
+  print 'exit 1' > $T/tree/bin/expipe
+  print '#!/bin/sh' > $T/tree/libexec/expipe-oneshot
+  cp $T/tree/libexec/expipe-oneshot $T/other/libexec
+  chmod +x $T/tree/bin/expipe $T/*/libexec/expipe-oneshot
+  _x_code $lib 1
+  _x_code $T/tree/ebin 2 useless
+  # An installation with the checkout as its prefix. The client takes the launchers beside it.
+  _x_code $T/tree/lib/expipe/ebin 3
+  _x_code $T/other/ebin 4
+  t_session -r "export EXPIPE_BIN=$T/tree/bin/expipe"
+  _x_version() {  # VERSION WHAT
+    t_run 'expipe-zsh status > st'; t_file st
+    local -a line=(${(M)${(f)REPLY}:#cli version: *})
+    t_eq "$line" "cli version: $1" "$2"
+  }
+  _x_version 1 "a directory without the module"
+  : > $T/tree/ebin/Elixir.Expipe.CLI.beam
+  _x_version 2 "the same with it"
+  t_run "export EXPIPE_LIBEXEC=$T/other/libexec"
+  _x_version 4 "other launchers"
+  rm $T/other/ebin/Elixir.Expipe.CLI.beam
+  _x_version unknown "no code"
+}
+
 # Scripts read the end of the status, for example `expipe-zsh status | tail -n 1`. So
 # its last two lines are those of 0.1.0-rc.1 for good; new lines go before them. If this
 # test fails after a change of the status, move the new line, do not change the test.
@@ -1403,6 +1439,7 @@ test_X_status_ends_as_in_rc1() {
     T= T_FD=
     t_tmp; mkdir -p $T/cli/bin $T/cli/ebin
     print -r -- '{application,expipe,[{vsn,"1"}]}.' > $T/cli/ebin/expipe.app
+    : > $T/cli/ebin/Elixir.Expipe.CLI.beam
     # Without `#!`, so that the plugin takes it for the client.
     print -r -- '[ "$2" = status ] && cat "$T/ctl/info" && exit "$(cat "$T/ctl/exit")"' > $T/cli/bin/expipe
     chmod +x $T/cli/bin/expipe

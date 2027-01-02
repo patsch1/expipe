@@ -952,17 +952,20 @@ _expipe_build() {
   REPLY=unknown reply=()
   [[ -r $1 ]] && read -rk 2 -u 0 c < $1 || :
   [[ -n $c && ( $c != '#!' || ${1:A:t} == expipe-oneshot ) ]] || return 0
-  # The native client is in bin, the one-shot launcher in libexec.
-  local -a dirs=($base/lib/expipe/ebin $base/ebin $base/_build/prod/lib/expipe/ebin)
+  # The native client is in bin, the one-shot launcher in libexec. As the launchers do
+  # it, the first directory counts that has the module.
+  local -a dirs=($base/ebin $base/_build/prod/lib/expipe/ebin)
+  [[ -x $base/libexec/expipe-oneshot ]] || dirs[1,0]=$base/lib/expipe/ebin
   if [[ -n $EXPIPE_EBIN ]]; then
     dirs=($EXPIPE_EBIN)
   elif [[ -n $EXPIPE_LIBEXEC && $c != '#!' ]]; then     # other launchers for the client
-    base=$EXPIPE_LIBEXEC/expipe-runtime base=${base:A:h:h}
+    base=$EXPIPE_LIBEXEC/expipe-oneshot base=${base:A:h:h}
     dirs=($base/ebin $base/_build/prod/lib/expipe/ebin)
   fi
   for dir in $dirs; do
-    [[ -f $dir/expipe.app && -r $dir/expipe.app ]] || continue
-    reply=($dir) info=$(<$dir/expipe.app)
+    [[ -f $dir/Elixir.Expipe.CLI.beam ]] || continue
+    reply=($dir)
+    [[ -f $dir/expipe.app && -r $dir/expipe.app ]] && info=$(<$dir/expipe.app)
     [[ $info != *'{vsn,'*'"'*'"'* ]] || REPLY=${${${info#*'{vsn,'}#*\"}%%\"*}
     return 0
   done

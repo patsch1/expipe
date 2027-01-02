@@ -41,6 +41,8 @@ keg=$(ask --prefix expipe) || exit 1
 echo "tap: $(git -C "$tap" remote get-url origin 2>/dev/null || echo 'no remote') at $(git -C "$tap" rev-parse HEAD)"
 if [ -n "${EXPECT_TAP_COMMIT:-}" ]; then
   check "the tap that Homebrew fetched is at the commit under test" same "$EXPECT_TAP_COMMIT" "$(git -C "$tap" rev-parse HEAD)"
+else
+  echo "the commit of the tap is not checked: EXPECT_TAP_COMMIT is not set"
 fi
 # The plugin is for Zsh. macOS has one; on Linux the formula test needs Homebrew's.
 command -v zsh >/dev/null || brew install zsh || { echo "FAIL brew install zsh"; exit 1; }
@@ -52,9 +54,23 @@ check "brew audit --strict" brew audit --strict "$formula"
 
 step "installed files"
 native() { [ -f "$1" ] && [ -x "$1" ] && [ ! -L "$1" ]; }
-version=$(brew list --versions expipe | awk '{print $2}' | sed 's/_[0-9]*$//')
+version=$(ask list --versions expipe) || exit 1
+version=$(printf '%s\n' "$version" | awk '{print $2}' | sed 's/_[0-9]*$//')
 echo "formula version: $version"
-check "expipe --version is the version of the formula" same "expipe $version" "$(expipe --version)"
+# The checks below call `expipe`, as a user does.
+installed() {
+  local found
+  found=$(command -v expipe)
+  same "$prefix/bin/expipe" "$found" && [ "$found" -ef "$keg/bin/expipe" ]
+}
+version_is() { # version_is VERSION
+  local got status
+  got=$(expipe --version)
+  status=$?
+  same "expipe $1" "$got" && same "exit status 0" "exit status $status"
+}
+check "the expipe on PATH is the installed one" installed
+check "expipe --version is the version of the formula" version_is "$version"
 check "the license is installed" test -s "$prefix/share/expipe/LICENSE"
 check "the plugin is installed" test -s "$prefix/share/expipe/expipe.plugin.zsh"
 check "the native client is installed, not the fallback script" native "$keg/bin/expipe"
@@ -102,6 +118,9 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# A call waits 5 seconds for the start of the runtime and then does without it, which is no
+# defect on a slow machine, but would change the number of calls below.
+export EXPIPE_START_TIMEOUT="${EXPIPE_START_TIMEOUT:-30}"
 home=$(mktemp -d "${TMPDIR:-/tmp}/expipe.XXXXXX") || { echo "FAIL mktemp"; exit 1; }
 out=$(python3 "$here/pty-session.py" "$home" "source $prefix/share/expipe/expipe.plugin.zsh" \
   "printf 'a b c' § String.split() § length()" \
@@ -127,7 +146,7 @@ served() { # served CALLS
 }
 has() { case $out in *"$1"*) return 0 ;; esac; return 1; }
 before=$failed
-check "every typed line came to its next prompt, and the shell ended by itself" completed
+check "every typed line succeeded and came to its next prompt, and exit ended the shell" completed
 check "the § key inserts the pipe operator" has "printf 'a b c' |> "
 check "two stages typed with § give 3" has $'\n3\n'
 check "the typed |> line gives the frequencies" has $'\n%{"x" => 2, "y" => 1}\n'

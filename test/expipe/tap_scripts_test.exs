@@ -35,6 +35,8 @@ defmodule Expipe.TapScriptsTest do
     on_exit(fn -> File.rm_rf!(run) end)
 
     program(bin, "brew", """
+    # Its answer is there, so that only the status tells.
+    [ "$1 $BREW_FAILS" != "list list" ] || { echo "expipe #{@version}"; exit 1; }
     [ "$1" != "$BREW_FAILS" ] || { echo "Error: stand-in" >&2; exit 1; }
     case "$1 ${2-}" in
       "--version ") echo "Homebrew (stand-in)" ;;
@@ -144,8 +146,25 @@ defmodule Expipe.TapScriptsTest do
     """
 
     cli = Keyword.get(state, :cli, "") <> cli
-    program(Path.join(ctx.prefix, "bin"), "expipe", cli)
-    unless state[:no_client], do: program(Path.join(ctx.prefix, "opt/expipe/bin"), "expipe", cli)
+    # As with Homebrew: the program is in the keg, and bin has a link to it.
+    keg = Path.join(ctx.prefix, "opt/expipe/bin")
+    linked = Path.join(ctx.prefix, "bin/expipe")
+    File.rm(linked)
+
+    cond do
+      state[:no_client] ->
+        program(Path.dirname(linked), "expipe", cli)
+
+      state[:first_on_path] ->
+        program(ctx.bin, "expipe", cli)
+        program(keg, "expipe", "exit 1\n")
+        File.ln_s!("../opt/expipe/bin/expipe", linked)
+
+      true ->
+        program(keg, "expipe", cli)
+        File.ln_s!("../opt/expipe/bin/expipe", linked)
+    end
+
     install_test(ctx, env)
   end
 
@@ -158,7 +177,9 @@ defmodule Expipe.TapScriptsTest do
 
     @served "the resident runtime served exactly the three calls"
     @ended "no runtime of that shell is left after it has ended"
-    @completed "every typed line came to its next prompt, and the shell ended by itself"
+    @installed "the expipe on PATH is the installed one"
+    @version_check "expipe --version is the version of the formula"
+    @completed "every typed line succeeded and came to its next prompt, and exit ended the shell"
 
     test "a running runtime that served another number of calls: failure", ctx do
       for calls <- [0, 2, 4, 30] do
@@ -240,11 +261,27 @@ defmodule Expipe.TapScriptsTest do
     end
 
     test "the CLI prints the right result and fails: failure", ctx do
-      cli = "trap 'exit 1' EXIT\n"
-      assert {out, 1} = state(ctx, cli: cli)
-      assert "a string" in failures(out)
-      assert "several stages" in failures(out)
-      assert "JSON" in failures(out)
+      assert {out, 1} = state(ctx, cli: "trap 'exit 1' EXIT\n")
+      assert failures(out) == [@version_check, "a string", "several stages", "JSON"]
+      assert {out, 1} = state(ctx, cli: ~s([ "$1" != --version ] || trap 'exit 1' EXIT\n))
+      assert failures(out) == [@version_check]
+    end
+
+    test "another expipe comes first on PATH, and the installed one is broken: failure", ctx do
+      assert {out, 1} = state(ctx, first_on_path: true)
+      assert failures(out) == [@installed]
+      assert out =~ "got:      #{ctx.bin}/expipe"
+    end
+
+    test "Homebrew names the version and fails: failure", ctx do
+      assert {out, 1} = state(ctx, [], [{"BREW_FAILS", "list"}])
+      assert out =~ "FAIL brew list --versions expipe"
+      refute out =~ "===== result"
+    end
+
+    test "without the commit of the tap the script says what it does not check", ctx do
+      assert {out, 0} = state(ctx)
+      assert out =~ "the commit of the tap is not checked: EXPECT_TAP_COMMIT is not set"
     end
 
     test "a failing expression must fail because of the expression", ctx do
@@ -259,7 +296,9 @@ defmodule Expipe.TapScriptsTest do
 
     test "a missing client is no native client", ctx do
       assert {out, 1} = state(ctx, no_client: true)
-      assert failures(out) == ["the native client is installed, not the fallback script"]
+
+      assert failures(out) ==
+               [@installed, "the native client is installed, not the fallback script"]
     end
 
     test "what brew uninstall leaves is found", ctx do
@@ -292,20 +331,26 @@ defmodule Expipe.TapScriptsTest do
   describe "pty-session.py" do
     if !@python, do: @describetag(skip: "needs python3 and zsh")
 
-    defp type(ctx, rc, lines) do
+    # Only the limit that a test waits for is short. The others are the ones of the script, and
+    # no result depends on what a busy machine gets done within the short one.
+    defp type(ctx, rc, lines, limits \\ "") do
       home = Path.join(ctx.run, "home")
       File.mkdir_p!(home)
       script = Path.join(ctx.scripts, "pty-session.py")
       shell = ~S(exec python3 "$@" 2>"$ERR")
       err = Path.join(ctx.tmp_dir, "err")
-      env = [{"ERR", err}, {"PTY_SESSION_TIMEOUT", "3"}]
+      env = [{"ERR", err}, {"PTY_SESSION_LIMITS", limits}]
 
       {out, status} =
         System.cmd("/bin/sh", ["-c", shell, "sh", script, home, rc | lines], env: env)
 
       # No process of the session is left. Its name is in the arguments of the marked one.
-      {list, 0} = System.cmd("ps", ["-A", "-ww", "-o", "args="])
-      refute list =~ "marked #{home}"
+      gone = fn ->
+        {list, 0} = System.cmd("ps", ["-A", "-ww", "-o", "args="])
+        list != "" and not (list =~ "marked #{home}")
+      end
+
+      assert RuntimeClient.wait(gone)
       {out, File.read!(err), status}
     end
 
@@ -315,17 +360,16 @@ defmodule Expipe.TapScriptsTest do
     end
 
     test "a prompt that does not come: the line is named, the output is there", ctx do
-      assert {out, err, 1} = type(ctx, "print started; sleep 97", ["exit"])
-      assert out =~ "started"
+      assert {_, err, 1} = type(ctx, "sleep 97", ["exit"], "3 60 10")
       assert err == "pty-session: no first prompt within 3 seconds\n"
 
       wait = "sh -c 'sleep 97; :' marked #{ctx.run}/home"
-      assert {out, err, 1} = type(ctx, ":", ["print -r -- first", wait, "exit"])
-      assert out =~ "\nfirst\n"
-      assert err =~ "pty-session: no prompt within 3 seconds after line 2: #{wait}\n"
+      assert {out, err, 1} = type(ctx, ":", [wait, "exit"], "30 3 10")
+      assert out =~ "expipe-test-1> "
+      assert err == "pty-session: no prompt within 3 seconds after line 1: #{wait}\n"
 
       # An open quote: Zsh asks for more, which is another prompt.
-      assert {_, err, 1} = type(ctx, ":", ["print 'a", "exit"])
+      assert {_, err, 1} = type(ctx, ":", ["print 'a", "exit"], "30 3 10")
       assert err =~ "after line 1: print 'a\n"
     end
 
@@ -337,8 +381,10 @@ defmodule Expipe.TapScriptsTest do
 
     # Text that looks like the prompt, or the same prompt drawn again, is no new one.
     test "only the next prompt counts", ctx do
-      assert {_, err, 1} = type(ctx, ":", ["print 'expipe-test-1> '; sleep 97", "exit"])
-      assert err =~ "after line 1"
+      assert {_, err, 1} =
+               type(ctx, ":", ["print 'expipe-test-1> '; sleep 97", "exit"], "30 3 10")
+
+      assert err =~ "no prompt within 3 seconds after line 1"
     end
 
     test "a shell that ends too early, or not well", ctx do
@@ -355,8 +401,25 @@ defmodule Expipe.TapScriptsTest do
       assert err =~ "pty-session: the shell ended with status 3"
       assert {_, err, 1} = type(ctx, ":", ["kill -KILL $$"])
       assert err =~ "pty-session: the shell was ended by signal 9"
-      assert {_, err, 1} = type(ctx, ":", ["print -r -- x"])
+      assert {_, err, 1} = type(ctx, ":", ["print -r -- x"], "30 60 3")
       assert err =~ "pty-session: the shell did not end within 3 seconds"
+    end
+
+    # With status 0, as if the last line had ended it.
+    test "a shell that ends by itself before the last line is entered", ctx do
+      rc = "zle-line-init() { (( ++_t_n == 2 )) && exit 0 }; zle -N zle-line-init"
+      assert {out, err, 1} = type(ctx, rc, ["print -r -- first", "exit"])
+      assert out =~ "\nfirst\n"
+      assert err == "pty-session: the shell ended before line 2 was entered: exit\n"
+    end
+
+    test "a line that fails is named, and the others follow", ctx do
+      lines = ["print -r -- x | (cat; exit 3)", "false", "print -r -- last", "exit"]
+      assert {out, err, 1} = type(ctx, ":", lines)
+      assert out =~ "\nlast\n"
+      assert err == "pty-session: line 1 ended with status 0 3: #{hd(lines)}\n"
+      # What a startup file leaves as its status is not that of a line.
+      assert {_, "", 0} = type(ctx, "false", ["true", "exit"])
     end
   end
 
@@ -376,7 +439,16 @@ defmodule Expipe.TapScriptsTest do
       :ok
     end
 
-    test "everything passes, next to the runtime of another shell", ctx do
+    # The start of the runtime, as `make install` has put it there.
+    defp before_start(ctx, command) do
+      [path] = Path.wildcard(Path.join(ctx.prefix, "lib/expipe/**/expipe-runtime"))
+      "#!/bin/sh\n" <> rest = File.read!(path)
+      File.write!(path, "#!/bin/sh\n#{command}\n" <> rest)
+    end
+
+    # The 5 seconds of the product would not be enough for this start.
+    test "everything passes, with a slow start and next to the runtime of another shell", ctx do
+      before_start(ctx, "sleep 7")
       dir = RuntimeClient.runtime_dir()
       on_exit(fn -> File.rm_rf!(dir) end)
       socket = Path.join(dir, "other.sock")
@@ -384,10 +456,19 @@ defmodule Expipe.TapScriptsTest do
       other = RuntimeClient.status(socket)["os_pid"]
       on_exit(fn -> RuntimeClient.kill(other) end)
 
-      assert {out, status} = install_test(ctx, [])
+      assert {out, status} = install_test(ctx, [{"EXPIPE_START_TIMEOUT", nil}])
       assert {failures(out), status} == {[], 0}, out
       assert out =~ ~r/^runtime: running, process \d+, 3 calls$/m
       assert RuntimeClient.status(socket)["os_pid"] == other
+    end
+
+    test "a runtime that never comes is found out", ctx do
+      before_start(ctx, "exit 1")
+      assert {out, 1} = install_test(ctx, [{"EXPIPE_START_TIMEOUT", "2"}])
+      assert out =~ ~r/^runtime: not running/m
+      # The calls gave their results, each in a VM of its own.
+      assert out =~ "ok   JSON through three stages gives 6"
+      assert [@completed, @served, "the runtime is a process of its own" <> _] = failures(out)
     end
 
     # Two defects in one run, because it takes long. The key starts the runtime, but every

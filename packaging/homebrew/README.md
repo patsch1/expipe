@@ -57,8 +57,8 @@ Formula/expipe.rb                 formula of the latest release
   after every push to `main` of the tap, on macOS (Apple silicon) and Linux (x86_64). It
   installs expipe from the public tap with the command for users, runs `brew test`,
   `brew style` and `brew audit --strict`, uses the CLI and the plugin, and uninstalls
-  everything. The typed part counts only if every line came to its next prompt and the shell
-  ended well, if the resident runtime of that shell served exactly the three calls, and if it is
+  everything. The typed part counts only if every line succeeded and came to its next prompt and `exit`
+  ended the shell, if the resident runtime of that shell served exactly the three calls, and if it is
   gone afterwards. Runtimes of other shells do not matter. It publishes nothing. `brew tap-new` would add workflows that build bottles,
   publish them and look for new versions; one formula that changes with a release does not
   need them.

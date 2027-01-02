@@ -87,8 +87,8 @@ step 6.
      release. What remains must be history, or an example in this file.
 
 3. **Run everything** on the last commit of that pull request. The `test` line makes sure
-   that the native client was built. No test may fail or be skipped, except eight ExUnit
-   tests in the containers: one needs a git checkout, and seven of `tap_scripts` need `python3`.
+   that the native client was built. No test may fail or be skipped, except eleven ExUnit
+   tests in the containers: one needs a git checkout, and ten of `tap_scripts` need `python3`.
    `make fetch-compat` downloads:
 
    ```sh

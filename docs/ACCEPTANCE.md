@@ -269,9 +269,9 @@ no real terminal program and no keyboard was used.
 | Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | the search tests | 20 passed, 0 failed, 0 skipped |
 
 `make test-compat` ended with an error in the fourth row, because this choice of tests has none with the real
-CLI, and it asks for one. After the first four runs six more words were added to one test of S07; the plugin did not
-change, and the search tests passed again with both versions of Zsh. Not run on this tree: the complete
-compatibility suite, the other tests on Linux, OTP 26 to 28.
+CLI, and it asks for one. During the third run six more words were added to one test of S07, which the
+compatibility suite does not read; the plugin did not change, and the search tests passed again with both
+versions of Zsh. Not run on this tree: the complete compatibility suite, the other tests on Linux, OTP 26 to 28.
 
 ### True messages and the last word (2026-12-31)
 

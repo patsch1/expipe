@@ -265,13 +265,14 @@ no real terminal program and no keyboard was used.
 | macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 381 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
 | the same, `/bin/zsh` 5.9 | `make test-zsh` | 381 passed, 0 failed, 0 skipped |
 | the same, Zsh 5.9.3 | `make test-compat-quick` | 61 passed, 0 failed, 0 skipped |
-| the same, Zsh 5.9.3 and `/bin/zsh` 5.9 | the compatibility tests of history, search, suggestions, fzf, Atuin and zsh-history-substring-search | 188 passed with each; see below |
 | Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | the search tests | 20 passed, 0 failed, 0 skipped |
 
-`make test-compat` ended with an error in the fourth row, because this choice of tests has none with the real
-CLI, and it asks for one. During the third run six more words were added to one test of S07, which the
-compatibility suite does not read; the plugin did not change, and the search tests passed again with both
-versions of Zsh. Not run on this tree: the complete compatibility suite, the other tests on Linux, OTP 26 to 28.
+Before a review made the scanner and the search share one list of words, and took a part out of the pattern
+that was not needed, the compatibility tests of history, search, suggestions, fzf, Atuin and
+zsh-history-substring-search had passed with both versions of Zsh (188 each). `make test-compat` still ended
+with an error, because this choice of tests has none with the real CLI, and it asks for one. They did not run
+again after that change, except for those that are part of `make test-compat-quick`. Not run on this
+tree: the complete compatibility suite, the other tests on Linux, OTP 26 to 28.
 
 ### True messages and the last word (2026-12-31)
 

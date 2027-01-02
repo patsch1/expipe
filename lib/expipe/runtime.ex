@@ -45,6 +45,7 @@ defmodule Expipe.Runtime do
     System.argv([])
     start = System.get_env("EXPIPE_START_ID")
     settings = Settings.read()
+    settings = %{settings | build: Toolchain.verified(settings.build)}
     for name <- ["EXPIPE_START_ID", "EXPIPE_START_BUILD"], do: System.delete_env(name)
     Context.save_baseline()
 

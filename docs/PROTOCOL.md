@@ -88,7 +88,10 @@ marker is left. A VM launched without the variable, by calling the launcher dire
 does not look at the lock file. The variable is internal and not visible to expressions.
 
 In the same way the client passes the id of its build in `EXPIPE_START_BUILD`. The VM serves
-only requests with that id; see [builds](#builds). A VM launched without the variable takes
+only requests with that id; see [builds](#builds). It compares the end of the id with the device
+and inode of the directory that its own code comes from, as far as Erlang knows them (32 bits
+each). If they differ, for example because a link was changed after the client had looked, it
+serves no request: it answers the first one with code 7 and ends. A VM launched without the variable takes
 requests of any build.
 
 A failed attempt leaves the marker `SOCKET.nostart`. While it is less than 60
@@ -233,14 +236,15 @@ only compares the bytes.
   (`ctime`). The time is needed because a file system can give the inode of a deleted file to a
   new one.
 - The directory with the compiled code that the client's launchers would run: device and inode.
-  It is `$EXPIPE_EBIN` if that is set. Otherwise each launcher takes `<libexec>/../ebin` or
-  `<libexec>/../_build/prod/lib/expipe/ebin`, the first in which its module is,
-  `Elixir.Expipe.Runtime.beam` or `Elixir.Expipe.CLI.beam`; the client looks for the same files.
-  A directory without them says nothing about the build.
+  Each launcher needs its module, `Elixir.Expipe.Runtime.beam` or `Elixir.Expipe.CLI.beam`. If
+  `EXPIPE_EBIN` is set, that directory counts and must have both. Otherwise each launcher takes
+  `<libexec>/../ebin` or `<libexec>/../_build/prod/lib/expipe/ebin`, the first that has its
+  module, and the client looks for the same files. A directory without them says nothing about the
+  build. In all these paths a link before `..` is followed first.
 
-If a module is in neither directory, or the two launchers would take different ones, the client
-has no id. Then it does not connect and runs one-shot; `--runtime start` exits 1, and `--runtime status` says
-`refuses=build`.
+If a module is missing, or the two launchers would take different directories, the client has no
+id. Then it does not connect and runs one-shot; `--runtime start` exits 1, and `--runtime status`
+says `refuses=incomplete`.
 
 If the ids differ, the runtime answers `N` with code 7 instead of giving the slot to the
 request. Nothing was read or evaluated, so the client runs one-shot, with its own build.
@@ -253,7 +257,8 @@ request. Nothing was read or evaluated, so the client runs one-shot, with its ow
 
 `expipe --runtime status` prints the block and adds a line of its own, `refuses=WORD`: whether
 the runtime would refuse a call of this client even if it had nothing else to do. The word is
-`protocol`, `stopping`, `build` or `code` (codes 1, 4, 7 and 4), or `no`. The client compares
+`protocol`, `stopping`, `build` or `code` (codes 1, 4, 7 and 4), `incomplete` if the client has no
+id and would not ask, or `no`. The client compares
 `protocol` and `build` with its own, as the runtime would. Without `build`, the build counts as
 the same. This is one `S`, which disturbs no running request.
 

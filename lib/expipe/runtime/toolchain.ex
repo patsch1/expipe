@@ -136,6 +136,34 @@ defmodule Expipe.Runtime.Toolchain do
     end
   end
 
+  @doc """
+  The id of the build that this VM was started for, if it runs the code which that id
+  names with its last two numbers, device and inode. The client looked for the code first
+  and then the launcher, and a link can have been changed in between. Otherwise an id that
+  no client has: this VM then refuses the first call, which runs one-shot, and ends.
+  """
+  @spec verified(String.t() | nil) :: String.t() | nil
+  def verified(nil), do: nil
+
+  def verified(build) do
+    with [inode, device | _] <- build |> String.split("-") |> Enum.reverse(),
+         {:ok, info} <- :file.read_file_info(own_dir(), [:raw]),
+         stat = File.Stat.from_record(info),
+         true <- same?(device, stat.major_device) and same?(inode, stat.inode) do
+      build
+    else
+      _ -> "other code than " <> build
+    end
+  end
+
+  # Erlang gives only the last 32 bits of both.
+  defp same?(hex, number) do
+    case Integer.parse(hex, 16) do
+      {value, ""} -> rem(value, 0x1_0000_0000) == rem(number, 0x1_0000_0000)
+      _ -> false
+    end
+  end
+
   @doc "The directory with the compiled code of the running expipe."
   @spec own_dir() :: Path.t()
   def own_dir, do: __MODULE__ |> :code.which() |> Path.dirname()

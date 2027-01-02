@@ -842,6 +842,30 @@ defmodule Expipe.ProcessTest do
           )
 
         assert r == %{status: 0, err: "", out: "AB\n"}, layout
+
+        # The directory `bin` is a link, and the launchers of another build, which would
+        # answer, are where `bin/..` leads if one only reads the text.
+        decoy = Path.join([d, "#{layout}-decoy", libexec_rel, "expipe-oneshot"])
+        File.mkdir_p!(Path.dirname(decoy))
+        File.write!(decoy, "#!/bin/sh\necho decoy\n")
+        File.chmod!(decoy, 0o755)
+        code = Path.join([d, "#{layout}-decoy", ebin_rel])
+        File.mkdir_p!(code)
+        File.write!(Path.join(code, "Elixir.Expipe.CLI.beam"), "decoy")
+
+        for dir <- ["#{layout}-alone", "#{layout}-decoy"] do
+          dir = Path.join(d, dir)
+          File.mkdir_p!(dir)
+          File.ln_s!(Path.join(prefix, "bin"), Path.join(dir, "bin"))
+
+          r =
+            sh(~S[printf ab | "$1" "String.upcase()"], [Path.join(dir, "bin/expipe")],
+              dir: d,
+              env: [{"EXPIPE_EBIN", ""}]
+            )
+
+          assert r == %{status: 0, err: "", out: "AB\n"}, dir
+        end
       end
     end
   end

@@ -700,10 +700,16 @@ builds notice each other, in both directions.
   inode cannot be used again meanwhile, and the runtime sees itself what changes in it.
 - *Same search as the launchers.* A directory counts only if it has the module that a launcher
   needs; one that merely exists, such as an empty `ebin`, once gave two checkouts the same id. The
-  search is written twice, in C and in `sh`, and a test compares them in many layouts. Starting
-  a shell to ask the launchers would cost more than a warm call. If the launchers disagree,
-  there is no build that could be named, and every call runs one-shot. The search costs a warm
-  call about ten looks at files ([measured](ACCEPTANCE.md#cost-of-the-build-id-w24-2026-12-31)).
+  search is written twice, in C and in `sh`, and a test compares them in many layouts. The
+  launchers use `cd -P`, because a plain `cd` takes `LINK/..` for the directory that has the link,
+  and the system, and so the client, for the parent of where it leads. Starting a shell to ask the
+  launchers would cost more than a warm call. If the launchers disagree, there is no build that
+  could be named, and every call runs one-shot. The search costs a warm call seven more looks at
+  files ([measured](ACCEPTANCE.md#cost-of-the-build-id-w24-2026-12-31)).
+- *A second check at the start.* The launcher searches after the client, so the runtime compares
+  the directory it runs from with the one in the id. That costs nothing in a call. A runtime that
+  finds a difference still listens and refuses its first call. If it ended at once, the call that
+  started it would wait for the start timeout, and the marker of a failed start would be left.
 - *Who compares.* The process that would evaluate, in the step in which it gives away its slot.
   So there is no moment between the check and the call, no file that can be out of date, and
   no additional connection, and no VM is started to ask for a version.

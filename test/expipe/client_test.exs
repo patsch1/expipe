@@ -168,7 +168,10 @@ defmodule Expipe.ClientTest do
 
       both = ~w(Runtime CLI)
       ebins = [nil, [], ["Runtime"], ["CLI"], both, :dangling, :closed, :directories]
-      ways = [:installed, :absolute, :relative, :linked_launchers, :linked_directory]
+
+      ways =
+        [:installed, :absolute, :relative, :linked_launchers, :linked_directory] ++
+          [:linked_bin, :linked_client, :dots]
 
       # Every state of the two directories, each in two of the ways to get there.
       states = for ebin <- ebins, built <- [nil, [], ["CLI"], both], do: {ebin, built}
@@ -177,6 +180,16 @@ defmodule Expipe.ClientTest do
         for {{ebin, built}, i} <- Enum.with_index(states),
             way <- [:beside, Enum.at(ways, rem(i, length(ways)))],
             do: {ebin, built, way}
+
+      # Code that nobody selects, where a path leads that is read as text only.
+      decoy = fn dir ->
+        File.mkdir_p!(Path.join(dir, "libexec"))
+
+        for name <- ~w(expipe-runtime expipe-oneshot),
+            do: File.ln!(Path.join(tools, name), Path.join([dir, "libexec", name]))
+
+        code(Path.join(dir, "ebin"), both)
+      end
 
       kinds =
         for {{ebin, built, way} = layout, i} <- Enum.with_index(cases) do
@@ -215,11 +228,33 @@ defmodule Expipe.ClientTest do
               :linked_directory ->
                 File.ln_s!("../l#{i}/libexec", Path.join(dir, "link"))
                 Path.join(dir, "link")
+
+              # A link to `bin`, and one from which `..` leads back.
+              :linked_bin ->
+                decoy.(Path.join(dir, "decoy"))
+                File.ln_s!("../bin", Path.join(dir, "decoy/bin"))
+                nil
+
+              :linked_client ->
+                decoy.(Path.join(dir, "decoy"))
+                File.mkdir!(Path.join(dir, "decoy/bin"))
+                File.ln_s!("../../bin/expipe", Path.join(dir, "decoy/bin/expipe"))
+                nil
+
+              :dots ->
+                decoy.(Path.join(dir, "decoy"))
+                File.ln_s!("../bin", Path.join(dir, "decoy/link"))
+                Path.join(dir, "decoy/link/../libexec")
             end
 
+          client =
+            if way in [:linked_bin, :linked_client], do: "decoy/bin/expipe", else: "bin/expipe"
+
+          beside = if way == :linked_bin, do: Path.join(dir, "decoy/bin/../libexec")
+
           env = [
-            {"C", Path.join(dir, "bin/expipe")},
-            {"R", libexec || Path.join(base, "libexec")},
+            {"C", Path.join(dir, client)},
+            {"R", libexec || beside || Path.join(base, "libexec")},
             {"PATH", tools <> ":" <> System.get_env("PATH")},
             {"EXPIPE_LIBEXEC", libexec},
             {"EXPIPE_EBIN", nil}
@@ -238,23 +273,35 @@ defmodule Expipe.ClientTest do
             Regex.scan(~r/((?:code|[0-9a-f]+-).*\n)?status (\d+)\n/, out, capture: :all_but_first)
 
           File.chmod(Path.join(base, "ebin"), 0o700)
+          refute out =~ "decoy"
 
-          case {warm, cold} do
-            {["code " <> path, "0"], ^warm} ->
-              stat = path |> String.trim_trailing("\n") |> File.stat!()
-              assert [build, "0"] = call
-              numbers = build |> String.trim() |> String.split("-") |> Enum.drop(4)
-              numbers = for n <- numbers, do: String.to_integer(n, 16)
-              assert {layout, numbers} == {layout, [stat.major_device, stat.inode]}
-              :warm
+          kind =
+            case {warm, cold} do
+              {["code " <> path, "0"], ^warm} ->
+                stat = path |> String.trim_trailing("\n") |> File.stat!()
+                assert [build, "0"] = call
+                numbers = build |> String.trim() |> String.split("-") |> Enum.drop(4)
+                numbers = for n <- numbers, do: String.to_integer(n, 16)
+                assert {layout, numbers} == {layout, [stat.major_device, stat.inode]}
+                :warm
 
-            _ ->
-              assert {layout, call} == {layout, cold}
-              if match?({[_, "0"], [_, "0"]}, {warm, cold}), do: :differ, else: :fails
-          end
+              _ ->
+                assert {layout, call} == {layout, cold}
+                if match?({[_, "0"], [_, "0"]}, {warm, cold}), do: :differ, else: :fails
+            end
+
+          {{ebin, built}, way, kind}
         end
 
-      assert kinds |> Enum.uniq() |> Enum.sort() == [:differ, :fails, :warm]
+      assert kinds |> Enum.map(&elem(&1, 2)) |> Enum.uniq() |> Enum.sort() == [
+               :differ,
+               :fails,
+               :warm
+             ]
+
+      # The way must not matter.
+      for {state, results} <- Enum.group_by(kinds, &elem(&1, 0)),
+          do: assert([{_, _, kind}, {_, _, kind}] = results, inspect({state, results}))
     end
 
     defp code(_dir, nil), do: :ok

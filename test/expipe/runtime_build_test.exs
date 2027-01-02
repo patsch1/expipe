@@ -249,16 +249,107 @@ defmodule Expipe.RuntimeBuildTest do
     end
   end
 
+  # `cd` in a shell takes `bin/..` for the directory in which the link `bin` is; for the
+  # system it is that to which the link leads. A decoy is where the other reading leads.
+  test "W24 the directory bin is a link", %{tmp_dir: d} = c do
+    [a, decoy] = for name <- ~w(a decoy), do: checkout(Path.join(d, name))
+    alone = Path.join(d, "alone")
+    File.mkdir_p!(alone)
+    File.rm_rf!(Path.join(decoy, "bin"))
+    for dir <- [alone, decoy], do: File.ln_s!(Path.join(a, "bin"), Path.join(dir, "bin"))
+
+    for prefix <- [alone, decoy] do
+      oneshot = ~S(printf in | "$A" --one-shot "$W")
+      assert sh(c, oneshot, A: prefix) == answer(a)
+      # The call through the link starts the runtime, and it is that of the checkout.
+      for client <- [prefix, a, prefix], do: assert(through(c, client) == answer(a))
+      assert %{"requests" => "3", "ebin" => ebin} = status(c.socket)
+      assert ebin == Path.dirname(beam(a))
+      assert sh(c, ~S("$A" --runtime stop), A: a).status == 0
+    end
+  end
+
+  for variable <- ["EXPIPE_EBIN", "EXPIPE_LIBEXEC"] do
+    test "W24 #{variable} with a link before ..", %{tmp_dir: d} = c do
+      [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
+      # From `b` it looks like `b/lib/expipe/...`, but the link leads into `a`.
+      File.ln_s!(Path.join(a, "lib/expipe/libexec"), Path.join(b, "lib/expipe/link"))
+      name = if unquote(variable) == "EXPIPE_EBIN", do: "ebin", else: "libexec"
+      through_link = [{unquote(variable), Path.join(b, "lib/expipe/link/../#{name}")}]
+      direct = fn dir -> [{unquote(variable), Path.join(dir, "lib/expipe/#{name}")}] end
+      calls = [{through_link, a}, {direct.(a), a}, {through_link, a}]
+      for {env, code} <- calls, do: assert(through(c, a, env) == answer(code))
+      assert %{"requests" => "3", "os_pid" => pid} = status(c.socket)
+      for _ <- 1..2, do: assert(through(c, a, direct.(b)) == answer(b))
+      assert gone?(pid)
+    end
+  end
+
+  test "W24 EXPIPE_EBIN that `cd` would take for the directory before", %{tmp_dir: d} = c do
+    [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
+    File.ln_s!(Path.dirname(beam(a)), Path.join(d, "-"))
+    env = [{"EXPIPE_EBIN", "-"}, {"OLDPWD", Path.dirname(beam(b))}]
+    for _ <- 1..2, do: assert(through(c, b, env) == answer(a))
+    assert %{"requests" => "2"} = status(c.socket)
+  end
+
   test "W24 no directory with the code: the runtime is left alone", %{tmp_dir: d} = c do
     a = build(Path.join(d, "a"))
     assert through(c, a) == answer(a)
     %{"os_pid" => pid} = status(c.socket)
-    missing = [{"EXPIPE_EBIN", Path.join(d, "missing")}]
-    assert %{status: 127, out: "", err: err} = through(c, a, missing)
-    assert err =~ "compiled code not found in #{Path.join(d, "missing")}"
-    assert %{status: 1, out: ""} = sh(c, ~S("$A" --runtime start), [A: a], missing)
+    File.mkdir!(Path.join(d, "empty"))
+    File.write!(Path.join(d, "file"), "")
+    partial = Path.join(d, "partial")
+    File.cp_r!(ProcessCase.ebin(), partial)
+    File.rm!(Path.join(partial, "Elixir.Expipe.Runtime.beam"))
+
+    for name <- ~w(missing empty file partial) do
+      env = [{"EXPIPE_EBIN", Path.join(d, name)}]
+
+      # The one-shot launcher needs less than the runtime.
+      if name == "partial" do
+        out = "in #{partial}/Elixir.Expipe.CLI.beam\n"
+        assert through(c, a, env) == %{status: 0, out: out, err: ""}
+      else
+        assert %{status: 127, out: "", err: err} = through(c, a, env)
+        assert err =~ "compiled code not found in #{Path.join(d, name)}"
+      end
+
+      assert %{status: 1, out: ""} = sh(c, ~S("$A" --runtime start), [A: a], env)
+    end
+
     assert through(c, a) == answer(a)
     assert %{"os_pid" => ^pid, "requests" => "2"} = status(c.socket)
+
+    # Nor is a start tried that must fail, after which others would wait for a minute.
+    assert sh(c, ~S("$A" --runtime stop), A: a).status == 0
+    assert %{status: 127} = through(c, a, [{"EXPIPE_EBIN", Path.join(d, "empty")}])
+    assert File.ls!(c.dir) == []
+  end
+
+  # The client names the code and then the launcher looks for it. If the two do not
+  # agree, whatever the reason, the runtime must not evaluate. Here the launcher is wrong.
+  test "W24 a runtime that was started from other code does not serve", %{tmp_dir: d} = c do
+    [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
+    launcher = Path.join(a, "lib/expipe/libexec/expipe-runtime")
+    right = File.read!(launcher)
+
+    File.write!(launcher, """
+    #!/bin/sh
+    EXPIPE_EBIN='#{Path.dirname(beam(b))}' exec '#{b}/lib/expipe/libexec/expipe-runtime' "$@"
+    """)
+
+    for _ <- 1..3,
+        do: assert(through(c, a, [{"EXPIPE_DEBUG", "1"}]) == %{answer(a) | err: @refused})
+
+    assert %{status: 1, err: err} = sh(c, ~S("$A" --runtime start), A: a)
+    assert err =~ "cannot start the resident runtime"
+    assert runs(c) == 3
+    # It was no failed start: the next call does not have to wait.
+    File.write!(launcher, right)
+    for _ <- 1..2, do: assert(through(c, a) == answer(a))
+    assert %{"ebin" => ebin} = status(c.socket)
+    assert ebin == Path.dirname(beam(a))
   end
 
   # Each launcher looks for its own module. If that leads them to different directories,
@@ -280,7 +371,7 @@ defmodule Expipe.RuntimeBuildTest do
       %{"os_pid" => pid} = status(c.socket)
       for _ <- 1..2, do: assert(through(c, dir, [{"EXPIPE_DEBUG", "1"}]) == result)
       assert %{out: out, status: 0} = sh(c, ~S("$A" --runtime status), A: dir)
-      assert out =~ "\nrefuses=build\n"
+      assert out =~ "\nrefuses=incomplete\n"
 
       failed = %{
         status: 1,
@@ -488,7 +579,11 @@ defmodule Expipe.RuntimeBuildTest do
 
     {uid, 0} = System.cmd("id", ["-u"])
     args = ["-pa", ProcessCase.ebin(), "-e", script, "--", c.socket, String.trim(uid), d]
-    env = [{"EXPIPE_START_BUILD", "own"}, {"EXPIPE_SESSION_PID", System.pid()}]
+    # The id ends with the directory of the code.
+    code = File.stat!(ProcessCase.ebin())
+    code = Enum.map_join([code.major_device, code.inode], "-", &Integer.to_string(&1, 16))
+    own_build = "own-" <> String.downcase(code)
+    env = [{"EXPIPE_START_BUILD", own_build}, {"EXPIPE_SESSION_PID", System.pid()}]
     vm = Task.async(fn -> System.cmd("elixir", args, env: env, stderr_to_stdout: true) end)
     there? = fn name -> wait(fn -> File.exists?(Path.join(d, name)) end) end
 
@@ -499,7 +594,7 @@ defmodule Expipe.RuntimeBuildTest do
     end
 
     assert there?.("held")
-    own = ask.("own")
+    own = ask.(own_build)
     assert there?.("waiting")
     assert {:ok, <<?N, 7, _::binary>>} = :gen_tcp.recv(ask.("other"), 0, 10_000)
     File.write!(Path.join(d, "go"), "")

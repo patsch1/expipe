@@ -32,6 +32,10 @@ have no dates: the date of a release is the date of its tag, listed on the
   [still makes it wait](docs/TROUBLESHOOTING.md#the-resident-runtime).
 - `make build` no longer removes a file or directory in `bin` that has the name of its temporary
   directory. That name was made of the process id and could be there already.
+- `expipe` starts if its directory `bin` is reached through a link and it was built without a C
+  compiler. The launcher looked for its files beside the link and exited 127, or ran the code of
+  another build that was there. `EXPIPE_EBIN` and `EXPIPE_LIBEXEC` with a link before `..` now lead
+  to the directory that the system takes.
 
 ## [0.1.0-rc.1]
 

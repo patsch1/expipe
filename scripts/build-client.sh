@@ -15,10 +15,19 @@ mkdir -p bin _build
 flags='-std=c99 -O2 -Wall -Wextra -Wpedantic'
 
 # Never write to bin/expipe itself: it can be a symlink to the launcher in
-# libexec, or a client that is running. A rename replaces it safely.
-new=bin/.expipe.$$
-trap 'rm -f "$new"' EXIT
+# libexec, or a client that is running. A rename replaces it safely. The new
+# file has the same name in a directory of its own, because on macOS the name
+# becomes part of the content.
+# mktemp makes the directory or fails; only what it has made is removed.
+dir=
+trap '[ -z "$dir" ] || rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
+made=$(mktemp -d bin/.expipe.XXXXXX) || {
+  echo "expipe: cannot create a temporary directory in $root/bin" >&2
+  exit 1
+}
+dir=$made
+new=$dir/expipe
 
 if [ "${EXPIPE_NATIVE:-1}" = 0 ]; then
   reason='EXPIPE_NATIVE=0'
@@ -28,7 +37,10 @@ elif ! command -v ${CC:-cc} >/dev/null 2>&1; then
   reason="no C compiler '${CC:-cc}'"
 elif ${CC:-cc} $flags ${CPPFLAGS:-} ${CFLAGS:-} \
   -o "$new" client/expipe.c ${LDFLAGS:-}; then
-  mv -f "$new" bin/expipe
+  # The same file again would be another build for a running runtime.
+  if [ -h bin/expipe ] || [ ! -x bin/expipe ] || ! cmp -s "$new" bin/expipe; then
+    mv -f "$new" bin/expipe
+  fi
   # For the header of the benchmark report.
   printf '%s, %s %s\n' "$(${CC:-cc} --version 2>/dev/null | head -n 1)" "${CC:-cc}" \
     "$(echo $flags ${CPPFLAGS:-} ${CFLAGS:-} ${LDFLAGS:-})" > _build/client.txt

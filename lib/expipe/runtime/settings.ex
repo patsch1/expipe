@@ -4,12 +4,16 @@ defmodule Expipe.Runtime.Settings do
   from the environment of the process that starts it. A value that is not a
   positive integer is ignored and the default applies; for the shell that is
   none.
+
+  `build` is the id of the build that the client which starts the VM belongs to
+  (`EXPIPE_START_BUILD`), `nil` for a VM launched without the client.
   """
 
   @enforce_keys [:idle_timeout_s, :max_requests, :max_memory_mb, :max_atoms]
   defstruct @enforce_keys ++
               [
                 session_pid: nil,
+                build: nil,
                 session_check_s: 5,
                 first_frame_timeout_ms: 5_000,
                 keep_log: false
@@ -21,6 +25,7 @@ defmodule Expipe.Runtime.Settings do
           max_memory_mb: pos_integer(),
           max_atoms: pos_integer(),
           session_pid: pos_integer() | nil,
+          build: String.t() | nil,
           session_check_s: pos_integer(),
           first_frame_timeout_ms: pos_integer(),
           keep_log: boolean()
@@ -37,6 +42,7 @@ defmodule Expipe.Runtime.Settings do
       max_memory_mb: integer(env, "EXPIPE_MAX_MEMORY_MB", 512),
       max_atoms: integer(env, "EXPIPE_MAX_ATOMS", div(:erlang.system_info(:atom_limit), 2)),
       session_pid: integer(env, "EXPIPE_SESSION_PID", nil),
+      build: env["EXPIPE_START_BUILD"],
       session_check_s: seconds(env, "EXPIPE_SESSION_CHECK", 5),
       first_frame_timeout_ms:
         min(integer(env, "EXPIPE_FIRST_FRAME_TIMEOUT_MS", 5_000), @max_timer_ms),

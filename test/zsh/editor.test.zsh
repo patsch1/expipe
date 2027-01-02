@@ -1360,8 +1360,122 @@ test_X_status_and_usage() {
   t_session
   t_run 'expipe-zsh status > st; expipe-zsh bogus 2> err; print $? >> err'
   t_file st
-  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
+  t_eq "$REPLY" "key: §"$'\n'"cli: $T/bin/spy"$'\n'"elixir: $T/stub/elixir"$'\n'"accept-line: user:_expipe_accept"$'\n'"cli version: unknown"$'\n'"session: off (the CLI is a script, not the native client)"$'\n' "status"
   t_file err; [[ $REPLY == *usage:*$'\n2\n' ]] || t_fail "usage error: $REPLY"
+}
+
+# What the status reads from files and from the runtime cannot control the terminal.
+# The CLI here is a script without `#!`, so the plugin takes it for the client.
+test_X_status_shows_control_characters() {
+  t_tmp
+  local bad=$'\e]0;a\a\e[2J' line
+  local dir=$T/d$bad$'\n'e
+  mkdir -p $dir/bin $dir/lib/expipe/ebin
+  print -r -- "{application,expipe,[{vsn,\"1$bad"$'\n'"2\"}]}." > $dir/lib/expipe/ebin/expipe.app
+  : > $dir/lib/expipe/ebin/Elixir.Expipe.CLI.beam
+  print -r -- 'if [ "$2" = stop ]; then printf %s "$0" > "$T/ctl/stopped"; exit; fi
+for i in version os_pid requests ebin; do printf "%s=/%s\\033]0;a\\a\\033[2J\\n" $i $i; done' > $dir/bin/expipe
+  chmod +x $dir/bin/expipe
+  local short=$(mktemp -d /tmp/xw.XXXXXX); _t_own $short     # for the path of the socket
+  t_session -r "export T XDG_RUNTIME_DIR=$short EXPIPE_BIN=${(qqqq)dir}/bin/expipe"
+  t_run 'expipe-zsh status > st'
+  t_file st
+  [[ ${REPLY//$'\n'/} != *[[:cntrl:]]* ]] || t_fail "control characters: ${(V)REPLY}"
+  local v='^[]0;a^G^[[2J'
+  local -a lines=(${(f)REPLY})
+  t_eq "$lines[2]" "cli: $T/d$v\\ne/bin/expipe" "path"
+  t_eq "$lines[5]" "cli version: 1$v\\n2" "version"
+  t_eq "${(F)lines[6,7]}" "runtime version: /version$v
+warning: the runtime belongs to another build than the CLI: /ebin$v" "versions"
+  t_eq $lines[10] "runtime: running, process /os_pid$v, /requests$v calls" "runtime"
+  t_eq $#lines 10 "lines"
+  # The recommended command still works as it is printed.
+  t_run "${lines[8]#*selected build: }"
+  t_eq "$(<$T/ctl/stopped)" "$dir/bin/expipe" "recommendation"
+}
+
+# The version is that of the code which the launcher runs: of the directories that it looks
+# in, the first with the module that it needs.
+test_X_status_version_is_that_of_the_code_that_runs() {
+  t_tmp
+  _x_code() {  # DIR VERSION [without the module]
+    mkdir -p $1; print -r -- "{application,expipe,[{vsn,\"$2\"}]}." > $1/expipe.app
+    [[ -n $3 ]] || : > $1/Elixir.Expipe.CLI.beam
+  }
+  local lib=$T/tree/_build/prod/lib/expipe/ebin
+  mkdir -p $T/tree/bin $T/tree/libexec $T/other/libexec
+  # Without `#!`, so that the plugin takes it for the client.
+  print 'exit 1' > $T/tree/bin/expipe
+  print '#!/bin/sh' > $T/tree/libexec/expipe-oneshot
+  cp $T/tree/libexec/expipe-oneshot $T/other/libexec
+  chmod +x $T/tree/bin/expipe $T/*/libexec/expipe-oneshot
+  _x_code $lib 1
+  _x_code $T/tree/ebin 2 useless
+  # An installation with the checkout as its prefix. The client takes the launchers beside it.
+  _x_code $T/tree/lib/expipe/ebin 3
+  _x_code $T/other/ebin 4
+  t_session -r "export EXPIPE_BIN=$T/tree/bin/expipe"
+  _x_version() {  # VERSION WHAT
+    t_run 'expipe-zsh status > st'; t_file st
+    local -a line=(${(M)${(f)REPLY}:#cli version: *})
+    t_eq "$line" "cli version: $1" "$2"
+  }
+  _x_version 1 "a directory without the module"
+  : > $T/tree/ebin/Elixir.Expipe.CLI.beam
+  _x_version 2 "the same with it"
+  t_run "export EXPIPE_LIBEXEC=$T/other/libexec"
+  _x_version 4 "other launchers"
+  rm $T/other/ebin/Elixir.Expipe.CLI.beam
+  _x_version unknown "no code"
+}
+
+# Scripts read the end of the status, for example `expipe-zsh status | tail -n 1`. So
+# its last two lines are those of 0.1.0-rc.1 for good; new lines go before them. If this
+# test fails after a change of the status, move the new line, do not change the test.
+test_X_status_ends_as_in_rc1() {
+  local short plugin state sock
+  local -A end
+  for plugin in $T_PLUGIN $T_ROOT/fixtures/plugin-0.1.0-rc.1.zsh; do
+    T= T_FD=
+    t_tmp; mkdir -p $T/cli/bin $T/cli/ebin
+    print -r -- '{application,expipe,[{vsn,"1"}]}.' > $T/cli/ebin/expipe.app
+    : > $T/cli/ebin/Elixir.Expipe.CLI.beam
+    # Without `#!`, so that the plugin takes it for the client.
+    print -r -- '[ "$2" = status ] && cat "$T/ctl/info" && exit "$(cat "$T/ctl/exit")"' > $T/cli/bin/expipe
+    chmod +x $T/cli/bin/expipe
+    short=$(mktemp -d /tmp/xw.XXXXXX); _t_own $short
+    T_PLUGIN=$plugin t_session -r "export T XDG_RUNTIME_DIR=$short EXPIPE_BIN=$T/cli/bin/expipe"
+    for state in same version build protocol code stopping silent none failed off; do
+      print 0 > $T/ctl/exit
+      print -rl -- version=1 os_pid=77 requests=5 ebin=/x > $T/ctl/info
+      case $state in
+        (same) print refuses=no >> $T/ctl/info ;;
+        (version) print -rl -- version=2 os_pid=77 requests=5 > $T/ctl/info ;;
+        (build|protocol|code|stopping) print refuses=$state >> $T/ctl/info ;;
+        (silent) : > $T/ctl/info; print 1 > $T/ctl/exit ;;
+        (none|failed) print 'not running' > $T/ctl/info; print 1 > $T/ctl/exit ;;
+      esac
+      [[ $state != failed ]] || t_run 'mkdir -p ${EXPIPE_SOCKET:h}; : > $EXPIPE_SOCKET.nostart'
+      [[ $state != off ]] || t_run 'EXPIPE_ONESHOT=1'
+      t_run 'expipe-zsh status > st; print -r -- "${EXPIPE_SOCKET:t}" > sock'
+      t_file st
+      if [[ $plugin == $T_PLUGIN ]]; then
+        [[ $state == (version|build|protocol|code) ]] && [[ $REPLY != *$'\nwarning: '* ]] && t_fail "$state: no warning: $REPLY"
+        [[ $state == (same|silent|none|failed|off) && $REPLY == *$'\nwarning: '* ]] && t_fail "$state: warning: $REPLY"
+      fi
+      local -a lines=(${(f)REPLY})
+      # The last two, or the only one that rc.1 has about a session that is off.
+      [[ $state == off ]] && lines=("$lines[-1]")
+      REPLY=${${(F)lines[-2,-1]}/$short/DIR}
+      sock=$(<$T/work/sock); REPLY=${REPLY/$sock/SOCKET}
+      if [[ $plugin == $T_PLUGIN ]]; then
+        end[$state]=$REPLY
+        [[ $state != same ]] || t_eq "${${(f)REPLY}[-1]}" 'runtime: running, process 77, 5 calls' "last line"
+      else t_eq "$end[$state]" "$REPLY" "end of the status, $state"; fi
+    done
+    t_run 'unset EXPIPE_ONESHOT; rm -f $EXPIPE_SOCKET.nostart; rmdir ${EXPIPE_SOCKET:h}'
+    t_exit
+  done
 }
 
 # Loading under unusual options and hostile aliases prints nothing and

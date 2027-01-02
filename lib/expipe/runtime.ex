@@ -44,10 +44,11 @@ defmodule Expipe.Runtime do
     :ok = :file.set_cwd(~c"/")
     System.argv([])
     start = System.get_env("EXPIPE_START_ID")
-    System.delete_env("EXPIPE_START_ID")
+    settings = Settings.read()
+    settings = %{settings | build: Toolchain.verified(settings.build)}
+    for name <- ["EXPIPE_START_ID", "EXPIPE_START_BUILD"], do: System.delete_env(name)
     Context.save_baseline()
 
-    settings = Settings.read()
     socket = Endpoint.new(socket, String.to_integer(uid), settings.keep_log, start)
 
     spec =

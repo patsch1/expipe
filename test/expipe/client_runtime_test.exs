@@ -255,6 +255,46 @@ defmodule Expipe.ClientRuntimeTest do
     end
   end
 
+  # On macOS poll(2) does not tell that the writers of a named pipe have gone.
+  test "W17 the input ends with the last writer of a named pipe", %{socket: s, tmp_dir: d} do
+    start_runtime(s)
+
+    writers = [
+      {"ABC", "printf abc >f"},
+      {"ABC", "exec 3>f; printf abc >&3; sleep 0.3; exec 3>&-"},
+      {"ABC", "exec 3>f; for x in a b c; do printf $x >f; sleep 0.02; done; exec 3>&-"},
+      {"", ": >f"}
+    ]
+
+    # In the second one the writer has gone before the client starts.
+    calls = [
+      ~S("$L" "$2" <f),
+      ~S(exec 4<f; until [ -e gone ]; do sleep 0.01; done; "$L" "$2" <&4)
+    ]
+
+    results =
+      for {expected, writer} <- writers, call <- calls, _ <- 1..3 do
+        # A client that hangs ends with its runtime, so nothing waits for it here.
+        script = """
+        rm -f f out gone; mkfifo f
+        sh -c "$1" & w=$!
+        { #{call} >new 2>&1; mv new out; } >/dev/null 2>&1 &
+        wait "$w"; : >gone
+        n=0; until [ -e out ] || [ $n -ge 250 ]; do n=$((n + 1)); sleep 0.02; done
+        cat out 2>/dev/null || echo hangs
+        """
+
+        got =
+          ProcessCase.sh(script, [writer, "String.upcase()"], dir: d, env: [{"EXPIPE_SOCKET", s}])
+
+        expected = if expected == "", do: "\n", else: expected <> "\n"
+        {writer, call, got == %{status: 0, out: expected, err: ""}, got}
+      end
+
+    assert for({_, _, false, _} = wrong <- results, do: wrong) == []
+    assert status(s)["requests"] == "24"
+  end
+
   test "W17 a directory on stdin matters only to a call that reads it",
        %{socket: s, tmp_dir: d} do
     start_runtime(s)
@@ -308,36 +348,34 @@ defmodule Expipe.ClientRuntimeTest do
     assert %{"requests" => "4"} = status(s)
   end
 
-  # The client and the runtime of another version are these with another number
-  # in them, here the previous one: version 1 had no request for input.
-  test "W16 client of version 1, runtime of version 2: one-shot, and the runtime is replaced",
+  # The client of another version is this one with another number in it. The runtime is
+  # this one with the number and the requests of version 2, which did not know the build.
+  test "W16 client of version 2, runtime of version 3: one-shot, and the runtime is replaced",
        %{socket: s, tmp_dir: d} do
     source = File.read!(Path.join(ProcessCase.root(), "client/expipe.c"))
-    assert [before, rest] = String.split(source, "PROTOCOL = 2,")
+    assert [before, rest] = String.split(source, "PROTOCOL = 3,")
     other = Path.join(d, "expipe-other")
-    File.write!(other <> ".c", [before, "PROTOCOL = 1,", rest])
+    File.write!(other <> ".c", [before, "PROTOCOL = 2,", rest])
     [cc | cc_args] = System.get_env("CC", "cc") |> String.split()
     assert {_, 0} = System.cmd(cc, cc_args ++ ["-std=c99", "-o", other, other <> ".c"])
 
-    mismatch(s, d, start_runtime(s), other, "supported: 2")
+    mismatch(s, d, start_runtime(s), other, "supported: 3")
   end
 
-  test "W16 client of version 2, runtime of version 1: one-shot, and the runtime is replaced",
+  test "W16 client of version 3, runtime of version 2: one-shot, and the runtime is replaced",
        %{socket: s, tmp_dir: d} do
-    source = File.read!(Path.join(ProcessCase.root(), "lib/expipe/runtime/protocol.ex"))
-    assert [before, rest] = String.split(source, "@version 2\n")
     ebin = Path.join(d, "ebin")
     File.cp_r!(ProcessCase.ebin(), ebin)
     file = Path.join(d, "protocol.ex")
-    File.write!(file, [before, "@version 1\n", rest])
+    File.write!(file, protocol_2())
 
     # In a VM of its own: this one keeps its module.
     assert {_, 0} =
              System.cmd("elixirc", ["-o", ebin, file], env: [{"ERL_LIBS", nil}], cd: d)
 
     old = start_runtime(s, [{"EXPIPE_EBIN", ebin}])
-    assert %{"protocol" => "1"} = status(s)
-    mismatch(s, d, old, ProcessCase.launcher(), "supported: 1")
+    assert %{"protocol" => "2"} = status(s)
+    mismatch(s, d, old, ProcessCase.launcher(), "supported: 2")
   end
 
   defp mismatch(s, d, old, client, message) do
@@ -374,7 +412,7 @@ defmodule Expipe.ClientRuntimeTest do
     )
 
     assert %{status: 0, out: "ABC\n", err: ""} = result
-    assert %{"requests" => "1", "os_pid" => new, "protocol" => "2"} = status(s)
+    assert %{"requests" => "1", "os_pid" => new, "protocol" => "3"} = status(s)
     assert new != old
 
     # And it stays: the call after that is warm.

@@ -34,7 +34,10 @@ while [ -h "$self" ]; do
     *) self=$(dirname -- "$self")/$link ;;
   esac
 done
-libexec=$(CDPATH='' cd -- "$(dirname -- "$self")" 2>/dev/null && pwd -P) ||
+# -P: a link before ".." is followed first, as the system does it and the client, which
+# has looked at the same path. Without it `cd` takes LINK/.. for the directory that has
+# the link. "/." because `cd -` goes back to another directory.
+libexec=$(CDPATH='' cd -P -- "$(dirname -- "$self")/." 2>/dev/null && pwd -P) ||
   die "cannot locate $self"
 
 # Compiled modules: explicit override, installed layout, git checkout.
@@ -53,7 +56,7 @@ fi
 if [ ! -f "$ebin/Elixir.Expipe.Runtime.beam" ]; then
   die "compiled code not found in $ebin; $fix"
 fi
-ebin=$(CDPATH='' cd -- "$ebin" 2>/dev/null && pwd -P) || die "cannot access $ebin"
+ebin=$(CDPATH='' cd -P -- "$ebin/." 2>/dev/null && pwd -P) || die "cannot access $ebin"
 
 # Directories of the `elixir` and `erl` to use, for example those that a package
 # depends on; they go in front of PATH. `make install ELIXIR_PATH=DIR:DIR` fills

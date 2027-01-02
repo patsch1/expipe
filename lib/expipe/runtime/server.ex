@@ -16,7 +16,7 @@ defmodule Expipe.Runtime.Server do
 
   use GenServer
 
-  alias Expipe.Runtime.{Connection, Context, Device, Endpoint, Protocol, Session}
+  alias Expipe.Runtime.{Connection, Context, Device, Endpoint, Protocol, Session, Toolchain}
 
   # How long connections may delay the end, other than the running request and calls
   # that are over but whose output the client has not taken yet.
@@ -36,9 +36,13 @@ defmodule Expipe.Runtime.Server do
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
-  @doc "Takes the slot for the calling process."
-  @spec acquire() :: :ok | {:error, :busy | :stopping}
-  def acquire, do: GenServer.call(__MODULE__, :acquire, :infinity)
+  @doc """
+  Takes the slot for the calling process and a client of the given build. For one of
+  another build there is no slot, and the VM makes room for a runtime of that build,
+  unless it is evaluating a request. Its socket is gone before the answer comes.
+  """
+  @spec acquire(binary()) :: :ok | {:error, :busy | :stopping | :build}
+  def acquire(build), do: GenServer.call(__MODULE__, {:acquire, build}, :infinity)
 
   @doc "Frees the slot. The context must already be restored."
   @spec release(outcome()) :: :ok
@@ -81,6 +85,13 @@ defmodule Expipe.Runtime.Server do
   @spec stop() :: keyword()
   def stop, do: GenServer.call(__MODULE__, :stop, :infinity)
 
+  @doc """
+  The same, but only if no request holds the slot or waits for it. That is decided here,
+  where the slot is given away, so no request can begin in between.
+  """
+  @spec stop_idle() :: keyword() | {:error, :busy}
+  def stop_idle, do: GenServer.call(__MODULE__, :stop_idle, :infinity)
+
   @impl true
   def init(opts) do
     Process.flag(:trap_exit, true)
@@ -96,6 +107,8 @@ defmodule Expipe.Runtime.Server do
           connections: opts[:connections],
           acceptor: start_acceptor(endpoint.listener, opts),
           watch: watch_session(opts[:settings]),
+          # Asked now: an expression can change the code path.
+          ebin: Toolchain.own_dir(),
           started_at: System.os_time(:second),
           started: System.monotonic_time(:millisecond),
           requests: 0,
@@ -167,14 +180,24 @@ defmodule Expipe.Runtime.Server do
   end
 
   @impl true
-  def handle_call(:acquire, _from, %{stopping: reason} = state) when reason != nil,
+  def handle_call({:acquire, _}, _from, %{stopping: reason} = state) when reason != nil,
     do: {:reply, {:error, :stopping}, state}
 
-  def handle_call(:acquire, from, %{baseline: nil} = state),
+  def handle_call({:acquire, build}, _from, %{settings: %{build: own}} = state)
+      when own != nil and build != own do
+    # Requests that wait for the warm-up are of this build and go first.
+    if state.holder == nil and state.waiting == [],
+      do: {:reply, {:error, :build}, state |> begin_stop(:other_build) |> linger()},
+      else: {:reply, {:error, :build}, state}
+  end
+
+  def handle_call({:acquire, _}, from, %{baseline: nil} = state),
     do: {:noreply, %{state | waiting: [from | state.waiting]}}
 
-  def handle_call(:acquire, from, %{holder: nil} = state), do: {:reply, :ok, grant(from, state)}
-  def handle_call(:acquire, _from, state), do: {:reply, {:error, :busy}, state}
+  def handle_call({:acquire, _}, from, %{holder: nil} = state),
+    do: {:reply, :ok, grant(from, state)}
+
+  def handle_call({:acquire, _}, _from, state), do: {:reply, {:error, :busy}, state}
 
   def handle_call({:release, outcome}, {pid, _}, %{holder: {pid, monitor}} = state) do
     Process.demonitor(monitor, [:flush])
@@ -195,7 +218,11 @@ defmodule Expipe.Runtime.Server do
 
   def handle_call(:info, _from, state), do: {:reply, info(state), state}
 
-  def handle_call(:stop, _from, state) do
+  def handle_call(:stop_idle, _from, %{holder: holder, waiting: waiting} = state)
+      when holder != nil or waiting != [],
+      do: {:reply, {:error, :busy}, state}
+
+  def handle_call(stop, _from, state) when stop in [:stop, :stop_idle] do
     state = begin_stop(state, :terminated)
     {:reply, info(state), linger(state)}
   end
@@ -481,6 +508,15 @@ defmodule Expipe.Runtime.Server do
       max_atoms: settings.max_atoms
     ] ++
       if(settings.session_pid, do: [session_pid: settings.session_pid], else: []) ++
+      for(
+        {key, value} <- [build: settings.build, ebin: state.ebin],
+        line?(value),
+        do: {key, value}
+      ) ++
       if(state.stopping, do: [stopping: 1], else: [])
   end
+
+  # The plugin of 0.1.0-rc.1, which a shell can still have after an upgrade, divides all
+  # lines at every `=` and expects two parts.
+  defp line?(value), do: value not in [nil, ""] and not String.contains?(value, ["\n", "="])
 end

@@ -120,6 +120,8 @@ test_W01_real_warm_acceptance_cases() {
 # One VM serves all calls, and a warm call starts the client and nothing else.
 test_W02_real_same_vm_no_new_processes() {
   _w_session
+  # Names the compiled code, so that other launchers, below, are not another build.
+  t_run "export EXPIPE_EBIN=${(qq)T_REPO}/_build/prod/lib/expipe/ebin"
   _w_run 'printf abc |> String.upcase()' $'ABC\n'
   _w_running "after the first call"
   local vm=${W_INFO[os_pid]}
@@ -210,7 +212,7 @@ test_W04_real_first_use_and_one_shot() {
   local st
   t_run 'expipe-zsh status > st'
   t_file st
-  [[ $REPLY == *$'\nsession: '$W_SOCKET$'\nruntime: running, process '${W_INFO[os_pid]}$', 1 calls\n' ]] ||
+  [[ $REPLY == *$'\ncli version: '$W_INFO[version]$'\nruntime version: '$W_INFO[version]$'\nsession: '$W_SOCKET$'\nruntime: running, process '${W_INFO[os_pid]}$', 1 calls\n' ]] ||
     t_fail "status: $REPLY"
 }
 
@@ -622,7 +624,7 @@ test_W19_real_status_of_a_silent_runtime() {
   t_file st; [[ $REPLY == *$'\nruntime: not answering\n' ]] || t_fail "status: $REPLY"
   t_file st2; [[ $REPLY != *'not running'* && $REPLY == *$'\n1\n' ]] || t_fail "client: $REPLY"
   t_run 'expipe-zsh status > st'
-  t_file st; [[ $REPLY == *$'\nruntime: running, process '$vm$', 1 calls\n' ]] || t_fail "status: $REPLY"
+  t_file st; [[ $REPLY == *$'\nruntime: running, process '$vm$', 1 calls\n'* ]] || t_fail "status: $REPLY"
 }
 
 # Zsh runs the exit hooks also in a subshell that calls `exit`. Only the end of
@@ -741,6 +743,194 @@ test_W20_real_upgrade_in_an_open_shell() {
   _w_run 'printf abc |> String.upcase()' $'ABC\n'
   _w_running "after the second upgrade"
   [[ ${W_INFO[os_pid]} != $vm ]] || t_fail "the old VM still serves"
+}
+
+# Two builds and one session. A build is a copy in the layout of `make install`.
+_w_build() {  # DIR [VERSION, only as `expipe.app` tells it]
+  local lib=$T/$1/lib/expipe
+  mkdir -p $T/$1/bin $lib
+  cp ${T_REAL_BIN:A} $T/$1/bin/expipe
+  cp -R $T_REPO/libexec $lib/libexec
+  cp -R $T_REPO/_build/prod/lib/expipe/ebin $lib/ebin
+  [[ -z $2 ]] || { sed "s/{vsn,[^}]*}/{vsn,\"$2\"}/" $lib/ebin/expipe.app > $T/app && mv $T/app $lib/ebin/expipe.app }
+}
+typeset -g _w_which='printf "" |> then(fn _ -> to_string(:code.which(Expipe.CLI)) end)'
+_w_answers() {  # DIR: the build that evaluates the next line
+  _w_run "$_w_which" $T/$1/lib/expipe/ebin/Elixir.Expipe.CLI.beam$'\n'
+}
+_w_status() { t_run 'expipe-zsh status > st'; t_file st }
+
+test_W24_real_another_build_is_selected() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  t_tmp
+  _w_build one; _w_build two; _w_build three 9.9.9
+  ln -s $T/one/bin/expipe $T/bin/expipe
+  _w_session
+  _w_answers one; _w_running "first build"
+  local vm=$W_INFO[os_pid] version=$W_INFO[version] n
+  _w_status; [[ $REPLY != *warning* ]] || t_fail "no difference yet: $REPLY"
+
+  # EXPIPE_BIN, the same version. The status asks and changes nothing.
+  t_run "export EXPIPE_BIN=$T/two/bin/expipe"
+  _w_status
+  [[ $REPLY == *$'\ncli: '$T/two/bin/expipe$'\n'*$'\ncli version: '$version$'\nruntime version: '$version$'\nwarning: the runtime belongs to another build than the CLI: '$T/one/lib/expipe/ebin$'\n'*" $T/two/bin/expipe --runtime stop"$'\nsession: '$W_SOCKET$'\nruntime: running, process '$vm$', 1 calls\n' ]] ||
+    t_fail "status after the switch: $REPLY"
+  _w_running "after status"; t_eq $W_INFO[os_pid] $vm "status leaves the runtime alone"
+  _w_answers two; _w_answers two
+  _w_running "second build"; [[ $W_INFO[os_pid] != $vm ]] || t_fail "the old VM still serves"
+  t_eq $W_INFO[ebin] $T/two/lib/expipe/ebin "the runtime of the second build"
+  _w_status; [[ $REPLY != *warning* ]] || t_fail "no difference any more: $REPLY"
+
+  # PATH, another version.
+  t_run "unset EXPIPE_BIN; path=($T/three/bin \$path)"
+  _w_status
+  [[ $REPLY == *$'\ncli version: 9.9.9\nruntime version: '$version$'\nwarning: '* ]] || t_fail "status: $REPLY"
+  # The command that it recommends works as it is printed.
+  n=${${(M)${(f)REPLY}:#  to end it,*}##*: }
+  t_eq "$n" "$T/three/bin/expipe --runtime stop" "recommendation"
+  t_run "$n"; _w_until 5 "the runtime has ended" _w_gone
+  _w_answers three; _w_running "third build"
+  t_eq "$W_INFO[ebin] $W_INFO[requests]" "$T/three/lib/expipe/ebin 1" "the first call is warm"
+
+  # EXPIPE_LIBEXEC selects the launchers, and with them the code beside them.
+  t_run "export EXPIPE_LIBEXEC=$T/two/lib/expipe/libexec"
+  _w_status
+  [[ $REPLY == *$'\ncli version: '$version$'\n'*$'\nwarning: '* ]] || t_fail "other launchers: $REPLY"
+  _w_answers two; _w_answers two; _w_running "code of the second build"
+  t_eq $W_INFO[ebin] $T/two/lib/expipe/ebin "the client of the third build runs it"
+  _w_status; [[ $REPLY != *warning* ]] || t_fail "the runtime is that of these launchers: $REPLY"
+  t_run 'unset EXPIPE_LIBEXEC'
+
+  # And back, by PATH.
+  t_run 'path=("${(@)path[2,-1]}")'
+  _w_answers one; _w_answers one; _w_running "first build again"
+  t_eq $W_INFO[ebin] $T/one/lib/expipe/ebin "the runtime of the first build"
+}
+
+# The plugin calls the client by the path that PATH or EXPIPE_BIN gives. Here the directory
+# `bin` in it is a link, and another build is beside the link.
+test_W24_real_the_directory_bin_is_a_link() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  t_tmp; _w_build one; _w_build two
+  rm -r $T/two/bin; ln -s $T/one/bin $T/two/bin
+  mkdir $T/alone; ln -s $T/one/bin $T/alone/bin
+  _w_session -r "path=($T/two/bin \$path)"
+  _w_answers one; _w_running "through the link"
+  local vm=$W_INFO[os_pid] name
+  t_eq $W_INFO[ebin] $T/one/lib/expipe/ebin "the runtime"
+  for name in alone one two; do t_run "path[1]=$T/$name/bin"; _w_answers one; done
+  _w_running "after all"; t_eq "$W_INFO[os_pid] $W_INFO[requests]" "$vm 4" "one runtime for all"
+  _w_status; [[ $REPLY != *warning* ]] || t_fail "nothing differs: $REPLY"
+}
+
+# If the client knows no build of its own, ending the runtime does not help. What the status
+# says instead does.
+test_W24_real_status_if_the_launchers_disagree() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  t_tmp; _w_build one; mkdir $T/empty
+  # A checkout in which `ebin` has only one of the two modules.
+  mkdir -p $T/tree/bin $T/tree/_build/prod/lib/expipe $T/tree/ebin
+  cp ${T_REAL_BIN:A} $T/tree/bin/expipe; cp -R $T_REPO/libexec $T/tree
+  cp -R $T_REPO/_build/prod/lib/expipe/ebin $T/tree/_build/prod/lib/expipe
+  : > $T/tree/ebin/Elixir.Expipe.Runtime.beam
+  _w_session -r "export EXPIPE_BIN=$T/one/bin/expipe"
+  _w_answers one; _w_running "first build"
+  local vm=$W_INFO[os_pid] var advice
+  # Without the module of the one-shot launcher nothing can run, otherwise only the runtime.
+  local none=$'\nwarning: the compiled code of the CLI is missing or incomplete, so every call fails\n'
+  local why=$'\nwarning: the compiled code of the CLI is incomplete or in two directories, so no call uses the runtime\n'
+  for var in EXPIPE_EBIN EXPIPE_LIBEXEC; do
+    t_run "export $var=$T/empty"
+    _w_status
+    [[ $REPLY == *$none"  to use the runtime: unset $var"$'\nsession: '$W_SOCKET$'\nruntime: running, process '$vm$', '*$' calls\n' ]] ||
+      t_fail "$var: $REPLY"
+    advice=${${(M)${(f)REPLY}:#  to use the runtime: *}#*: }
+    t_run "$_w_which > out"; t_last_status
+    [[ $REPLY == 127\|* ]] || t_fail "$var, status of a call: $REPLY"
+    t_run "$advice"
+    _w_answers one; _w_running "after the advice"; t_eq $W_INFO[os_pid] $vm "the runtime is used again"
+  done
+  t_run "export EXPIPE_BIN=$T/tree/bin/expipe"
+  _w_status
+  [[ $REPLY == *$why"  to use the runtime: remove the directory $T/tree/ebin"$'\nsession: '* ]] || t_fail "checkout: $REPLY"
+  _w_run "$_w_which" $T/tree/_build/prod/lib/expipe/ebin/Elixir.Expipe.CLI.beam$'\n'
+  rm -r $T/tree/ebin
+  _w_status; [[ $REPLY == *'warning: the runtime belongs to another build'* ]] || t_fail "after the advice: $REPLY"
+  rm $T/tree/_build/prod/lib/expipe/ebin/Elixir.Expipe.Runtime.beam
+  _w_status
+  [[ $REPLY == *$why"  to use the runtime: run 'make clean build' in $T/tree"$'\nsession: '* ]] || t_fail "incomplete checkout: $REPLY"
+  rm $T/one/lib/expipe/ebin/Elixir.Expipe.Runtime.beam
+  t_run "EXPIPE_BIN=$T/one/bin/expipe"
+  _w_status
+  [[ $REPLY == *$why$'  to use the runtime: install expipe again\nsession: '* ]] || t_fail "installation: $REPLY"
+  _w_answers one
+  rm $T/one/lib/expipe/ebin/Elixir.Expipe.CLI.beam
+  _w_status
+  [[ $REPLY == *$none$'  to use the runtime: install expipe again\nsession: '* ]] || t_fail "no code: $REPLY"
+}
+
+# The warning says what the next call would get, also when version and directory are
+# the same, and whatever the name of the directory is.
+test_W24_real_status_compares_as_a_call_does() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  local name vm why refused=$'expipe: one-shot: the runtime refused the request'
+  for name in plain 'p=1' $'line\nfeed'; do
+    T= T_FD=
+    t_tmp; _w_build $name
+    ln -s $T/$name/bin/expipe $T/bin/expipe
+    _w_session -r 'export EXPIPE_DEBUG=1'
+    _w_run 'printf abc |> String.upcase()' $'ABC\n'; _w_running "$name"; vm=$W_INFO[os_pid]
+    _w_status; [[ $REPLY != *warning* ]] || t_fail "nothing has changed: $REPLY"
+    chmod 700 $T/$name/bin/expipe
+    # The runtime does not tell a directory whose name would break its answer.
+    why='the runtime belongs to another build than the CLI'
+    [[ $name != plain ]] || why='the client of this runtime was replaced or changed after the start'
+    _w_status; [[ $REPLY == *$'\nwarning: '$why$'\n'*$'\nruntime: running, process '$vm$', 1 calls\n' ]] ||
+      t_fail "a changed client: $REPLY"
+    _w_run 'printf abc |> String.upcase()' $refused$' (code 7): it belongs to another build\nABC\n'
+    _w_run 'printf abc |> String.upcase()' $'ABC\n'; _w_running "$name again"; vm=$W_INFO[os_pid]
+    sleep 1.1     # the resolution of the times that the runtime compares
+    : > $T/$name/lib/expipe/ebin/new
+    _w_status; [[ $REPLY == *$'\nwarning: a directory with the code of this runtime was changed'*$'\nruntime: running, process '$vm$', 1 calls\n' ]] ||
+      t_fail "changed code: $REPLY"
+    _w_run 'printf abc |> String.upcase()' $refused$' (code 4): a directory with the code of Elixir, Erlang or expipe was changed\nABC\n'
+    t_exit
+  done
+}
+
+# After an upgrade a shell that is open still has the plugin of 0.1.0-rc.1. It divides
+# the answer of the runtime at every `=`.
+test_W24_real_plugin_of_rc1_reads_the_status() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  t_tmp; _w_build 'p=1'
+  ln -s $T/p=1/bin/expipe $T/bin/expipe
+  T_PLUGIN=$T_ROOT/fixtures/plugin-0.1.0-rc.1.zsh _w_session
+  _w_run 'printf abc |> String.upcase()' $'ABC\n'; _w_running "new runtime"
+  t_run 'expipe-zsh status > st 2>&1; print -r -- $? >> st'
+  t_file st
+  [[ $REPLY == *$'\nsession: '$W_SOCKET$'\nruntime: running, process '$W_INFO[os_pid]$', 1 calls\n0\n' && $REPLY != *'cli version'* ]] ||
+    t_fail "status of the old plugin: $REPLY"
+}
+
+# The shell of another session keeps its runtime.
+test_W24_real_other_shells_keep_their_runtime() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  t_tmp
+  _w_build one; _w_build two
+  ln -s $T/one/bin/expipe $T/bin/expipe
+  local two=$T/two/bin/expipe
+  W_NOW=a; _w_session
+  _w_answers one; _w_running "shell a"; local vm=$W_INFO[os_pid]
+  _w_use b
+  _w_session
+  _w_run 'printf abc |> String.upcase()' $'ABC\n'
+  t_run "export EXPIPE_BIN=$two"
+  _w_run 'printf abc |> String.upcase()' $'ABC\n'
+  _w_run 'printf abc |> String.upcase()' $'ABC\n'
+  _w_running "shell b"; t_eq $W_INFO[ebin] ${two:h:h}/lib/expipe/ebin "shell b has the other build"
+  _w_use a
+  _w_answers one; _w_running "shell a again"
+  t_eq "$W_INFO[os_pid] $W_INFO[requests]" "$vm 2" "the runtime of shell a"
 }
 
 # The shell leaves a runtime that is still starting. The `elixir` of these tests

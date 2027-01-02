@@ -314,7 +314,10 @@ An expression that waits for a file that never answers, such as a FIFO that nobo
 writes to, runs until you press Ctrl+C or the shell ends. The runtime then ends too, as
 after every [Ctrl+C during an evaluation](#after-ctrlc).
 
-**See it.** `expipe-zsh status` shows it in the lines `session:` and `runtime:`. The next
+**See it.** `expipe-zsh status` shows it in the lines `runtime version:`, `session:` and, always
+last, `runtime:`. If it would refuse the next call, because it belongs to another build than the
+CLI or because its files were changed, a warning says so
+([what happens then](TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)). The next
 command prints everything that the VM says about itself, and exits with 1 if none is running:
 
 ```sh
@@ -412,7 +415,7 @@ For anything longer, an `.exs` script or `mix run` in your project is the better
 | `EXPIPE_KEY` | when the plugin is sourced | Key that inserts ` \|> ` in bindkey notation. Default `§`. Empty or `off`: no key; typed ` \|> ` still works. |
 | `EXPIPE_BIN` | on every Enter | CLI to run, a path or a command name. |
 | `expipe-zsh key <KEY>` | now | Bind a different key, e.g. `'^Xp'`. `expipe-zsh key off` removes the binding. |
-| `expipe-zsh status` | now | Show the key, the CLI and `elixir` that Enter would use, the current `accept-line` widget, and the state of the resident runtime. |
+| `expipe-zsh status` | now | Show the key, the CLI with its version and the `elixir` that Enter would use, the current `accept-line` widget, and the state and version of the resident runtime. |
 | `expipe-zsh unload` | now | Restore the previous widgets and bindings, remove the line editor hooks, stop the resident runtime. [Limits](COMPATIBILITY.md#limitations) |
 | `EXPIPE_ONESHOT` | on every call, and when the plugin is sourced | Not empty and not `0`: no resident runtime. Must be exported. |
 | `EXPIPE_IDLE_TIMEOUT` | when the runtime starts | Seconds without a call until it ends. Default 600. Must be exported. |

@@ -46,6 +46,13 @@ defmodule Expipe.Runtime.Toolchain do
   def touched?, do: ask(:touched?, true)
 
   @doc """
+  The same for the status, which only informs: no answer counts as no, and comes soon
+  enough for a client that waits half a second.
+  """
+  @spec noticed?() :: boolean()
+  def noticed?, do: ask(:touched?, false, 300)
+
+  @doc """
   Also whether each directory is still found under its path. Slower, for use
   after a call that failed. No answer counts as no, because the user is told: the
   expression may have blocked all threads for file access.
@@ -53,8 +60,8 @@ defmodule Expipe.Runtime.Toolchain do
   @spec changed?() :: boolean()
   def changed?, do: ask(:changed?, false)
 
-  defp ask(question, no_answer) do
-    GenServer.call(__MODULE__, question, @timeout_ms)
+  defp ask(question, no_answer, timeout \\ @timeout_ms) do
+    GenServer.call(__MODULE__, question, timeout)
   catch
     :exit, _ -> no_answer
   end
@@ -129,5 +136,35 @@ defmodule Expipe.Runtime.Toolchain do
     end
   end
 
-  defp own_dir, do: __MODULE__ |> :code.which() |> Path.dirname()
+  @doc """
+  The id of the build that this VM was started for, if it runs the code which that id
+  names with its last two numbers, device and inode. The client looked for the code first
+  and then the launcher, and a link can have been changed in between. Otherwise an id that
+  no client has: this VM then refuses the first call, which runs one-shot, and ends.
+  """
+  @spec verified(String.t() | nil) :: String.t() | nil
+  def verified(nil), do: nil
+
+  def verified(build) do
+    with [inode, device | _] <- build |> String.split("-") |> Enum.reverse(),
+         {:ok, info} <- :file.read_file_info(own_dir(), [:raw]),
+         stat = File.Stat.from_record(info),
+         true <- same?(device, stat.major_device) and same?(inode, stat.inode) do
+      build
+    else
+      _ -> "other code than " <> build
+    end
+  end
+
+  # Erlang gives only the last 32 bits of both.
+  defp same?(hex, number) do
+    case Integer.parse(hex, 16) do
+      {value, ""} -> rem(value, 0x1_0000_0000) == rem(number, 0x1_0000_0000)
+      _ -> false
+    end
+  end
+
+  @doc "The directory with the compiled code of the running expipe."
+  @spec own_dir() :: Path.t()
+  def own_dir, do: __MODULE__ |> :code.which() |> Path.dirname()
 end

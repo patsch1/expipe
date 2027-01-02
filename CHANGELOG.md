@@ -6,6 +6,37 @@ have no dates: the date of a release is the date of its tag, listed on the
 [releases page](https://github.com/patsch1/expipe/releases). The project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `expipe-zsh status` shows the version of the CLI and of the resident runtime, and a warning
+  with the command to run if the runtime would refuse the next call. The last two lines are still
+  `session:` and `runtime:` ([#9](https://github.com/patsch1/expipe/issues/9)).
+
+### Fixed
+
+- When `EXPIPE_BIN`, `PATH` or an upgrade that keeps the old files selects another build of
+  expipe, the resident runtime of the old one no longer goes on answering, also if both have the
+  same version number. The next call runs one-shot with the selected build, and the one after it
+  starts a new runtime. A call that is running is not interrupted
+  ([#9](https://github.com/patsch1/expipe/issues/9),
+  [details](docs/TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)).
+- `expipe --runtime start` no longer reports success for a runtime that does not answer or
+  that would refuse the next call. It replaces an idle one of another build, or whose code on
+  disk was changed, and otherwise exits 1 with the reason ([#9](https://github.com/patsch1/expipe/issues/9)).
+- On macOS a call that the resident runtime serves no longer hangs when its input is a named
+  pipe (`mkfifo`). It took all bytes and never saw the end, in 0.1.0-rc.1 with every named pipe;
+  there `--one-shot` helps. Ordinary pipes and files were not affected, nor was Linux. A pipe
+  that was opened in non-blocking mode and never had a writer
+  [still makes it wait](docs/TROUBLESHOOTING.md#the-resident-runtime).
+- `make build` no longer removes a file or directory in `bin` that has the name of its temporary
+  directory. That name was made of the process id and could be there already.
+- `expipe` starts if its directory `bin` is reached through a link and it was built without a C
+  compiler. The launcher looked for its files beside the link and exited 127, or ran the code of
+  another build that was there. `EXPIPE_EBIN` and `EXPIPE_LIBEXEC` with a link before `..` now lead
+  to the directory that the system takes.
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

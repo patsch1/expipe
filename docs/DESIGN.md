@@ -665,6 +665,70 @@ that has only begun), reacting only to a failure (the first call after each upgr
 be lost), and following `PATH` to a new version whose files lie next to the old ones (the
 old one works, and the search would have to run for each call).
 
+**Waiting for standard input.** The client waits with `poll` for its input and for the runtime at
+the same time. On macOS `poll` does not report that all writers of a named pipe have gone, so
+the end of the input would never come; `select` does report it. So on macOS, and only if stdin
+is a named pipe, that one wait uses `select`. A pipe of the shell and every other input keep
+`poll`, which has no limit for the number of a descriptor. Neither reports an end for a named pipe
+that was opened in non-blocking mode and has had no writer yet, although `read` returns 0 there;
+the client then waits ([limitation](TROUBLESHOOTING.md#the-resident-runtime)).
+
+**When another build is selected.** `EXPIPE_BIN`, `PATH` or a stable link of a package manager
+can lead to another build while the runtime of the old one is there. Until 0.1.0-rc.1 the old
+one went on answering, also `expipe --version`. Now the client says in its request which build it
+belongs to, and a runtime of another build refuses it, as it refuses another protocol version:
+the call runs one-shot with the selected build, and the old runtime ends if it is idle. The
+version of the protocol had to change for that, which is also what makes 0.1.0-rc.1 and later
+builds notice each other, in both directions.
+
+- *What a build is.* The file of the native client, by device, inode and the time of its last
+  status change, and the directory with the compiled code that its launchers would run, by device
+  and inode: each installation and each checkout has its own. The version number is the same
+  in two checkouts or in two states of one. A path would need the same normalization on both
+  sides; what `stat` says is the same through every symbolic link. The inode alone is not enough,
+  because a file system can use it again once the old client is deleted. The modification time
+  would not help either: package managers set it to a fixed value, and copies can keep it. The
+  price is that `touch` or `chmod` on an unchanged client costs one start of the runtime. The client computes the id for the runtime that it starts and for each request with
+  the same code, so the two cannot differ for one build because Erlang or the launcher writes
+  a path or a number in another way. Such a difference would make every call slow. If only the
+  compiled code changes, the look at the directories, above, covers that.
+- *Why both.* The code is what counts, and one client can lead to other code: if two builds share
+  its file by hard links, if a variable selects other launchers, if `lib/expipe` is a link that
+  now leads elsewhere, or if an `ebin` appears in a checkout. The client alone is not enough, and a
+  rule for only some of these cases had gaps. The client's file stays part of the id because a new
+  client is a new build. No time is needed for the directory: the runtime keeps it open, so its
+  inode cannot be used again meanwhile, and the runtime sees itself what changes in it.
+- *Same search as the launchers.* A directory counts only if it has the module that a launcher
+  needs; one that merely exists, such as an empty `ebin`, once gave two checkouts the same id. The
+  search is written twice, in C and in `sh`, and a test compares them in many layouts. The
+  launchers use `cd -P`, because a plain `cd` takes `LINK/..` for the directory that has the link,
+  and the system, and so the client, for the parent of where it leads. Starting a shell to ask the
+  launchers would cost more than a warm call. If the launchers disagree, there is no build that
+  could be named, and every call runs one-shot. The search costs a warm call seven more looks at
+  files ([measured](ACCEPTANCE.md#cost-of-the-build-id-w24-2026-12-31)).
+- *A second check at the start.* The launcher searches after the client, so the runtime compares
+  the directory it runs from with the one in the id. That costs nothing in a call. A runtime that
+  finds a difference still listens and refuses its first call. If it ended at once, the call that
+  started it would wait for the start timeout, and the marker of a failed start would be left.
+- *Who compares.* The process that would evaluate, in the step in which it gives away its slot.
+  So there is no moment between the check and the call, no file that can be out of date, and
+  no additional connection, and no VM is started to ask for a version.
+- *A running request.* A runtime that is told to stop finishes its request, but not one that
+  has blocked the file server for 3 seconds, because nobody could reach that VM later. Another
+  build being selected is no reason to end a request, so a busy runtime only refuses.
+- *Two builds in turn* replace each other's runtime again and again. Each call is then about as
+  slow as one-shot, and right. Rejected: a runtime for each build, because each costs memory
+  until its idle timeout and the plugin would have to stop them all.
+- *Limit:* the client of 0.1.0-rc.1 still tells a busy runtime of a later build to stop.
+
+| Alternative | Reason against it |
+| --- | --- |
+| Compare the version numbers | Misses two builds with the same number, which is the usual case in development |
+| A hash of the compiled files, or an id written by the build | Reading or shipping one more file; a copy of a build would count as the same, although one of the two can change |
+| The runtime leaves its id in a file beside the socket, and the client compares before it connects | No new protocol version, but the file can belong to another VM than the one that answers, and a client of 0.1.0-rc.1 would not look at it |
+| Ask for the status before every request | One more connection for each call |
+| Only show the difference in `expipe-zsh status` | The wrong build goes on answering until somebody looks |
+
 **A failed start.** Without a memory of it, every call would wait for the start
 timeout before it runs one-shot. The marker `SOCKET.nostart` makes that happen
 once a minute at most.

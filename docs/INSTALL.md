@@ -157,15 +157,12 @@ brings you back. In a shell that has loaded the installed plugin, `source` would
 do nothing. To use such a shell, run `expipe-zsh unload` in it before the last three
 lines; that also stops its resident runtime.
 
-**A running runtime does not follow a switch to another build.** If `EXPIPE_BIN` or `PATH`
-selects another CLI while the resident runtime of the shell is running, that runtime goes
-on answering with the build it was started from
-(a [known limitation](TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running)).
-`expipe-zsh status` already shows the new CLI and does not mention this.
-`"$EXPIPE_BIN" --runtime status` (or `expipe --runtime status`) shows what is running in the
-line `version=`. End it with `--runtime stop` in place of `--runtime status`; the next call
-starts the selected build. A change in place, by `make build` or `make install`,
-[needs no stop](#shells-that-are-open). For history entries that name the other CLI, see
+**A running runtime follows a switch to another build.** If `EXPIPE_BIN` or `PATH`
+selects another CLI while the resident runtime of the shell is running, the next call runs
+one-shot with the selected build and ends the old runtime; the call after it starts a new one.
+`expipe-zsh status` shows both versions, and a warning as long as the runtime would refuse the
+next call. [Details and exceptions](TROUBLESHOOTING.md#another-build-is-selected-while-a-runtime-is-running).
+For history entries that name the other CLI, see
 [History](USAGE.md#history).
 
 ## Homebrew
@@ -278,11 +275,10 @@ own, and the one after it starts a new runtime. A call that is running at that m
 overwritten in place, for example with `cp`, and a second change within the same second as
 the last one before the runtime started. Run `expipe --runtime stop` after these.
 
-If the old version stays in place next to the new one, as some package and version managers
-leave it, the runtime goes on with it, which works. After such an upgrade of expipe,
-`expipe --version` still prints the old version and `expipe --one-shot --version` the new
-one. `expipe --runtime stop` in that shell ends the runtime, and the next call starts the
-new version.
+If the old version of expipe stays in place next to the new one, as some package and version
+managers leave it, the runtime also gives way to the new one: it answers only calls of its own
+build. If the old version of Elixir or Erlang stays in place, the runtime goes on with it, which
+works; `expipe --runtime stop` ends it.
 
 ### From the native client to a one-shot-only build
 

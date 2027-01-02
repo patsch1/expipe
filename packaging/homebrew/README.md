@@ -246,7 +246,7 @@ an archive of `0.1.0-rc.2.dev`; since then the formula of a development version 
 
 On 2027-01-02 the corrected test script ran in the same image, without network: a container with
 network had only downloaded the packages before. The tap was again one of `make-tap.sh local`, and
-`python3` and Zsh came from Homebrew. 23 checks passed, 0 failed, among them exactly three calls
+`python3` and Zsh came from Homebrew. 24 checks passed, 0 failed, among them exactly three calls
 served by the runtime and no runtime left. Not verified: these scripts in the workflow of the tap,
 on GitHub's runners.
 

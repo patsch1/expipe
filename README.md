@@ -46,7 +46,8 @@ everything is Elixir, and nothing in it needs quoting or escaping for the shell.
 
 <img src="docs/demo/demo.gif" width="790" alt="Terminal recording of three commands. First, cat services.json prints a JSON list of five services. Second, the same command is typed again, the § key adds the pipe operator, and an Elixir expression groups the service names by status. Third, the Up key recalls that line, and two more stages reduce it to the services that are down: db, search.">
 
-<sub>A real session. After Enter, Zsh shows [the command that it runs](#at-the-prompt). The
+<sub>A real session, recorded with 0.1.0-rc.1. After Enter the screen shows
+[the command that Zsh runs](#at-the-prompt). The
 bottom row, added by the recorder, shows the special keys pressed.</sub>
 
 <details>
@@ -210,15 +211,19 @@ There are two notations, and only one of them works everywhere:
 **§ inserts ` |> `** after a command and after each complete Elixir term. Elsewhere, as in
 quotes, it stays a plain § ([details](docs/USAGE.md#keys-and-load-order)).
 
-**Enter runs an ordinary pipeline.** The plugin rewrites the line, and the rewritten form
-is what the screen and the history show:
+**Enter runs an ordinary pipeline.** The plugin rewrites the line and passes this form to Zsh.
+It is what the screen shows then and what the history contains:
 
 ```text
 printf 'web\ndb\nweb\n' | expipe '|>' 'lines() |> Enum.frequencies()'
 ```
 
+To keep the line on the screen as you typed it, put `EXPIPE_DISPLAY=typed` above the line that
+loads the plugin ([what the screen shows](docs/USAGE.md#what-the-screen-shows)).
+
 **Up** brings back the line as you typed it. `Ctrl+R` and `history` show the rewritten form
-([more about history](docs/USAGE.md#history)).
+([more about history](docs/USAGE.md#history)); expipe has
+[a search for the typed line](docs/USAGE.md#search-for-a-typed-line).
 
 **Results.** A string is printed as text, and any other value as `inspect/2` shows it. End
 with `to_json()` or `Enum.join("\n")` when another program reads the output. To see the value
@@ -252,14 +257,15 @@ On the British and some other Mac layouts § is a key of its own, on German layo
 Shift+3, and with the US layout of a Mac it is Option+6. Typing ` |> ` by hand always works;
 put a space on both sides.
 
-You can also choose another key. This takes Ctrl+X and then p, for this shell only:
+To choose another key, run this and press the key:
 
 ```sh
-expipe-zsh key '^Xp'
+expipe-zsh key
 ```
 
-To keep it, put `EXPIPE_KEY='^Xp'` into `~/.zshrc`, before the `source` line.
-[Alt and function keys](docs/USAGE.md#another-key) work as well.
+It works at once, for this shell, and the command prints the line that keeps it, to be put into
+`~/.zshrc` above the `source` line ([more about keys](docs/USAGE.md#another-key)). In
+0.1.0-rc.1, name the key: `expipe-zsh key '^Xp'` is Ctrl+X, then p.
 
 ## When to use another tool
 

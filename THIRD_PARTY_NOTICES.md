@@ -67,7 +67,8 @@ named here as a credit. The image was rendered with
 `make fetch-compat` downloads these projects into `_build/compat`, which Git ignores, for the
 [tests with real Zsh frameworks and plugins](docs/COMPATIBILITY.md). The versions and checksums
 are in [test/compat/manifest](test/compat/manifest). Apart from the three setup lines of
-Powerlevel10k and the pattern named above, nothing of them is known to be in this repository.
+Powerlevel10k, the pattern named above and the two lines that load plugins as the README of zinit
+recommends, nothing of them is known to be in this repository.
 Nothing of them is in an installation of expipe.
 
 | Project | Version | License |
@@ -78,10 +79,19 @@ Nothing of them is in an installation of expipe.
 | [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting) | 0.8.0 | BSD 3-Clause |
 | [fast-syntax-highlighting](https://github.com/zdharma-continuum/fast-syntax-highlighting) | v1.56 | BSD 3-Clause |
 | [zsh-vi-mode](https://github.com/jeffreytse/zsh-vi-mode) | v0.14.0 | MIT |
+| [antidote](https://github.com/mattmc3/antidote) | v2.4.0 | MIT |
+| [zsh-defer](https://github.com/romkatv/zsh-defer) | commit `53a26e28` | GPL 3.0 |
+| [zinit](https://github.com/zdharma-continuum/zinit) | v3.17.2 | MIT |
+| [fzf](https://github.com/junegunn/fzf), program | v0.77.0 | MIT |
+| [Atuin](https://github.com/atuinsh/atuin), program | v18.30.0 | MIT |
+| [zsh-history-substring-search](https://github.com/zsh-users/zsh-history-substring-search) | v1.1.0 | BSD 3-Clause |
+| [zsh-autocomplete](https://github.com/marlonrichert/zsh-autocomplete) | 26.08.04 | MIT |
 | [Starship](https://github.com/starship/starship) | v1.28.1 | ISC |
 
-The licenses were read on 2026-12-30 in the license files of the downloaded archives. That of
-Starship was read in its repository at the tag, because its archive holds only the program.
+The licenses were read on 2026-12-30, those of the last seven projects before Starship on
+2026-12-31, in the license files of the downloaded archives. Those of Starship and fzf were read
+in their repositories at the tag, because the archives hold only the program; that of
+zsh-history-substring-search is in its code.
 Single plugins and files inside these projects can have licenses of their own; they were not
 examined one by one.
 

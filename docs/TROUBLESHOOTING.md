@@ -239,7 +239,7 @@ expipe: one-shot: the runtime directory is open to other users
 | `cannot create the runtime directory: ...`, `cannot write the lock file: ...` | The place for the socket is not writable or full. [Choose another one](USAGE.md#resident-runtime) |
 | `the runtime socket is not a socket of this user`, `the runtime belongs to another user` | Something else is at the path of the socket. Look at it before you remove it |
 | `cannot find the launcher expipe-runtime`, `the runtime launcher failed` | The installation is incomplete, or `elixir` is not on `PATH`. `printf x \| expipe --one-shot 'String.length()'` often shows the message. Run `make build` and `make install` again |
-| `the launchers do not lead to one build of expipe` | The compiled code is missing, incomplete or in two directories, so the runtime is not used; it could be of another build. While one is running, `expipe-zsh status` says what helps: to unset `EXPIPE_EBIN` or `EXPIPE_LIBEXEC`, to remove an `ebin` beside `libexec` in a checkout, or `make clean build` there. `make build` alone does not replace a file that somebody has removed. An installation is repaired by `make install` after that |
+| `the launchers do not lead to one build of expipe` | The compiled code is missing, incomplete or in two directories, so the runtime is not used; it could be of another build. If the module `Expipe.CLI` itself is missing, the call then fails with exit 127. While one is running, `expipe-zsh status` says what helps: to unset `EXPIPE_EBIN` or `EXPIPE_LIBEXEC`, to remove an `ebin` beside `libexec` in a checkout, or `make clean build` there. `make build` alone does not replace a file that somebody has removed. An installation is repaired by `make install` after that |
 | `the runtime did not start in time` | It needed more than `EXPIPE_START_TIMEOUT` seconds. On a slow machine, export a larger value; otherwise see "A call waits about 5 seconds" above |
 | `a start of the runtime failed less than 60 seconds ago` | Calls do not try again for 60 seconds, so that not every call waits. `expipe --runtime start` tries at once and prints the reason if it fails |
 | `another call is still starting the runtime`, `the runtime was stopped meanwhile` | Normal when calls or `expipe --runtime stop` run at the same time |
@@ -264,7 +264,7 @@ Exit statuses are explained under [Failure semantics](USAGE.md#failure-semantics
 | `unknown option ...` | 2 | Write `--` before an expression that begins with `-` |
 | `usage: expipe --runtime status\|start\|stop` | 2 | `--runtime` takes one of these three words |
 | `the resident runtime needs the native client; this is the one-shot launcher` | 2 | expipe was built without a C compiler. Run `make build` with one, and `make install` |
-| `cannot start the resident runtime: REASON` | 1 | REASON is one of the [reasons above](#why-a-call-runs-one-shot), or `one of another build is evaluating a call` or `one whose code was changed is evaluating a call`: try again when that call has ended |
+| `cannot start the resident runtime: REASON` | 1 | REASON is one of the [reasons above](#why-a-call-runs-one-shot), or `one of another build is evaluating a call` or `one whose code was changed is evaluating a call`: try again when that call has ended. `each new one refuses this client too; ...`: another shell with another build and the same `EXPIPE_SOCKET` starts its own each time, or `expipe-runtime` runs other code than `expipe` expects. Calls run one-shot meanwhile; install again if it stays |
 | `cannot stop the resident runtime: REASON` | 1 | The same; for a runtime that does not react see "has not stopped yet" |
 | `input is not valid UTF-8 (first invalid byte at offset N)` | 1 | The input is binary or has another encoding. Convert it first, for example `iconv -f ISO-8859-1 -t UTF-8 FILE \|> ...` |
 | `cannot read standard input: ...` | 1 | stdin is a directory or not open for reading. Check the redirection |
@@ -358,6 +358,9 @@ its own; the others are in the lists.
 - The runtime needs a file system that can hard-link a socket. On another one, calls
   run one-shot; [choose another directory](USAGE.md#resident-runtime) with
   `XDG_RUNTIME_DIR`.
+- Do not give `EXPIPE_EBIN` a directory whose name ends in a line feed: the launchers lose it, and
+  if there is a build in the directory without it, that one answers. An `EXPIPE_LIBEXEC` that
+  begins with `-` makes every call fail with exit 2; write `./-NAME`.
 - A start that is killed can leave a small file, a dot and six characters, in the runtime
   directory.
 - Each interactive shell that uses the resident runtime has a VM of

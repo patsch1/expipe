@@ -343,7 +343,7 @@ defmodule Expipe.RuntimeBuildTest do
         do: assert(through(c, a, [{"EXPIPE_DEBUG", "1"}]) == %{answer(a) | err: @refused})
 
     assert %{status: 1, err: err} = sh(c, ~S("$A" --runtime start), A: a)
-    assert err =~ "cannot start the resident runtime"
+    assert err =~ "cannot start the resident runtime: each new one refuses this client too; "
     assert runs(c) == 3
     # It was no failed start: the next call does not have to wait.
     File.write!(launcher, right)

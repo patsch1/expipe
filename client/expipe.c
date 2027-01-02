@@ -1559,7 +1559,7 @@ static int runtime_start(const char *argv0, const char *path)
             break;
         }
         disconnect();
-        because("it was replaced again and again");
+        because("each new one refuses this client too; does the launcher run other code, or another build start its own?");
     }
     (void)fprintf(stderr, "expipe: cannot start the resident runtime: %s\n",
                   why);

@@ -1019,7 +1019,9 @@ _expipe_status() {
         fi ;;
       (protocol) why="the runtime belongs to another build than the CLI$dir" ;;
       (incomplete)
-        why="the compiled code of the CLI is missing, incomplete or in two directories, so every call runs one-shot"
+        # $reply is empty if the module is missing that a one-shot call needs.
+        why="the compiled code of the CLI is incomplete or in two directories, so no call uses the runtime"
+        (( $#reply )) || why="the compiled code of the CLI is missing or incomplete, so every call fails"
         _expipe_repair "$cli"; help=$REPLY ;;
       (code) why="a directory with the code of this runtime was changed after the start" ;;
       ('') [[ -z ${i[version]} || $version == (unknown|${(b)i[version]}) ]] ||

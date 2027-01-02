@@ -835,19 +835,25 @@ test_W24_real_status_if_the_launchers_disagree() {
   : > $T/tree/ebin/Elixir.Expipe.Runtime.beam
   _w_session -r "export EXPIPE_BIN=$T/one/bin/expipe"
   _w_answers one; _w_running "first build"
-  local vm=$W_INFO[os_pid] var advice why=$'\nwarning: the compiled code of the CLI is missing, incomplete or in two directories, so every call runs one-shot\n'
+  local vm=$W_INFO[os_pid] var advice
+  # Without the module of the one-shot launcher nothing can run, otherwise only the runtime.
+  local none=$'\nwarning: the compiled code of the CLI is missing or incomplete, so every call fails\n'
+  local why=$'\nwarning: the compiled code of the CLI is incomplete or in two directories, so no call uses the runtime\n'
   for var in EXPIPE_EBIN EXPIPE_LIBEXEC; do
     t_run "export $var=$T/empty"
     _w_status
-    [[ $REPLY == *$why"  to use the runtime: unset $var"$'\nsession: '$W_SOCKET$'\nruntime: running, process '$vm$', '*$' calls\n' ]] ||
+    [[ $REPLY == *$none"  to use the runtime: unset $var"$'\nsession: '$W_SOCKET$'\nruntime: running, process '$vm$', '*$' calls\n' ]] ||
       t_fail "$var: $REPLY"
     advice=${${(M)${(f)REPLY}:#  to use the runtime: *}#*: }
+    t_run "$_w_which > out"; t_last_status
+    [[ $REPLY == 127\|* ]] || t_fail "$var, status of a call: $REPLY"
     t_run "$advice"
     _w_answers one; _w_running "after the advice"; t_eq $W_INFO[os_pid] $vm "the runtime is used again"
   done
   t_run "export EXPIPE_BIN=$T/tree/bin/expipe"
   _w_status
   [[ $REPLY == *$why"  to use the runtime: remove the directory $T/tree/ebin"$'\nsession: '* ]] || t_fail "checkout: $REPLY"
+  _w_run "$_w_which" $T/tree/_build/prod/lib/expipe/ebin/Elixir.Expipe.CLI.beam$'\n'
   rm -r $T/tree/ebin
   _w_status; [[ $REPLY == *'warning: the runtime belongs to another build'* ]] || t_fail "after the advice: $REPLY"
   rm $T/tree/_build/prod/lib/expipe/ebin/Elixir.Expipe.Runtime.beam
@@ -857,6 +863,10 @@ test_W24_real_status_if_the_launchers_disagree() {
   t_run "EXPIPE_BIN=$T/one/bin/expipe"
   _w_status
   [[ $REPLY == *$why$'  to use the runtime: install expipe again\nsession: '* ]] || t_fail "installation: $REPLY"
+  _w_answers one
+  rm $T/one/lib/expipe/ebin/Elixir.Expipe.CLI.beam
+  _w_status
+  [[ $REPLY == *$none$'  to use the runtime: install expipe again\nsession: '* ]] || t_fail "no code: $REPLY"
 }
 
 # The warning says what the next call would get, also when version and directory are

@@ -351,7 +351,10 @@ its own; the others are in the lists.
   Enter.
 - `fc -l`, `preexec` hooks and window titles that they set show the generated command, not
   the typed line. Zsh's history searches, such as `Ctrl+R`, match the generated command. For a
-  search by the typed line, [bind a widget of expipe](USAGE.md#search-for-a-typed-line).
+  search by the typed line, [bind a widget of expipe](USAGE.md#search-for-a-typed-line). That
+  search can miss a generated command with a comment in front of `| expipe '|>'` if the third
+  character of `histchars` was changed to another comment character, such as `%`, and
+  `INTERACTIVE_COMMENTS` is on.
 - Entries with a raw `|>` from other sources keep stock Zsh semantics with `r`,
   `fc` or without the plugin; see [History](USAGE.md#history).
 - `expipe-zsh key` protects against pasted lines, also if a signal interrupts it. Three cases

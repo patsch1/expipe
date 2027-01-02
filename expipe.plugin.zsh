@@ -65,6 +65,10 @@ _expipe_saved_opts=("${(@kv)options[@]}")   # [@]: KSH_ARRAYS-safe
 
 typeset -g _expipe_dir=${${(%):-%x}:A:h}
 typeset -g _expipe_src=${${(%):-%x}:a:h}     # as sourced, links not resolved
+# First words of a command that _expipe_scan refuses, and those that it skips to look at the
+# next word. _expipe_pattern needs the same words, so they are written only here.
+typeset -g _expipe_refused='(if|for|foreach|while|until|repeat|case|select|function|coproc)'
+typeset -g _expipe_skipped='(time|noglob|nocorrect|command|builtin|exec|-)'
 typeset -g _expipe_enabled=1
 typeset -g _expipe_key=
 typeset -g _expipe_key_env=    # EXPIPE_KEY at load time: 1VALUE, or 0 if unset
@@ -281,9 +285,9 @@ _expipe_scan() {
     esac
     if (( seg )); then
       case $w in
-        (if|for|foreach|while|until|repeat|case|select|function|coproc) return 0 ;;
+        (${~_expipe_refused}) return 0 ;;
         # Precommand modifiers and assignments keep the command position.
-        (time|'!'|noglob|nocorrect|command|builtin|exec|-|[[:IDENT:]]##=*) continue ;;
+        ('!'|[[:IDENT:]]##=*|${~_expipe_skipped}) continue ;;
       esac
       seg=0
     fi
@@ -1094,13 +1098,15 @@ _expipe_pattern() {
   # The stored text matches, and the entry is shown as stored, unless it is surely converted:
   # a producer of plain words and an expression without quotes. The rest is left to
   # _expipe_shows. So a part of the CLI's name does not lead to every entry of expipe.
+  # A skipped word can have a refused one behind it.
   sure="[[:alnum:]_./-][[:alnum:]_./:,%+@~ -]# ${own}[^' $ws][^'$ws[2]]#'"
-  sure="($sure~(if|for|foreach|while|until|case|select|function|repeat|coproc|exec|command|builtin|noglob|nocorrect|time|-) *)"
+  sure="($sure~($_expipe_refused|$_expipe_skipped) *)"
   alt=("$literal~$sure" "$literal$own*")        # or the text is in the producer
   if [[ -n $any ]]; then
     alt+=("*$own*${(b)quoted}*")                 # in the expression
-    # From the middle of the `|>`, or from the one space after it, which the command does not have.
-    if [[ $1 == (\>|)[$' \t']* || $1 == '>' ]]; then
+    # From the middle of the `|>`, or from the one space after it, which the command does not
+    # have. Other blanks are in the expression as they are.
+    if [[ $1 == \>(|[$' \t']*) || $1 == ' '(|[^$' \t']*) ]]; then
       suf=${1#>}
       [[ $suf != ' '(|[^$' \t']*) ]] || suf=${suf[2,-1]}      # as _expipe_lower does it
       suf=${suf//\'/\'\\\'\'}
@@ -1841,7 +1847,7 @@ _expipe_unload() {
   else
     unfunction _expipe_accept _expipe_plain _expipe_guard _expipe_bang _expipe_expand \
       _expipe_lex _expipe_scan _expipe_data _expipe_math _expipe_word ${(k)functions[(I)_expipe_guard_*]}
-    unset _expipe_dir _expipe_src _expipe_widgets
+    unset _expipe_dir _expipe_src _expipe_widgets _expipe_refused _expipe_skipped
   fi
 }
 

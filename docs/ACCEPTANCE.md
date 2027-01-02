@@ -1404,10 +1404,18 @@ One suggestion with the first version of this search, which was never released, 
 
 The correction of 2027-01-02 (S07) was compared with the version before it in one shell with one
 history, without the line editor: 60 alternating pairs at 20,000 entries and 20 at 100,000, with
-Zsh 5.9.3 and 5.9. A text that begins with `>` and a tab takes 6.4 ms longer at 20,000
-entries (23 to 29 ms) and 33 to 36 ms longer at 100,000, because the pattern has one more part for it.
-One that begins with `>` and two spaces takes 0.7 to 0.8 ms and 3 to 5 ms longer. Other searches, and
-suggestions, show no difference beyond the noise (medians of the paired differences).
+Zsh 5.9.3 and 5.9, ten texts for the search and four for suggestions. Medians of the paired differences:
+
+| Text begins with | 20,000 entries | 100,000 entries |
+| --- | ---: | ---: |
+| `>` and a tab: one more part in the pattern, which it needs | +6.3 to +6.5 ms | +34 to +35 ms |
+| `>` and two spaces: now found, and so converted | +0.7 ms | +4 to +5 ms |
+| two spaces: one part less, which it did not need | -6.3 to -6.4 ms | -33 to -34 ms |
+| a tab; one space; `>` alone; `> lines`; `\|> lines`; `e`; a text that is not there | -0.05 to +0.45 ms | -5.8 to +3.6 ms, within the noise |
+| suggestions | -0.02 to +0.02 ms | no difference beyond the noise |
+
+The scanner, which also runs at Enter, reads its words from a parameter since then: 0.003 to 0.008 ms
+longer for each call (medians at 20,000 entries).
 
 #### Cost of the display (2026-12-31)
 

@@ -259,7 +259,8 @@ boundary, in the quoted expression, or across a boundary. Zsh compares the whole
 one step. Only what matches is converted, to be sure. An ordinary entry can look like one of
 expipe, for example with `true &&` in front; recall shows it as stored, so the search has to find
 it as stored. Where the pattern cannot tell, the conversion does. So the pattern may match too much, but
-never too little: an entry that it leaves out is not found. A test takes every part of a set of typed
+never too little: an entry that it leaves out is not found
+([one exception](TROUBLESHOOTING.md#known-limitations)). A test takes every part of a set of typed
 lines and checks that (S07). After 100 different entries that turned
 out to be something else the search stops, says so, and goes on from there at the next
 press of the key. A test compares the results with a look at every single entry. The time grows with the number

@@ -237,6 +237,16 @@ that tree, before this record:
   and closing, 20 calls each. macOS: all 120 right, while with 0.1.0-rc.1 all 120 hung. Linux:
   all 120 right with either.
 
+On 2027-01-02 the build id got the directory of the code, and the build script a temporary
+directory that nobody else can have. The runs on that tree, before this record:
+
+- the same macOS: `make ci` with ExUnit 627 passed, Zsh suite 270 passed, 0 failed, 0 skipped,
+  smoke passed; `make test-client-sanitize` 53 passed; `EXPIPE_NATIVE=0 make test` with ExUnit
+  544 passed, 83 not applicable, Zsh suite 233 passed, 0 failed, 0 skipped.
+- Linux arm64 in a container, with 1.18.4 / OTP 26 and with 1.20.4 / OTP 29: the tests of the
+  build, client, runtime and installation, 236 passed and 1 skipped with each, and of the Zsh suite
+  `W*` and `X_status*`, 42 passed, 0 failed, 0 skipped with each.
+
 Not run on any of these trees: the complete Linux suite, x86_64, the complete compatibility suite and
 GitHub Actions. An upgrade by Homebrew and the hard links of Nix were imitated with
 directories and links.
@@ -1170,6 +1180,20 @@ The median of the paired differences, after minus before with the mean of both c
 +0.025 ms, about 0.8 % of a warm call. For single pairs of copies and rounds it is +0.006 to
 +0.049 ms; two copies of the same build differ by -0.009 to +0.022 ms. The cost is therefore
 small but not zero, and p95 shows none. Not measured on Linux.
+
+*2027-01-02, with the directory of the code in the id.* The client now also looks for the code as
+the launchers do, which is 11 more looks at files. Paired against the build before, which had the id
+of 2026-12-31: 3,000 calls of each in turn, each with its own copy and warm runtime, otherwise as
+above, load average about 6.
+
+| Copies | Median before | Median after | Paired difference, median and 95 % interval |
+| --- | --- | --- | --- |
+| twice the build before | 2.869 ms | 2.864 ms | -0.5 µs (-7.6 to 6.1) |
+| installation | 2.766 ms | 2.791 ms | +24.8 µs (17.6 to 31.6) |
+| checkout | 2.806 ms | 2.841 ms | +34.0 µs (27.7 to 40.0) |
+| installation, called through a link to the client | 2.739 ms | 2.782 ms | +43.9 µs (37.0 to 50.3) |
+
+That is 0.9 to 1.6 % of a warm call; p95 shows no clear difference. Not measured on Linux.
 
 #### Cost of the release candidate (2026-12-29)
 

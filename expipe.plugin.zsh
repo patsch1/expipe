@@ -923,7 +923,7 @@ _expipe_unload() {
   unfunction expipe-zsh _expipe_insert _expipe_term _expipe_literal _expipe_bind _expipe_unbind \
     _expipe_unload _expipe_cli _expipe_which _expipe_lower \
     _expipe_mark _expipe_isearch _expipe_recall _expipe_finish \
-    _expipe_status _expipe_build _expipe_warm _expipe_manage _expipe_prewarm \
+    _expipe_status _expipe_build _expipe_repair _expipe_warm _expipe_manage _expipe_prewarm \
     _expipe_stop _expipe_exit _expipe_hook \
     _expipe_restore _expipe_paste _expipe_paste_key _expipe_paste_widgets _expipe_delete 2>/dev/null
   # The only function that stays. A user's widget can have taken its name from
@@ -948,10 +948,11 @@ _expipe_unload() {
 # the version, reply[1] the directory. Reads files and runs nothing. What a script
 # other than the one-shot launcher runs is not known.
 _expipe_build() {
-  local info= c= dir base=${1:A:h:h}
+  # :P follows a link before "..", as the system does; :A does not.
+  local info= c= dir base=${1:P:h:h}
   REPLY=unknown reply=()
   [[ -r $1 ]] && read -rk 2 -u 0 c < $1 || :
-  [[ -n $c && ( $c != '#!' || ${1:A:t} == expipe-oneshot ) ]] || return 0
+  [[ -n $c && ( $c != '#!' || ${1:P:t} == expipe-oneshot ) ]] || return 0
   # The native client is in bin, the one-shot launcher in libexec. As the launchers do
   # it, the first directory counts that has the module.
   local -a dirs=($base/ebin $base/_build/prod/lib/expipe/ebin)
@@ -959,7 +960,7 @@ _expipe_build() {
   if [[ -n $EXPIPE_EBIN ]]; then
     dirs=($EXPIPE_EBIN)
   elif [[ -n $EXPIPE_LIBEXEC && $c != '#!' ]]; then     # other launchers for the client
-    base=$EXPIPE_LIBEXEC/expipe-oneshot base=${base:A:h:h}
+    base=$EXPIPE_LIBEXEC/expipe-oneshot base=${base:P:h:h}
     dirs=($base/ebin $base/_build/prod/lib/expipe/ebin)
   fi
   for dir in $dirs; do
@@ -971,13 +972,29 @@ _expipe_build() {
   done
 }
 
+# What makes the runtime usable again if the launchers of the native client $1 do not find
+# their code in one directory: REPLY.
+_expipe_repair() {
+  local base=${1:P:h:h} dir
+  if [[ -n $EXPIPE_EBIN ]]; then REPLY="unset EXPIPE_EBIN"; return; fi
+  if [[ -n $EXPIPE_LIBEXEC ]]; then REPLY="unset EXPIPE_LIBEXEC"; return; fi
+  REPLY="install expipe again"
+  [[ -f $base/mix.exs || -d $base/_build ]] || return 0
+  # Mix does not compile again what somebody has removed.
+  REPLY="run 'make clean build' in ${(V)base}"
+  # It goes before the code that a checkout compiles, and has a part of it.
+  dir=$base/ebin
+  [[ ! -f $dir/Elixir.Expipe.CLI.beam && ! -f $dir/Elixir.Expipe.Runtime.beam ]] ||
+    REPLY="remove the directory ${(V)dir}"
+}
+
 # The session lines of `expipe-zsh status`; the only place that asks the VM. What
 # comes from files, the environment or the VM is shown with (V): it can contain
 # sequences that control the terminal, and line feeds that look like lines of ours.
 # Its last line, and the `session:` line before it, are read by scripts and stay as they
 # were in 0.1.0-rc.1. New lines go before them.
 _expipe_status() {
-  local cli version info= line dir why=
+  local cli version info= line dir why= help=
   local -A i
   _expipe_cli || REPLY=
   cli=$REPLY
@@ -1001,13 +1018,20 @@ _expipe_status() {
           why="the runtime belongs to another build than the CLI$dir"
         fi ;;
       (protocol) why="the runtime belongs to another build than the CLI$dir" ;;
+      (incomplete)
+        why="the compiled code of the CLI is missing, incomplete or in two directories, so every call runs one-shot"
+        _expipe_repair "$cli"; help=$REPLY ;;
       (code) why="a directory with the code of this runtime was changed after the start" ;;
       ('') [[ -z ${i[version]} || $version == (unknown|${(b)i[version]}) ]] ||
         why="the runtime belongs to another build than the CLI$dir" ;;
     esac
     if [[ -n $why ]]; then
       print -r -- "warning: $why"
-      print -r -- "  to end it, so that the next call starts the selected build: ${(q+)cli} --runtime stop"
+      if [[ -n $help ]]; then
+        print -r -- "  to use the runtime: $help"
+      else
+        print -r -- "  to end it, so that the next call starts the selected build: ${(q+)cli} --runtime stop"
+      fi
     fi
     print -r -- "session: ${(V)_expipe_socket}"
     print -r -- "runtime: running, process ${(V)i[os_pid]}, ${(V)i[requests]} calls"

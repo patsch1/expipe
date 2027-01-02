@@ -807,6 +807,58 @@ test_W24_real_another_build_is_selected() {
   t_eq $W_INFO[ebin] $T/one/lib/expipe/ebin "the runtime of the first build"
 }
 
+# The plugin calls the client by the path that PATH or EXPIPE_BIN gives. Here the directory
+# `bin` in it is a link, and another build is beside the link.
+test_W24_real_the_directory_bin_is_a_link() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  t_tmp; _w_build one; _w_build two
+  rm -r $T/two/bin; ln -s $T/one/bin $T/two/bin
+  mkdir $T/alone; ln -s $T/one/bin $T/alone/bin
+  _w_session -r "path=($T/two/bin \$path)"
+  _w_answers one; _w_running "through the link"
+  local vm=$W_INFO[os_pid] name
+  t_eq $W_INFO[ebin] $T/one/lib/expipe/ebin "the runtime"
+  for name in alone one two; do t_run "path[1]=$T/$name/bin"; _w_answers one; done
+  _w_running "after all"; t_eq "$W_INFO[os_pid] $W_INFO[requests]" "$vm 4" "one runtime for all"
+  _w_status; [[ $REPLY != *warning* ]] || t_fail "nothing differs: $REPLY"
+}
+
+# If the client knows no build of its own, ending the runtime does not help. What the status
+# says instead does.
+test_W24_real_status_if_the_launchers_disagree() {
+  [[ -z $T_REAL_SKIP ]] || t_skip "$T_REAL_SKIP"
+  t_tmp; _w_build one; mkdir $T/empty
+  # A checkout in which `ebin` has only one of the two modules.
+  mkdir -p $T/tree/bin $T/tree/_build/prod/lib/expipe $T/tree/ebin
+  cp ${T_REAL_BIN:A} $T/tree/bin/expipe; cp -R $T_REPO/libexec $T/tree
+  cp -R $T_REPO/_build/prod/lib/expipe/ebin $T/tree/_build/prod/lib/expipe
+  : > $T/tree/ebin/Elixir.Expipe.Runtime.beam
+  _w_session -r "export EXPIPE_BIN=$T/one/bin/expipe"
+  _w_answers one; _w_running "first build"
+  local vm=$W_INFO[os_pid] var advice why=$'\nwarning: the compiled code of the CLI is missing, incomplete or in two directories, so every call runs one-shot\n'
+  for var in EXPIPE_EBIN EXPIPE_LIBEXEC; do
+    t_run "export $var=$T/empty"
+    _w_status
+    [[ $REPLY == *$why"  to use the runtime: unset $var"$'\nsession: '$W_SOCKET$'\nruntime: running, process '$vm$', '*$' calls\n' ]] ||
+      t_fail "$var: $REPLY"
+    advice=${${(M)${(f)REPLY}:#  to use the runtime: *}#*: }
+    t_run "$advice"
+    _w_answers one; _w_running "after the advice"; t_eq $W_INFO[os_pid] $vm "the runtime is used again"
+  done
+  t_run "export EXPIPE_BIN=$T/tree/bin/expipe"
+  _w_status
+  [[ $REPLY == *$why"  to use the runtime: remove the directory $T/tree/ebin"$'\nsession: '* ]] || t_fail "checkout: $REPLY"
+  rm -r $T/tree/ebin
+  _w_status; [[ $REPLY == *'warning: the runtime belongs to another build'* ]] || t_fail "after the advice: $REPLY"
+  rm $T/tree/_build/prod/lib/expipe/ebin/Elixir.Expipe.Runtime.beam
+  _w_status
+  [[ $REPLY == *$why"  to use the runtime: run 'make clean build' in $T/tree"$'\nsession: '* ]] || t_fail "incomplete checkout: $REPLY"
+  rm $T/one/lib/expipe/ebin/Elixir.Expipe.Runtime.beam
+  t_run "EXPIPE_BIN=$T/one/bin/expipe"
+  _w_status
+  [[ $REPLY == *$why$'  to use the runtime: install expipe again\nsession: '* ]] || t_fail "installation: $REPLY"
+}
+
 # The warning says what the next call would get, also when version and directory are
 # the same, and whatever the name of the directory is.
 test_W24_real_status_compares_as_a_call_does() {

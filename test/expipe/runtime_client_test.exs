@@ -5,9 +5,12 @@ defmodule Expipe.RuntimeClientTest do
 
   import Expipe.RuntimeClient, only: [wait: 1, wait: 2]
 
+  # The clock and the unit of wait/2. With another one, such as microseconds cut off to
+  # milliseconds, a wait of 500 that begins late in a millisecond can seem to take 499.
   defp ms(fun) do
-    {us, result} = :timer.tc(fun)
-    {div(us, 1000), result}
+    started = System.monotonic_time(:millisecond)
+    result = fun.()
+    {System.monotonic_time(:millisecond) - started, result}
   end
 
   test "wait/2 counts the time that the function takes" do

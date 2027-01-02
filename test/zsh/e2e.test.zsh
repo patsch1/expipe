@@ -141,23 +141,23 @@ _t_real_interrupt() {  # line delay
   tty=${tty#/dev/}
   t_ready_count; local -i n=$REPLY
   t_type "$1"$'\r'
-  local -F deadline=$(( EPOCHREALTIME + 30 ))
+  local -F deadline=$(( t_clock() + 30 ))
   until [[ $(ps -t $tty -o comm= 2>/dev/null) == *beam* ]]; do
-    (( EPOCHREALTIME > deadline )) && t_fail "the BEAM did not start"
+    (( t_clock() > deadline )) && t_fail "the BEAM did not start"
     _t_drain 5
   done
   t_settle $2
-  local -F t0=$EPOCHREALTIME
+  local -F t0=$(( t_clock() ))
   t_type $'\C-C'
   t_wait_ready $(( n + 1 ))
-  (( EPOCHREALTIME - t0 < 3 )) || t_fail "prompt returned after $(( EPOCHREALTIME - t0 ))s"
+  (( t_clock() - t0 < 3 )) || t_fail "prompt returned after $(( t_clock() - t0 ))s"
   local -a left
-  deadline=$(( EPOCHREALTIME + 3 ))
+  deadline=$(( t_clock() + 3 ))
   while :; do
     left=(${(f)"$(ps -t $tty -o pid=,comm= 2>/dev/null)"})
     left=(${left:#[[:space:]]#${zpid}[[:space:]]*})
     (( $#left )) || break
-    if (( EPOCHREALTIME > deadline )); then
+    if (( t_clock() > deadline )); then
       kill -9 ${${left##[[:space:]]#}%%[[:space:]]*} 2>/dev/null
       t_fail "processes survived Ctrl+C: ${(j:, :)left}"
     fi

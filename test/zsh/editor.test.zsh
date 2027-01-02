@@ -621,9 +621,9 @@ test_C06_ctrl_c_slow_producer() {
   t_tmp; t_session -p "$T/stub:$T/bin:/usr/bin:/bin"
   t_ready_count; local -i n=$REPLY
   t_type $'sleep 30 |> String.upcase()\r'
-  local -F deadline=$(( EPOCHREALTIME + T_TIMEOUT ))
+  local -F deadline=$(( t_clock() + T_TIMEOUT ))
   while [[ ! -s $T/spy/1.pid ]]; do
-    (( EPOCHREALTIME > deadline )) && t_fail "CLI did not start"
+    (( t_clock() > deadline )) && t_fail "CLI did not start"
     _t_drain 2
   done
   local spypid=$(<$T/spy/1.pid)
@@ -727,7 +727,7 @@ test_X_all_widgets_wrapped_by_a_highlighter() {
   esac
   zle -N $w _wrap_$w
 done'
-  t_type 'print -r -- ordinary > out'; t_type $'\r'; t_settle
+  t_type 'print -r -- ordinary > out'; t_run ''
   t_file out; t_eq "$REPLY" $'ordinary\n' "an ordinary command"
   t_run 'printf abc |> String.upcase()'
   t_spy_calls; t_eq $REPLY 1 "a |> line"
@@ -1141,7 +1141,7 @@ _t_err_trap() {  # command that sets the trap
     t_type 'String.trim()§'; t_expect_buffer 'printf abc |> String.trim() |> '; _t_errors 0 "the key for the next stage"
     t_type 'f("§'; t_expect_buffer 'printf abc |> String.trim() |> f("§'; _t_errors 0 "the key in a string"
     t_type $'\C-Uprintf abc |> '
-    t_type $'String.upcase()\r'; t_settle; _t_errors 0 "Enter on a |> line"
+    t_run 'String.upcase()'; _t_errors 0 "Enter on a |> line"
     t_spy_calls; t_eq $REPLY $(( 2 * n - 1 )) "the line ran"
     t_type $'\e[A'; t_expect_buffer 'printf abc |> String.upcase()'; t_type $'\C-U'; _t_errors 0 "recall"
     t_run 'printf a! |> x()'; _t_errors 0 "Enter on a |> line with !"
@@ -1151,7 +1151,7 @@ _t_err_trap() {  # command that sets the trap
     t_run 'expipe-zsh status'; t_run 'expipe-zsh key "^Xp"'; t_run 'expipe-zsh key off'; _t_errors 0 "expipe-zsh"
     t_run 'expipe-zsh key F5'; _t_errors 1 "expipe-zsh key F5"
     t_run 'expipe-zsh unload'; _t_errors 0 "unload"
-    t_type 'print -r -- x'; t_type $'\r'; t_settle; _t_errors 0 "keys and Enter after unload"
+    t_type 'print -r -- x'; t_run ''; _t_errors 0 "keys and Enter after unload"
   done
   _t_load; t_exit; _t_errors 0 "exit"
 }
@@ -1172,7 +1172,7 @@ _t_err_option() {
   t_run "setopt $1"; _t_load
   local -i n
   for n in 1 2; do
-    t_type 'printf abc§'; t_expect_buffer 'printf abc |> '; t_type $'String.upcase()\r'; t_settle
+    t_type 'printf abc§'; t_expect_buffer 'printf abc |> '; t_run 'String.upcase()'
     t_spy_calls; t_eq $REPLY $(( 2 * n - 1 )) "the line ran ($n)"
     t_run 'printf a! |> x()'; t_spy_calls; t_eq $REPLY $(( 2 * n )) "the line with ! ran ($n)"
     _t_magic_paste a; _t_key_works

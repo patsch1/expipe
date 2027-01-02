@@ -3,9 +3,10 @@
 For maintainers. The steps are commands for a clean checkout of `main` on macOS or
 Linux, with `git`, the GitHub CLI `gh`, and podman or docker for the container runs.
 
-**Not verified yet** marks a step that had never been run when this was written, most of them
-because it needs a public repository or a release. When you have run one, correct it here and
-remove the mark. The other steps were run during the private development of expipe.
+**Not verified yet** marks a step, or a part of one, that had not been run in the form that is
+described here when this was written, or of which there is no record. That a release exists does
+not show that these commands made it. When you have run such a step, correct it here and remove
+the mark. The other steps were run during the private development of expipe.
 
 The version is defined once, as `@version` in `mix.exs`. The CLI, the resident
 runtime and `expipe.app` take it from there when they are compiled; the native client
@@ -32,8 +33,9 @@ The order follows from these dependencies:
 - The smoke test needs only the public tag. It comes before the tap, so that a defect it
   finds does not reach the users of Homebrew.
 - The README and the release notes name the `brew` command, and publishing the GitHub release
-  notifies the people who watch the repository. So the release comes last, when the
-  installation works.
+  notifies the people who watch the repository. So push the tap, wait for both jobs of its
+  workflow, which install expipe from it on macOS and Linux, and publish the release only
+  after that.
 
 Steps 6 to 11 belong in one sitting: `main` already names a tag that does not exist until
 step 6.
@@ -85,9 +87,9 @@ step 6.
      release. What remains must be history, or an example in this file.
 
 3. **Run everything** on the last commit of that pull request. The `test` line makes sure
-   that the native client was built. No test may fail or be skipped, except the one ExUnit
-   test that the containers skip because it needs a git checkout. `make fetch-compat`
-   downloads:
+   that the native client was built. No test may fail or be skipped, except eleven ExUnit
+   tests in the containers: one needs a git checkout, and ten of `tap_scripts` need `python3`.
+   `make fetch-compat` downloads:
 
    ```sh
    make clean && make build
@@ -174,7 +176,9 @@ step 6.
      ```
 
 6. **Tag** exactly the commit noted in step 4, the one with the complete CI run, whatever
-   `main` is by now. **Not verified yet.** In a new shell, set `commit` to its id again.
+   `main` is by now. **Not verified yet** with exactly these commands: `v0.1.0-rc.1` was
+   pushed, and it is an annotated tag of the commit of its complete CI run, but how it was made
+   is not recorded. In a new shell, set `commit` to its id again.
 
    ```sh
    version=$(git show "$commit:mix.exs" | sed -n 's/^  @version "\(.*\)"$/\1/p')
@@ -215,33 +219,49 @@ step 6.
    If this shows a defect of expipe itself, publish neither the tap nor the release. The tag
    stays, and the next candidate gets the next number.
 
-9. **Update the Homebrew tap.** **Not verified yet.** Follow "Publish a release" in
+9. **Update the Homebrew tap.** For 0.1.0-rc.1 a new tap was pushed, and then both jobs of its
+   workflow passed. **Not verified yet:** the update of a published tap, which was only tried on
+   a copy, and a tap whose workflow was written by the script. Follow "Publish a release" in
    [packaging/homebrew/README.md](../packaging/homebrew/README.md#publish-a-release).
    `make-tap.sh release` writes the content of the tap `patsch1/homebrew-expipe`; take the
    checksum from the archive that was verified in step 7:
 
    ```sh
-   packaging/homebrew/make-tap.sh release DIR \
+   packaging/homebrew/make-tap.sh release --update-texts DIR \
      "https://github.com/patsch1/expipe/archive/refs/tags/v$version.tar.gz" SHA256 "$version"
    ```
+
+   Then check that the workflow of the tap and its two scripts are the ones of this checkout.
+   This prints nothing but `same scripts`:
+
+   ```sh
+   diff -r packaging/homebrew/tap/.github DIR/.github && echo 'same scripts'
+   ```
+
+   A file that exists only in the tap, such as a second workflow, is named here and may stay.
+   The release after 0.1.0-rc.1 needs this check in particular: the scripts that were published
+   with 0.1.0-rc.1 can report a success although the resident runtime served no call.
 
    `DIR` is a clone of the tap, outside this checkout, for example `../homebrew-expipe`. For
    a tap that does not exist yet it is a new or empty directory, or a new git repository
    without files. The script refuses every other directory, and a tap with local changes;
-   commit or remove those first.
+   commit or remove those first. It always writes the formula. Without `--update-texts` it keeps
+   every other file that differs from the text here, and names it after `kept`. With it, look at
+   `git -C DIR diff` before you commit: a text that was changed in the tap on purpose can be
+   brought back with `git -C DIR checkout HEAD -- FILE`, but not one of the two scripts.
 
-   Test the formula from a copy of `DIR` before you push it, as described there. A release
+   Test the formula from a copy of `DIR` before you push it, as described there. After the
+   push, wait until both jobs of
+   [the workflow of the tap](https://github.com/patsch1/homebrew-expipe/actions/workflows/install.yml)
+   have passed for the new commit, on macOS and on Linux. A release
    candidate can go without this step if its README and its notes do not promise this version
    with Homebrew; then the tap keeps the version that it has.
 
 10. **Test the installation from the public source**, without credentials for GitHub and
-    without a local copy of the tap: `brew install patsch1/expipe/expipe` with the line from
-    the caveats, and the installation from source, each exactly as in the release notes.
-    **Not verified yet.** On Linux use a new container.
-
-    On macOS, `brew install` from the public tap is a required part of this test until it has
-    passed there once: so far it was only run on Linux. Homebrew can upgrade other packages, so
-    take a machine where that is acceptable.
+    without a local copy of the tap. For Homebrew the workflow of step 9 has done that on
+    macOS and Linux. Do the installation from source by hand, exactly as in the release
+    notes, on Linux in a new container. **Not verified yet:** there is no record of this part,
+    nor of the quick start below.
 
     Then by hand in a real terminal, in a new account or a new shell with the installed
     plugin: the quick start of the README with §, Up, a second stage, `expipe-zsh status`,
@@ -259,9 +279,13 @@ step 6.
       --accept-visibility-change-consequences
     ```
 
-11. **Publish the GitHub release.** **Not verified yet.** Its text is the release notes file of
-    the tag and, added here, the link to the CI run of the tagged commit. In a new shell, set
-    `version`, `commit` and `run` again; step 4 shows how to find the run. Work on a copy:
+11. **Publish the GitHub release.** **Not verified yet** in this form: the release of
+    0.1.0-rc.1 was published after the workflow of the tap had passed, but its text is not the
+    notes file of the tag, and it does not have the line about the CI run.
+
+    The text is the release notes file of the tag and, added here, the link to the CI run of the
+    tagged commit. In a new shell, set `version`, `commit` and `run` again; step 4 shows how to
+    find the run. Work on a copy:
 
     ```sh
     notes=$(mktemp)
@@ -279,8 +303,8 @@ step 6.
     git rev-parse "v$version^{commit}"
     ```
 
-    If `brew install` has passed on macOS in step 10 for the first time, correct the sentence
-    about Homebrew under "Known limitations" in the copy. Then publish:
+    Both jobs of the workflow of the tap must have passed for its last commit (step 9). Then
+    publish:
 
     ```sh
     gh release create "v$version" --verify-tag --prerelease \
@@ -295,10 +319,8 @@ step 6.
       release take the next patch version with `-dev` (`0.1.1-dev`). Both sort
       between this release and the next one.
     - `CHANGELOG.md`: a new, empty `## [Unreleased]` section above the released one.
-    - `docs/ACCEPTANCE.md`: record the run of step 4 and the results of steps 8 and 10,
+    - `docs/ACCEPTANCE.md`: record the run of step 4 and the results of steps 8 to 10,
       which came too late for the tagged commit.
-    - If `brew install` passed on macOS for the first time: the sentence that it was not run
-      there, in `README.md`, `docs/TROUBLESHOOTING.md`, the changelog and the release notes.
     - `packaging/homebrew/README.md`: the status and what is verified now.
     - This file: correct what was different, and remove the marks of the steps that
       worked.
@@ -384,9 +406,12 @@ another commit.
 
 For every tag, GitHub offers an archive that it creates itself:
 `https://github.com/patsch1/expipe/archive/refs/tags/vVERSION.tar.gz`. This is how anyone
-can check that such a file has the content of the tag. **Not verified yet** for a
-tag; during the private development the commands were tried with an archive that GitHub had
-created of a commit.
+can check that such a file has the content of the tag. It was done for `v0.1.0-rc.1` on
+2026-12-30: the archive had the same content and the same file modes as the tag (148 files, 19
+of them executable), and two downloads had the same SHA-256,
+`fea1362e288a7e19f88d88578680e447426bb97a45e064e07f22e2621e9ad52b`. Build, smoke test,
+`make install` into a temporary prefix and `make uninstall` from the archive passed on macOS
+arm64.
 
 Work in a clone of the repository that has the tag. In the shell of the release steps,
 `version` is already set. Otherwise set it, with the version in the place of `VERSION`:

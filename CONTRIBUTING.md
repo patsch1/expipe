@@ -148,6 +148,7 @@ variables:
 | `EXPIPE_TEST_REQUIRE_REAL=1` | fail if the end-to-end tests do not run or any test is skipped |
 | `EXPIPE_TEST_PROBE_TIMEOUT` | seconds for the check of the real CLI (default 60) |
 | `EXPIPE_TEST_TIMEOUT` | seconds per wait (default 10) |
+| `EXPIPE_TEST_START_TIMEOUT` | compatibility suite: seconds for the first start of Oh My Zsh or Powerlevel10k in a test (default 30) |
 | `EXPIPE_TEST_LIMIT` | seconds per Zsh test (default 180) |
 | `EXPIPE_TEST_KEEP=1` | keep the temporary directories |
 
@@ -206,6 +207,13 @@ skips the end-to-end tests even when a CLI exists.
 | `zsh scripts/bench-compat.zsh` | Enter to next prompt, with and without expipe |
 | `zsh scripts/bench-compat.zsh 50 omz` | 50 samples, one setup: `plain`, `omz` or `p10k_full` |
 
+The first start of a framework in a test has a limit of its own, because it writes caches
+and can be slow on a machine that has just started. All other waits have the usual one. If a
+shell does not get to its first prompt, the message lists the phases of its start with their
+times, and the processes that were alive then. The later tests with the same configuration
+and load order then fail at once, with `not started` and the name of that test: look there.
+The line `# slowest start of a shell` at the end of a run shows how near the limit it came.
+
 `make test` needs neither the network nor this cache. A defect found here also
 gets a regression test in `test/zsh/` that reproduces it without the plugin.
 To update a version, change `test/compat/manifest` and the versions in
@@ -229,6 +237,10 @@ needs a git checkout. The network is used only while building the image.
 `scripts/container-test.sh` also accepts a different command, for example
 `scripts/container-test.sh 'make build && make bench'`. To run the sanitizer
 tests there, use `scripts/container-test.sh 'make test-client-sanitize'`.
+
+Where containers run in a virtual machine, as on macOS, its clock can be wrong after the
+computer has slept, and be corrected in the middle of a run. Compare `date -u` in a container
+with that of the computer before a run, and restart the machine if they differ.
 
 The platforms with recorded local runs are listed in
 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md#platform-runs).
@@ -459,6 +471,11 @@ Name it `test_ID_what_it_shows`, and run it alone with `zsh test/zsh/run.zsh ID_
   that starts at a known state. `Expipe.ProcessCase.sh/3` gives the real client more
   time to start a runtime than the 5 seconds of the product; a test about that limit
   passes its own `EXPIPE_START_TIMEOUT`.
+- A wait in the Zsh suite takes its limit from `t_clock()`, not from `EPOCHREALTIME` or
+  `SECONDS`, which jump when the clock is set or the computer has slept. `t_clock()` leaves
+  such a jump out, but it is right only in a loop that looks often: a longer pause between
+  two looks counts as one second. A poll that can block for longer says so right after it,
+  as `_w_info` does with `t_clock(3)`.
 - No network access in tests. Use synthetic fixtures only; never real logs,
   credentials or API responses.
 - Interactive behavior is tested in a real `zsh -d -i` inside a pseudo-terminal

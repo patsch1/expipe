@@ -6,6 +6,19 @@ have no dates: the date of a release is the date of its tag, listed on the
 [releases page](https://github.com/patsch1/expipe/releases). The project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- [How to look at the plan](docs/INSTALL.md#look-at-the-plan-first) of an installation with
+  Homebrew before it installs anything, and what its question about trust means.
+
+### Changed
+
+- The generator of the Homebrew tap also writes the workflow that installs and tests expipe
+  from the tap. A file that was changed in the tap stays, and a workflow file that was deleted
+  there stays away, unless `--update-texts` asks for the ones of this repository.
+
 ## [0.1.0-rc.1]
 
 First release candidate. It is the first public version of expipe, and the public history

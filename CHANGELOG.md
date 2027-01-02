@@ -30,6 +30,8 @@ have no dates: the date of a release is the date of its tag, listed on the
   there `--one-shot` helps. Ordinary pipes and files were not affected, nor was Linux. A pipe
   that was opened in non-blocking mode and never had a writer
   [still makes it wait](docs/TROUBLESHOOTING.md#the-resident-runtime).
+- `make build` no longer removes a file or directory in `bin` that has the name of its temporary
+  directory. That name was made of the process id and could be there already.
 
 ## [0.1.0-rc.1]
 

@@ -18,12 +18,16 @@ flags='-std=c99 -O2 -Wall -Wextra -Wpedantic'
 # libexec, or a client that is running. A rename replaces it safely. The new
 # file has the same name in a directory of its own, because on macOS the name
 # becomes part of the content.
-dir=bin/.expipe.$$
-new=$dir/expipe
-trap 'rm -rf "$dir"' EXIT
+# mktemp makes the directory or fails; only what it has made is removed.
+dir=
+trap '[ -z "$dir" ] || rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
-rm -rf "$dir"
-mkdir "$dir"
+made=$(mktemp -d bin/.expipe.XXXXXX) || {
+  echo "expipe: cannot create a temporary directory in $root/bin" >&2
+  exit 1
+}
+dir=$made
+new=$dir/expipe
 
 if [ "${EXPIPE_NATIVE:-1}" = 0 ]; then
   reason='EXPIPE_NATIVE=0'

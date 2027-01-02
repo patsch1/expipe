@@ -256,6 +256,17 @@ _c_suggest_typed() {  # configuration order
   c_not_drawn "after a suggestion"
   t_type 'printf abc |> S'; c_settle; c_wait_post 'tring.upcase()'
   c_clear
+  # Several blanks and tabs after the operator are suggested and run as they were typed.
+  local -i n=2
+  for l in 'printf two |>  f()' $'printf tab\t|>\tg()'; do
+    t_type $'\e[200~'"$l"$'\e[201~'; t_expect_buffer "$l"; t_run ''; c_settle
+    t_type "${l[1,9]}"; c_settle; c_wait_post "${l[10,-1]}"
+    t_type $'\e[C'; t_expect_buffer "$l"; c_settle; t_run ''
+    t_spy_calls; t_eq $REPLY $(( n += 2 )) "an accepted suggestion runs once"
+    t_spy_arg $n 2; t_eq "$REPLY" "${l#*\|>}" "expression"
+  done
+  t_type 'printf two |>  '; c_settle; c_wait_post 'f()'
+  c_clear
   t_run 'print -r -- ordinary'
   t_type 'print -r'; c_settle; c_wait_post ' -- ordinary'
   c_clear
@@ -274,6 +285,9 @@ _c_search() {  # configuration order
   t_type '|> lines'; c_settle; t_type $'\C-Xp'; c_settle; t_type $'\C-Xp'; c_settle
   t_expect_buffer 'printf abc |> lines()'
   t_run ''; t_spy_calls; t_eq $REPLY 3 "one call"
+  # Two spaces after the operator, and a search that begins inside it.
+  t_run 'printf abc |>  two()'; c_settle
+  t_type '>  t'; c_settle; t_type $'\C-Xp'; c_settle; t_expect_buffer 'printf abc |>  two()'
 }
 
 # --- Loading again ---

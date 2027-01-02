@@ -1095,12 +1095,17 @@ _expipe_pattern() {
   # a producer of plain words and an expression without quotes. The rest is left to
   # _expipe_shows. So a part of the CLI's name does not lead to every entry of expipe.
   sure="[[:alnum:]_./-][[:alnum:]_./:,%+@~ -]# ${own}[^' $ws][^'$ws[2]]#'"
-  sure="($sure~(repeat|coproc|exec|command|builtin|noglob|nocorrect|time|-) *)"
+  sure="($sure~(if|for|foreach|while|until|case|select|function|repeat|coproc|exec|command|builtin|noglob|nocorrect|time|-) *)"
   alt=("$literal~$sure" "$literal$own*")        # or the text is in the producer
   if [[ -n $any ]]; then
     alt+=("*$own*${(b)quoted}*")                 # in the expression
-    # From the middle of the `|> `, which the command does not have.
-    [[ $1 != (\>|)' '* && $1 != '>' ]] || alt+=("*$own${(b)${quoted#>}# }*")
+    # From the middle of the `|>`, or from the one space after it, which the command does not have.
+    if [[ $1 == (\>|)[$' \t']* || $1 == '>' ]]; then
+      suf=${1#>}
+      [[ $suf != ' '(|[^$' \t']*) ]] || suf=${suf[2,-1]}      # as _expipe_lower does it
+      suf=${suf//\'/\'\\\'\'}
+      alt+=("*$own${(b)suf}*")
+    fi
   fi
   # Across the boundary, which any |> in the text can be, or up to its middle.
   [[ $1 != *'|' ]] || alt+=("$any${(b)1%|}$own*")

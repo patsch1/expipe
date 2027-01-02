@@ -278,3 +278,87 @@ _t_compare() {
   done
   print $n > n
 }'
+
+# Blanks after the operator are kept in the line, and so a search that begins inside the
+# operator finds them: Zsh stores one space less only if exactly one is there.
+_s_paste() { t_type $'\e[200~'"$1"$'\e[201~'; t_expect_buffer "$1" }     # a typed tab would complete
+test_S07_blanks_after_the_operator() {
+  t_session -a "$_s_keys"
+  local -a lines=('printf abc |>  lines()' $'printf abc\t|>\tf()' $'printf x  |> \t g() |>  h()' 'printf abc |> k()')
+  local l needle want; local -i i
+  for l in $lines; do _s_paste "$l"; t_run ''; t_type $'\e[A'; t_expect_buffer "$l"; t_type $'\e>\C-U'; done
+  for needle want in '>  l' "$lines[1]" '|>  l' "$lines[1]" '>  ' "$lines[3]" $'>\tf' "$lines[2]" $'>\t' "$lines[2]" $'\t|>\t' "$lines[2]" \
+      $'> \t' "$lines[3]" $'> \t g() |>  h' "$lines[3]" '>  h' "$lines[3]" '> k' "$lines[4]" '>' "$lines[4]"; do
+    _s_paste "$needle"; _s_back; t_expect_buffer "$want" $#want; t_type $'\e>\C-U'
+  done
+  # There and back.
+  _s_paste '>  '; _s_back 2; t_expect_buffer "$lines[1]"; t_type $'\e>\C-U'
+  _s_paste '>  '; _s_back 2; _s_forth; t_expect_buffer "$lines[3]"; t_type $'\e>\C-U'
+  _s_paste '>  l'; _s_back 2; t_expect_buffer "$lines[1]"; t_visible 'no earlier line contains: >  l'; t_type $'\e>\C-U'
+  # A blank too many or too few is another text.
+  for needle in '>   l' '> l' $'>\tl' $'> \tf' '>k'; do _s_paste "$needle"; _s_back; t_expect_buffer "$needle"; t_type $'\C-U'; done
+  t_spy_calls; t_eq $REPLY 4 "searching runs nothing"
+}
+test_S07_suggestion_with_blanks() {
+  t_session
+  local l; for l in 'printf a |>  f()' $'printf b |>\tf()' $'printf c\t|> \tf()'; do _s_paste "$l"; t_run ''; done
+  t_run 's() { local suggestion; _zsh_autosuggest_strategy_expipe "$1"; print -r -- "[$suggestion]" >> out }'
+  t_run "s 'printf a |>'; s 'printf a |> '; s 'printf a |>  '; s 'printf a |>  f'; s 'printf a |> f'; s \$'printf b |>\\t'; s 'printf b |> '; s \$'printf c\\t|> '; s \$'printf c\\t|> \\tf'"
+  t_file out
+  t_eq "$REPLY" $'[printf a |>  f()]\n[printf a |>  f()]\n[printf a |>  f()]\n[printf a |>  f()]\n[]\n[printf b |>\tf()]\n[]\n[printf c\t|> \tf()]\n[printf c\t|> \tf()]\n' "suggestions"
+}
+
+# The first selection of entries may take too many, but never leaves one out: for each part of
+# each line that the editor shows, and for each beginning of a line (suggestions). The reference
+# knows nothing of the patterns: the lines are those below, as they were typed (and Up shows
+# them so), and a part is in a line if it is in the text.
+typeset -g _s_parts='_t_parts() {
+  emulate -L zsh; setopt extendedglob
+  local -a _expipe_on=(${(k)options[(R)on]}) reply shown hits; local REPLY _expipe_off _expipe_msg pattern literal q l
+  local -i i j k n=0; local -A seen
+  shown=("${(@f)$(<shown)}")
+  (( $#shown == $#history )) || print -r -- "$#shown lines, $#history entries"
+  for l in "$shown[@]"; do
+    for (( i = 1; i <= $#l; i++ )); do
+      for (( j = i; j <= $#l; j++ )); do
+        q=${l[i,j]}; [[ -z ${seen[x$q]} ]] || continue; seen[x$q]=1
+        _expipe_pattern "$q"; hits=(${(k)history[(R)$REPLY]}); (( ++n ))
+        for (( k = 1; k <= $#shown; k++ )); do
+          [[ $shown[k] != *"$q"* ]] || (( ${hits[(Ie)$k]} )) || print -r -- "[${(V)q}] leaves out [${(V)shown[k]}]"
+        done
+      done
+      q=${l[1,i]}; _expipe_pattern "$q" prefix; hits=(${(k)history[(R)$REPLY]}); (( ++n ))
+      for (( k = 1; k <= $#shown; k++ )); do
+        [[ $shown[k] != "$q"* ]] || (( ${hits[(Ie)$k]} )) || print -r -- "beginning [${(V)q}] leaves out [${(V)shown[k]}]"
+      done
+    done
+  done
+  print $n > n
+}'
+_s_every_part() {  # smallest-number [t_session options]
+  local -i least=$1; shift
+  local -a typed=('p a |> f()' 'p a |>  f()' $'p\t|>\tf()' $'p  |> \t f()' $'p |>\t  f() |>  g()' "p 'a b' |> f(\"x\", 'y')" 'p é漢 |> f("ä") |> 漢'
+    'p "*?[a](b)|#^~<>\" |> x" |> ~s(*?[a]|#^<\)' "p '|>  a' |> '|>  b'" 'p "a|b" | p |> f ')
+  # Shown as they are stored: another CLI, and lines that Enter would not write like that.
+  local -a stored=("p a | 'cat' '|>' '  f()'" "p a | '/o t/expipe' '|>' 'f()'" "p a | expipe '|>  f()'" 'p |>  raw' "a; p | CLI '|>' ' f()'" "if p | CLI '|>' 'f()'"
+    "function p | CLI '|>' 'f()'" "p| CLI '|>' 'f()'" "p | CLI  '|>' 'f()'")
+  local l
+  t_session -a 'setopt hist_ignore_space; p() { : }' -a "$_s_parts" "$@"
+  for l in "$typed[@]"; do _s_paste "$l"; t_run ''; t_type $'\e[A'; t_expect_buffer "$l"; t_type $'\e>\C-U'; done
+  t_run ' _expipe_cli; print -r -- $reply[1] > cli'; t_file cli; local cli=${REPLY%$'\n'}
+  stored=("${(@)stored//CLI/$cli}")
+  for l in "$stored[@]"; do t_run " print -rs -- ${(qq)l}"; done
+  print -rl -- "$typed[@]" "$stored[@]" > $T/work/shown
+  t_run ' _t_parts > out'
+  t_file out; t_eq "$REPLY" '' "left out"
+  t_file n; (( ++T_CHECKS, REPLY > least )) || t_fail "too few parts: $REPLY"
+}
+test_S07_every_part() { T_TIMEOUT=60; _s_every_part 5000 }
+test_S07_every_part_cli_with_blanks() {
+  T_TIMEOUT=60; t_tmp; t_install_spy; mkdir "$T/a  b'c"; cp $T/bin/spy "$T/a  b'c/spy"
+  _s_every_part 5000 -b "$T/a  b'c/spy"
+}
+test_S07_every_part_bare_word() {
+  T_TIMEOUT=60; t_tmp; t_install_spy; cp $T/bin/spy $T/stub/expipe
+  _s_every_part 3000 -b -
+}

@@ -23,6 +23,7 @@ defmodule Expipe.MakeTapTest do
   ]
   # In the order in which the script names them.
   @listed [List.last(@workflow) | Enum.drop(@workflow, -1)]
+  @scripts tl(@listed)
   @all @workflow ++ @files
   @texts @all -- ["Formula/expipe.rb"]
   # The tap as it was published for 0.1.0-rc.1, with a README that was changed by hand.
@@ -793,10 +794,13 @@ defmodule Expipe.MakeTapTest do
       "0.1.0-rc.2"
     ]
 
+    # So the scripts of its install test, which have changed since, do not get there without
+    # --update-texts. The release procedure asks for it and compares them.
     test "gets a new formula and nothing else", %{tmp_dir: tmp} do
       dir = published(tmp)
       assert {out, 0} = release(dir, tmp, @rc2)
-      assert out =~ "kept README.md"
+      assert out =~ "kept README.md, #{Enum.join(@scripts, " and ")}, which"
+      for file <- @scripts, do: refute(read(dir, file) == template(file))
       assert git(dir, ["status", "--porcelain"], tmp) == " M Formula/expipe.rb\n"
 
       # Of the formula only what belongs to the release.
@@ -816,8 +820,10 @@ defmodule Expipe.MakeTapTest do
 
     test "gets the texts of this version on request", %{tmp_dir: tmp} do
       dir = published(tmp)
-      assert {_, 0} = make_tap(["release", "--update-texts", dir | @rc2], tmp)
+      assert {out, 0} = make_tap(["release", "--update-texts", dir | @rc2], tmp)
+      refute out =~ "kept"
       assert_tap(dir, tmp, @rc2)
+      for file <- @scripts, do: assert(read(dir, file) == template(file))
     end
 
     # What the script of 0.1.0-rc.1 wrote had no workflow.
@@ -830,23 +836,24 @@ defmodule Expipe.MakeTapTest do
       assert git(dir, ["diff", "--name-only"], tmp) == "Formula/expipe.rb\n"
     end
 
-    test "the workflow of this version is the one that was tested there" do
-      for file <- @workflow, do: assert({file, read(@published, file)} == {file, template(file)})
+    test "the workflow file of this version is the one that was tested there" do
+      file = hd(@listed)
+      assert read(@published, file) == template(file)
     end
   end
 
   describe "the workflow files" do
     test "that were changed in the tap stay, and those of others too", %{tmp_dir: tmp} do
       dir = published(tmp)
-      mine = %{hd(@workflow) => "# mine\n", ".github/workflows/other.yml" => "name: Other\n"}
+      mine = %{hd(@listed) => "# mine\n", ".github/workflows/other.yml" => "name: Other\n"}
       write(dir, mine)
       commit(dir, tmp)
       assert {out, 0} = release(dir, tmp, @newer)
-      assert out =~ "kept README.md and #{hd(@workflow)}"
+      assert out =~ "kept README.md, #{hd(@listed)}, #{Enum.join(@scripts, " and ")}, which"
       for {file, text} <- mine, do: assert(read(dir, file) == text)
 
       assert {_, 0} = make_tap(["release", "--update-texts", dir | @newer], tmp)
-      assert read(dir, hd(@workflow)) == template(hd(@workflow))
+      assert read(dir, hd(@listed)) == template(hd(@listed))
       assert read(dir, ".github/workflows/other.yml") == "name: Other\n"
     end
 

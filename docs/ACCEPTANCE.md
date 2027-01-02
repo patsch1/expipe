@@ -148,7 +148,7 @@ and "one-shot" are defined in [SPEC section 6](SPEC.md#6-resident-runtime).
 | W21 | Hold the boot of the runtime; meanwhile press the key and unload, interrupt the first call with Ctrl+C and unload, unload after the start timeout, unload before the client of the key has taken the lock, load and unload three times, end the shell with end of input and with a hangup, run `expipe --runtime stop`. Unload, load again and call at once | Unload does not wait. Lock file and marker are gone before the boot goes on; the VM then ends without having served, and no VM and no file is left. A call that waited for that start runs one-shot. The new session is served by its own VM, which stays, whichever of the two boots first. Without a stop, the VM of an interrupted or slow start serves the next call. |
 | W22 | Pause the reader of a call until the call is over and the last of its output waits in the VM. Then let the VM end: the call left a process behind or the file server blocked, was the last one allowed, the idle timeout passes, the shell is killed, `expipe --runtime stop` runs. Wait 9 seconds and go on reading. Also end the client instead, send SIGTERM, keep a silent connection open | All output arrives, with status 0. `stop` returns at once, and the next call meanwhile has its own VM, whose files stay. The old VM ends as soon as the client has everything or is gone, and at once on SIGTERM. A silent connection does not keep it for longer than before |
 | W23 | Let an expression finish and leave an output device suspended, replaced or in a request that does not end; let it kill its own evaluation as well. Keep the client, end it, run `expipe --runtime stop`, end the shell. Also let the cleanup wait for a reader that pauses for 6.5 seconds, a stopped client, output that comes now and then, a silent log and a VM that was stopped for 4 seconds. Block an output device, the process that keeps the arguments, the code server or the file server between two calls and make the second | Stuck: the VM ends about 3 seconds later, the call has its output and exits 69, no file stays, and the next call has a new VM. The second call does not run its expression and exits 69 without reading its input; with the file server blocked it runs one-shot. Waiting: all output arrives with status 0, and the VM stays unless it was told to end or a process was left behind. When the client leaves, the slot is free at once |
-| W24 | Select another build while the runtime of the first is there: another prefix with the same version, with another version, there and back, a stable link that leads to a new directory; by `EXPIPE_BIN` and by `PATH`. Do so with a runtime that is idle, that evaluates an expression which waits for a FIFO for 4 seconds, with four calls at once, and with both builds in one pipeline. Let the clients of two builds be one file with two hard links. Give two checkouts an `ebin` that leads to the same directory without the modules that are needed. Let the same client lead to other code: change the link `lib/expipe`, or add an `ebin` to a checkout. Let the two launchers find their modules in different directories. Reach one build through several links. Start the runtime with `--runtime start` of the other build. Give the runtime's directory and version control characters | No call is evaluated by the other build, each is evaluated once, and one that needs no input leaves it to the next program. The idle runtime is gone after the first call, the next one starts a new one. The waiting call ends normally. Through links the runtime stays. If the launchers disagree, every call runs one-shot, and `--runtime start` exits 1. Another shell keeps its runtime. `expipe-zsh status` shows both versions and a warning only while the builds differ, and control characters as text. `--runtime start` replaces an idle runtime of another build, and exits 1 if that one is evaluating, also if the call began after `start` had looked; that call ends normally. The same holds after a file was added to the directory of the code. The warning also comes if the client was only touched, and for a directory with `=` or a line feed in its name. The last two lines of the status are those of 0.1.0-rc.1, and its plugin can read the answer of the new runtime. |
+| W24 | Select another build while the runtime of the first is there: another prefix with the same version, with another version, there and back, a stable link that leads to a new directory; by `EXPIPE_BIN` and by `PATH`. Do so with a runtime that is idle, that evaluates an expression which waits for a FIFO for 4 seconds, with four calls at once, and with both builds in one pipeline. Let the clients of two builds be one file with two hard links. Give two checkouts an `ebin` that leads to the same directory without the modules that are needed. Let the same client lead to other code: change the link `lib/expipe`, or add an `ebin` to a checkout. Let the two launchers find their modules in different directories. Reach the client through a link to `bin`, and the code through a variable with a link before `..`, with another build where the other reading of `..` leads. Name a directory without the modules with `EXPIPE_EBIN`. Let the launcher start other code than the client has named. Reach one build through several links. Start the runtime with `--runtime start` of the other build. Give the runtime's directory and version control characters | No call is evaluated by the other build, each is evaluated once, and one that needs no input leaves it to the next program. The idle runtime is gone after the first call, the next one starts a new one. The waiting call ends normally. Through links the runtime stays. If the launchers disagree, or a module is missing, every call runs one-shot, `--runtime start` exits 1, a runtime that is there goes on, and the status says what helps. A runtime that was started from other code serves no call. Another shell keeps its runtime. `expipe-zsh status` shows both versions and a warning only while the builds differ, and control characters as text. `--runtime start` replaces an idle runtime of another build, and exits 1 if that one is evaluating, also if the call began after `start` had looked; that call ends normally. The same holds after a file was added to the directory of the code. The warning also comes if the client was only touched, and for a directory with `=` or a line feed in its name. The last two lines of the status are those of 0.1.0-rc.1, and its plugin can read the answer of the new runtime. |
 | W18 | With a warm runtime, call `exit` in a subshell, a command or process substitution, a function's subshell, a background job, a coprocess, a forked part of a pipeline and a child `zsh`. Then end the shell itself: `exit` in a function, a trap or the last part of a pipeline, end of input, `logout` after `exec zsh` | After each subshell the same VM serves the next call. Each real exit stops the VM through the exit hook; VM, socket and lock file are gone. `exec zsh` keeps the VM. |
 | W13 | Repeat the history, recall, replay, refusal and quoting cases with a live VM | As in sections B, H and N. |
 | W14 | Load the plugin with an inherited session, without a usable session, with unusual base directories, and after `exec zsh` | The export rules and the off reasons of SPEC section 6. Loading writes no file. |
@@ -246,6 +246,17 @@ directory that nobody else can have. The runs on that tree, before this record:
 - Linux arm64 in a container, with 1.18.4 / OTP 26 and with 1.20.4 / OTP 29: the tests of the
   build, client, runtime and installation, 236 passed and 1 skipped with each, and of the Zsh suite
   `W*` and `X_status*`, 42 passed, 0 failed, 0 skipped with each.
+
+Later that day client and launchers were made to find the same code through every link, and the
+status to say what helps if there is none. The runs on that tree, before this record:
+
+- the same macOS: `make ci` with ExUnit 632 passed, Zsh suite 272 passed, 0 failed, 0 skipped,
+  smoke passed; `make test-client-sanitize` 53 passed; `EXPIPE_NATIVE=0 make test` with ExUnit
+  544 passed, 88 not applicable, Zsh suite 233 passed, 0 failed, 0 skipped (39 not applicable).
+  `W24*`, `X_status*` and `X_unload*` also with `/bin/zsh` 5.9: 14 passed.
+- Linux arm64 in a container, with 1.18.4 / OTP 26 and with 1.20.4 / OTP 29: the tests of the
+  build, launchers, client, runtime and installation, 300 passed and 1 skipped with each, and of the
+  Zsh suite `W*` and `X_status*`, 44 passed, 0 failed, 0 skipped with each.
 
 Not run on any of these trees: the complete Linux suite, x86_64, the complete compatibility suite and
 GitHub Actions. An upgrade by Homebrew and the hard links of Nix were imitated with
@@ -659,7 +670,7 @@ each of these runs.
 | W21 | runtime.zsh: W21_real_unload_during_a_start, W21_real_unload_before_the_start_has_begun, W21_real_reload_during_a_start, W21_real_load_and_unload_cycles, W21_real_shell_ends_during_a_start · runtime_stop: W21 (12 tests) | pass | pass |
 | W22 | runtime_slow_reader: W22 (6 tests) | pass | pass |
 | W23 | runtime_cleanup: W23 (30 tests) | pass | pass |
-| W24 | runtime_build: W24 (23 tests) · runtime: W24 U ends an idle runtime only, in any version · client: W24 (3 tests) · install: W24 make build leaves an unchanged native client alone · editor: X_status_shows_control_characters, X_status_ends_as_in_rc1, X_status_version_is_that_of_the_code_that_runs · runtime.zsh: W24_real_another_build_is_selected, W24_real_status_compares_as_a_call_does, W24_real_plugin_of_rc1_reads_the_status, W24_real_other_shells_keep_their_runtime | pass, [run of 2026-12-31](#another-build-is-selected-2026-12-31) | pass, [selection](#another-build-is-selected-2026-12-31) |
+| W24 | runtime_build: W24 (28 tests) · runtime: W24 U ends an idle runtime only, in any version · client: W24 (3 tests) · install: W24 make build leaves an unchanged native client alone · editor: X_status_shows_control_characters, X_status_ends_as_in_rc1, X_status_version_is_that_of_the_code_that_runs · runtime.zsh: W24_real_another_build_is_selected, W24_real_status_compares_as_a_call_does, W24_real_plugin_of_rc1_reads_the_status, W24_real_other_shells_keep_their_runtime, W24_real_the_directory_bin_is_a_link, W24_real_status_if_the_launchers_disagree | pass, [run of 2026-12-31](#another-build-is-selected-2026-12-31) | pass, [selection](#another-build-is-selected-2026-12-31) |
 | W18 | runtime.zsh: W18_real_exit_in_a_subshell_keeps_the_runtime, W18_real_every_real_exit_stops_the_runtime | pass | pass |
 | W13 | runtime.zsh: W13_real_history_and_editor | pass | pass |
 | W14 | runtime.zsh: W14_real_session_export · client: the conditions that rule the runtime out | pass | pass |
@@ -1182,18 +1193,25 @@ The median of the paired differences, after minus before with the mean of both c
 small but not zero, and p95 shows none. Not measured on Linux.
 
 *2027-01-02, with the directory of the code in the id.* The client now also looks for the code as
-the launchers do, which is 11 more looks at files. Paired against the build before, which had the id
-of 2026-12-31: 3,000 calls of each in turn, each with its own copy and warm runtime, otherwise as
-above, load average about 6.
+the launchers do. Three builds were called in random order, 3,000 calls of each per layout, each
+with its own copy and warm runtime, otherwise as above, load average 6 to 10: the one before, with
+the id of 2026-12-31; the first version of the new id; and the present one, which looks at fewer
+files. The number of looks at files is from reading the code for macOS. The differences are
+paired, against the build before, with the median and its 95 % interval.
 
-| Copies | Median before | Median after | Paired difference, median and 95 % interval |
-| --- | --- | --- | --- |
-| twice the build before | 2.869 ms | 2.864 ms | -0.5 µs (-7.6 to 6.1) |
-| installation | 2.766 ms | 2.791 ms | +24.8 µs (17.6 to 31.6) |
-| checkout | 2.806 ms | 2.841 ms | +34.0 µs (27.7 to 40.0) |
-| installation, called through a link to the client | 2.739 ms | 2.782 ms | +43.9 µs (37.0 to 50.3) |
+| | Before | Before, second copy | First version | Present version |
+| --- | --- | --- | --- | --- |
+| looks at files, installation or checkout | 1 | 1 | 12 | 8 |
+| the same through a link to the client | 1 | 1 | 12 and `realpath` | 10 |
+| installation, median | 3.704 ms | 3.708 ms | 3.740 ms | 3.743 ms |
+| difference | | +3.5 µs (-11.8 to 12.3) | +38.0 µs (24.4 to 47.8) | +39.0 µs (24.0 to 52.3) |
+| checkout, median | 3.658 ms | 3.657 ms | 3.704 ms | 3.693 ms |
+| difference | | +4.3 µs (-9.6 to 13.4) | +42.8 µs (28.2 to 56.7) | +38.9 µs (25.8 to 53.1) |
+| through a link to the client, median | 3.557 ms | 3.554 ms | 3.612 ms | 3.581 ms |
+| difference | | -5.8 µs (-16.7 to 6.5) | +49.6 µs (35.2 to 59.6) | +29.1 µs (14.4 to 40.6) |
 
-That is 0.9 to 1.6 % of a warm call; p95 shows no clear difference. Not measured on Linux.
+The cost is 0.8 to 1.1 % of a warm call. Fewer looks show only for calls through a link; in the
+other two layouts the two versions cannot be told apart. Not measured on Linux.
 
 #### Cost of the release candidate (2026-12-29)
 

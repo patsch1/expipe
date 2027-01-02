@@ -11,6 +11,7 @@ defmodule Expipe.RuntimeBuildTest do
   @moduletag timeout: 180_000
 
   @other "9.9.9"
+  @compiled "_build/prod/lib/expipe/ebin"
   # Which build evaluates, with the input, and a trace of every evaluation.
   @where ~S"""
   then(fn input ->
@@ -70,7 +71,21 @@ defmodule Expipe.RuntimeBuildTest do
     )
   end
 
-  defp beam(prefix), do: Path.join(prefix, "lib/expipe/ebin/Elixir.Expipe.CLI.beam")
+  # The layout of a git checkout.
+  defp checkout(dir) do
+    File.mkdir_p!(Path.join(dir, "bin"))
+    File.cp!(ProcessCase.launcher(), Path.join(dir, "bin/expipe"))
+    File.cp_r!(Path.join(ProcessCase.root(), "libexec"), Path.join(dir, "libexec"))
+    File.mkdir_p!(Path.join(dir, @compiled))
+    File.cp_r!(ProcessCase.ebin(), Path.join(dir, @compiled))
+    dir
+  end
+
+  defp beam(prefix) do
+    compiled = Path.join(prefix, @compiled)
+    ebin = if File.dir?(compiled), do: compiled, else: Path.join(prefix, "lib/expipe/ebin")
+    Path.join(ebin, "Elixir.Expipe.CLI.beam")
+  end
 
   # `$A` and `$B` are two clients.
   defp sh(c, script, builds, env \\ []) do
@@ -90,10 +105,10 @@ defmodule Expipe.RuntimeBuildTest do
   end
 
   # From a warm runtime of `old` to one of `new`.
-  defp switch(c, old, new) do
+  defp switch(c, old, new, env \\ []) do
     assert %{"os_pid" => pid, "ebin" => ebin} = status(c.socket)
     assert ebin == Path.dirname(beam(old))
-    log = [{"EXPIPE_DEBUG", "1"}]
+    log = [{"EXPIPE_DEBUG", "1"} | env]
     assert through(c, new, log) == %{answer(new) | err: @refused}
     # Neither the socket nor the lock file is in the way of the next call.
     assert File.ls!(c.dir) == []
@@ -157,6 +172,134 @@ defmodule Expipe.RuntimeBuildTest do
     switch(c, b, a)
   end
 
+  # Two checkouts, each with an `ebin` that leads to the same directory. The launchers
+  # take a directory only if the module that they need is in it, so this one, which has
+  # FILES, may be of no use. Gives the environment that selects the code of each.
+  defp beside_a_useless_directory(d, how, files) do
+    useless = Path.join(d, "useless")
+    File.mkdir_p!(useless)
+    for file <- files, do: File.cp!(Path.join(ProcessCase.ebin(), file), Path.join(useless, file))
+
+    [a, b] =
+      for name <- ~w(a b) do
+        dir = checkout(Path.join(d, name))
+        File.ln_s!(useless, Path.join(dir, "ebin"))
+        dir
+      end
+
+    if how == :one_client do
+      File.rm!(Path.join(b, "bin/expipe"))
+      File.ln!(Path.join(a, "bin/expipe"), Path.join(b, "bin/expipe"))
+    end
+
+    for dir <- [a, b] do
+      env = if how == :libexec, do: [{"EXPIPE_LIBEXEC", Path.join(dir, "libexec")}], else: []
+      {dir, env}
+    end
+  end
+
+  for how <- [:libexec, :one_client] do
+    test "W24 a directory that the launchers do not use says nothing about the build: #{how}",
+         %{tmp_dir: d} = c do
+      [{a, env_a}, {b, env_b}] =
+        beside_a_useless_directory(d, unquote(how), ["Elixir.Expipe.Input.beam"])
+
+      assert through(c, a, env_a) == answer(a)
+      assert runs(c) == 1
+      switch(c, a, b, env_b)
+      switch(c, b, a, env_a)
+    end
+  end
+
+  # `expipe --version` and the expression come from one build, also if only the code
+  # differs and the client is the same.
+  test "W24 the same client, and its launchers lead to other code", %{tmp_dir: d} = c do
+    old = build(Path.join(d, "old"))
+    new = other_version(Path.join(d, "new"))
+    print = fn prefix -> sh(c, ~S("$A" --version </dev/null), A: prefix).out end
+
+    # An installation whose lib/expipe is a link to one of several versions.
+    linked = Path.join(d, "linked")
+    File.mkdir_p!(Path.join(linked, "bin"))
+    File.mkdir_p!(Path.join(linked, "lib"))
+    File.cp!(ProcessCase.launcher(), Path.join(linked, "bin/expipe"))
+
+    # A checkout in which `ebin` appears, which goes before the compiled code.
+    tree = checkout(Path.join(d, "tree"))
+
+    for {prefix, link, first, target, second} <- [
+          {linked, "lib/expipe", Path.join(old, "lib/expipe"), Path.join(new, "lib/expipe"), new},
+          {tree, "ebin", nil, Path.join(new, "lib/expipe/ebin"), new}
+        ] do
+      link = Path.join(prefix, link)
+      if first, do: File.ln_s!(first, link)
+      before = if first, do: answer(old), else: answer(tree)
+      for _ <- 1..2, do: assert(through(c, prefix) == before)
+      assert print.(prefix) == "expipe #{Expipe.CLI.version()}\n"
+      assert %{"requests" => "3", "os_pid" => pid} = status(c.socket)
+      if first, do: File.rm!(link)
+      File.ln_s!(target, link)
+      assert through(c, prefix, [{"EXPIPE_DEBUG", "1"}]) == %{answer(second) | err: @refused}
+      assert gone?(pid)
+      for _ <- 1..2, do: assert(through(c, prefix) == answer(second))
+      assert print.(prefix) == "expipe #{@other}\n"
+      assert %{"requests" => "3", "version" => @other} = status(c.socket)
+      assert runs(c) == 5
+      assert sh(c, ~S("$A" --runtime stop), A: prefix).status == 0
+    end
+  end
+
+  test "W24 no directory with the code: the runtime is left alone", %{tmp_dir: d} = c do
+    a = build(Path.join(d, "a"))
+    assert through(c, a) == answer(a)
+    %{"os_pid" => pid} = status(c.socket)
+    missing = [{"EXPIPE_EBIN", Path.join(d, "missing")}]
+    assert %{status: 127, out: "", err: err} = through(c, a, missing)
+    assert err =~ "compiled code not found in #{Path.join(d, "missing")}"
+    assert %{status: 1, out: ""} = sh(c, ~S("$A" --runtime start), [A: a], missing)
+    assert through(c, a) == answer(a)
+    assert %{"os_pid" => ^pid, "requests" => "2"} = status(c.socket)
+  end
+
+  # Each launcher looks for its own module. If that leads them to different directories,
+  # there is no one build that a warm and a one-shot call would both use.
+  test "W24 launchers that disagree: every call runs one-shot", %{tmp_dir: d} = c do
+    reason = "the launchers do not lead to one build of expipe"
+    good = build(Path.join(d, "good"))
+
+    for {module, i} <- Enum.with_index(["Elixir.Expipe.Runtime.beam", "Elixir.Expipe.CLI.beam"]) do
+      dir = checkout(Path.join(d, "c#{i}"))
+      # Complete but for the module of the other launcher.
+      File.cp_r!(ProcessCase.ebin(), Path.join(dir, "ebin"))
+      File.rm!(Path.join([dir, "ebin", module]))
+      oneshot = if i == 0, do: Path.join(dir, "ebin/Elixir.Expipe.CLI.beam"), else: beam(dir)
+      result = %{status: 0, out: "in #{oneshot}\n", err: "expipe: one-shot: #{reason}\n"}
+
+      # Also if a runtime is there, which it leaves alone.
+      assert through(c, good) == answer(good)
+      %{"os_pid" => pid} = status(c.socket)
+      for _ <- 1..2, do: assert(through(c, dir, [{"EXPIPE_DEBUG", "1"}]) == result)
+      assert %{out: out, status: 0} = sh(c, ~S("$A" --runtime status), A: dir)
+      assert out =~ "\nrefuses=build\n"
+
+      failed = %{
+        status: 1,
+        out: "",
+        err: "expipe: cannot start the resident runtime: #{reason}\n"
+      }
+
+      assert sh(c, ~S("$A" --runtime start), A: dir) == failed
+      assert %{"os_pid" => ^pid, "requests" => "1"} = status(c.socket)
+      assert sh(c, ~S("$A" --runtime stop), A: dir).status == 0
+
+      # And without one none is started.
+      assert through(c, dir, [{"EXPIPE_DEBUG", "1"}]) == result
+      assert sh(c, ~S("$A" --runtime start), A: dir) == failed
+      assert File.ls!(c.dir) == []
+      assert runs(c) == 4
+    end
+  end
+
   test "W24 one build under several names keeps its runtime", %{tmp_dir: d} = c do
     a = build(Path.join(d, "a"))
     File.ln_s!(a, Path.join(d, "link"))
@@ -190,7 +333,11 @@ defmodule Expipe.RuntimeBuildTest do
 
   test "W24 the refused call leaves its input to the next program", %{tmp_dir: d} = c do
     [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
-    File.write!(Path.join(d, "in"), "data")
+    leaves_input(c, a, b)
+  end
+
+  defp leaves_input(c, a, b) do
+    File.write!(Path.join(c.tmp_dir, "in"), "data")
     script = ~S({ "$B" --help >/dev/null; echo "$?"; cat; } <in)
 
     for {old, new} <- [{a, b}, {b, a}] do
@@ -241,6 +388,14 @@ defmodule Expipe.RuntimeBuildTest do
   test "W24 a runtime of another build finishes its request, however long", %{tmp_dir: d} = c do
     [a, b] = for name <- ~w(a b), do: build(Path.join(d, name))
     keeps_running(c, a, b, @refused)
+  end
+
+  # Two checkouts that differ only in the code which their launchers find.
+  test "W24 so does one whose client and useless directory are those of the other build",
+       %{tmp_dir: d} = c do
+    [{a, []}, {b, []}] = beside_a_useless_directory(d, :one_client, [])
+    keeps_running(c, a, b, @refused)
+    leaves_input(c, a, b)
   end
 
   test "W24 so does one of another protocol version", %{tmp_dir: d} = c do

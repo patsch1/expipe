@@ -80,14 +80,16 @@ defmodule Expipe.ClientTest do
 
       assert_received {:request, request}
       assert request.version == 3
-      # EXPIPE_EBIN names the directory of the compiled code: device, inode and the
-      # status change time in seconds and nanoseconds.
-      stat = File.stat!(Expipe.ProcessCase.ebin(), time: :posix)
+      # The file of the client: device, inode and the status change time in seconds and
+      # nanoseconds. Then the directory of the compiled code, here that of EXPIPE_EBIN.
+      own = File.stat!(ctx.client, time: :posix)
+      code = File.stat!(Expipe.ProcessCase.ebin())
 
-      assert [device, inode, seconds, _nanoseconds] =
+      assert [device, inode, seconds, _nanoseconds | rest] =
                request.build |> String.split("-") |> Enum.map(&String.to_integer(&1, 16))
 
-      assert {device, inode, seconds} == {stat.major_device, stat.inode, stat.ctime}
+      assert {device, inode, seconds} == {own.major_device, own.inode, own.ctime}
+      assert rest == [code.major_device, code.inode]
 
       assert request.cwd == File.cd!(Path.join(ctx.dir, "work"), &File.cwd!/0)
       assert request.args == args
@@ -118,13 +120,21 @@ defmodule Expipe.ClientTest do
         reply(s, <<"X", 0>>)
       end)
 
-      client = Path.join(ctx.dir, "expipe")
+      client = Path.join(ctx.dir, "bin/expipe")
+      File.mkdir!(Path.dirname(client))
       File.cp!(ctx.client, client)
-      File.ln_s!(client, Path.join(ctx.dir, "link"))
+      File.ln_s!(client, Path.join(ctx.dir, "bin/link"))
+      # Its code is beside the launchers in `libexec`.
+      File.ln_s!(Expipe.ProcessCase.ebin(), Path.join(ctx.dir, "ebin"))
       number = fn -> File.stat!(client).inode end
 
       build = fn name ->
-        env = [{"C", Path.join(ctx.dir, name)}, {"EXPIPE_EBIN", nil}, {"EXPIPE_LIBEXEC", nil}]
+        env = [
+          {"C", Path.join([ctx.dir, "bin", name])},
+          {"EXPIPE_EBIN", nil},
+          {"EXPIPE_LIBEXEC", nil}
+        ]
+
         assert run(ctx, ~S("$C" x), [], env: env) == %{status: 0, out: "", err: ""}
         assert_received {:build, build}
         build
@@ -136,6 +146,135 @@ defmodule Expipe.ClientTest do
       File.chmod!(client, 0o700)
       assert number.() == before
       refute build.("expipe") == first
+    end
+
+    # The client works out by itself which directory the two launchers would take. Here
+    # the real launchers say it, through an `elixir` that only prints where it was started.
+    test "W24 the build names the code that the launchers run", ctx do
+      runtime(ctx, fn s ->
+        build = request(s).build
+        reply(s, "A")
+        reply(s, ["O", build, "\n"])
+        reply(s, <<"X", 0>>)
+      end)
+
+      tools = Path.join(ctx.dir, "tools")
+      File.mkdir!(tools)
+      File.write!(Path.join(tools, "elixir"), "#!/bin/sh\necho \"code $(pwd -P)\"\n")
+      File.chmod!(Path.join(tools, "elixir"), 0o755)
+
+      for name <- ~w(expipe-runtime expipe-oneshot),
+          do: File.cp!(Path.join([root(), "libexec", name]), Path.join(tools, name))
+
+      both = ~w(Runtime CLI)
+      ebins = [nil, [], ["Runtime"], ["CLI"], both, :dangling, :closed, :directories]
+      ways = [:installed, :absolute, :relative, :linked_launchers, :linked_directory]
+
+      # Every state of the two directories, each in two of the ways to get there.
+      states = for ebin <- ebins, built <- [nil, [], ["CLI"], both], do: {ebin, built}
+
+      cases =
+        for {{ebin, built}, i} <- Enum.with_index(states),
+            way <- [:beside, Enum.at(ways, rem(i, length(ways)))],
+            do: {ebin, built, way}
+
+      kinds =
+        for {{ebin, built, way} = layout, i} <- Enum.with_index(cases) do
+          dir = Path.join(ctx.dir, "l#{i}")
+          base = if way == :installed, do: Path.join(dir, "lib/expipe"), else: dir
+          for sub <- [Path.join(dir, "bin"), Path.join(base, "libexec")], do: File.mkdir_p!(sub)
+          # Links, because macOS examines every new program when it is first started.
+          File.ln!(ctx.client, Path.join(dir, "bin/expipe"))
+
+          for name <- ~w(expipe-runtime expipe-oneshot),
+              do: File.ln!(Path.join(tools, name), Path.join([base, "libexec", name]))
+
+          code(Path.join(base, "ebin"), ebin)
+          code(Path.join(base, "_build/prod/lib/expipe/ebin"), built)
+          if rem(i, 2) == 0, do: File.write!(Path.join(base, "mix.exs"), "")
+
+          libexec =
+            case way do
+              way when way in [:beside, :installed] ->
+                nil
+
+              :absolute ->
+                Path.join(base, "libexec")
+
+              :relative ->
+                "../l#{i}/libexec"
+
+              :linked_launchers ->
+                File.mkdir!(Path.join(dir, "links"))
+
+                for name <- ~w(expipe-runtime expipe-oneshot),
+                    do: File.ln_s!("../libexec/#{name}", Path.join([dir, "links", name]))
+
+                Path.join(dir, "links")
+
+              :linked_directory ->
+                File.ln_s!("../l#{i}/libexec", Path.join(dir, "link"))
+                Path.join(dir, "link")
+            end
+
+          env = [
+            {"C", Path.join(dir, "bin/expipe")},
+            {"R", libexec || Path.join(base, "libexec")},
+            {"PATH", tools <> ":" <> System.get_env("PATH")},
+            {"EXPIPE_LIBEXEC", libexec},
+            {"EXPIPE_EBIN", nil}
+          ]
+
+          script = ~S"""
+          for call in '"$R/expipe-runtime" start /nowhere' '"$R/expipe-oneshot" x' '"$C" x'; do
+            eval "$call" </dev/null 2>/dev/null
+            echo "status $?"
+          done
+          """
+
+          %{out: out} = run(ctx, script, [], env: env)
+
+          [warm, cold, call] =
+            Regex.scan(~r/((?:code|[0-9a-f]+-).*\n)?status (\d+)\n/, out, capture: :all_but_first)
+
+          File.chmod(Path.join(base, "ebin"), 0o700)
+
+          case {warm, cold} do
+            {["code " <> path, "0"], ^warm} ->
+              stat = path |> String.trim_trailing("\n") |> File.stat!()
+              assert [build, "0"] = call
+              numbers = build |> String.trim() |> String.split("-") |> Enum.drop(4)
+              numbers = for n <- numbers, do: String.to_integer(n, 16)
+              assert {layout, numbers} == {layout, [stat.major_device, stat.inode]}
+              :warm
+
+            _ ->
+              assert {layout, call} == {layout, cold}
+              if match?({[_, "0"], [_, "0"]}, {warm, cold}), do: :differ, else: :fails
+          end
+        end
+
+      assert kinds |> Enum.uniq() |> Enum.sort() == [:differ, :fails, :warm]
+    end
+
+    defp code(_dir, nil), do: :ok
+    defp code(dir, :dangling), do: File.ln_s!("nowhere", dir)
+
+    defp code(dir, :closed) do
+      code(dir, ~w(Runtime CLI))
+      File.chmod!(dir, 0)
+    end
+
+    defp code(dir, :directories),
+      do:
+        for(
+          name <- ~w(Runtime CLI),
+          do: File.mkdir_p!(Path.join(dir, "Elixir.Expipe.#{name}.beam"))
+        )
+
+    defp code(dir, modules) do
+      File.mkdir_p!(dir)
+      for name <- modules, do: File.write!(Path.join(dir, "Elixir.Expipe.#{name}.beam"), "")
     end
 
     test "passes the exit status through", ctx do
@@ -440,7 +579,7 @@ defmodule Expipe.ClientTest do
       assert %{status: 0, out: "one-shot [" <> _, err: err} =
                run(
                  ctx,
-                 ~S(env -i PATH="$PATH" C="$C" COUNT="$COUNT" EXPIPE_SOCKET="$EXPIPE_SOCKET" \
+                 ~S(env -i PATH="$PATH" C="$C" COUNT="$COUNT" EXPIPE_SOCKET="$EXPIPE_SOCKET" EXPIPE_EBIN="$EXPIPE_EBIN" \
                      EXPIPE_LIBEXEC="$EXPIPE_LIBEXEC" EXPIPE_DEBUG=1 "$C" "$1" </dev/null),
                  [big],
                  opts
@@ -452,7 +591,7 @@ defmodule Expipe.ClientTest do
       assert %{status: 0, out: "abc", err: ""} =
                run(
                  ctx,
-                 ~S(printf abc | env -i PATH="$PATH" EXPIPE_SOCKET="$EXPIPE_SOCKET" "$C" "$1"),
+                 ~S(printf abc | env -i PATH="$PATH" EXPIPE_SOCKET="$EXPIPE_SOCKET" EXPIPE_EBIN="$EXPIPE_EBIN" "$C" "$1"),
                  [String.duplicate("x", 7000)],
                  opts
                )
@@ -1315,6 +1454,8 @@ defmodule Expipe.ClientTest do
       {"C", ctx.client},
       {"COUNT", Path.join(ctx.dir, "count")},
       {"EXPIPE_LIBEXEC", Path.join(ctx.dir, "libexec")},
+      # These launchers have no compiled code beside them.
+      {"EXPIPE_EBIN", Expipe.ProcessCase.ebin()},
       {"EXPIPE_SOCKET", ctx.socket}
     ]
   end

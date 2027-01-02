@@ -682,7 +682,8 @@ version of the protocol had to change for that, which is also what makes 0.1.0-r
 builds notice each other, in both directions.
 
 - *What a build is.* The file of the native client, by device, inode and the time of its last
-  status change: each installation and each checkout has its own. The version number is the same
+  status change, and the directory with the compiled code that its launchers would run, by device
+  and inode: each installation and each checkout has its own. The version number is the same
   in two checkouts or in two states of one. A path would need the same normalization on both
   sides; what `stat` says is the same through every symbolic link. The inode alone is not enough,
   because a file system can use it again once the old client is deleted. The modification time
@@ -691,16 +692,21 @@ builds notice each other, in both directions.
   the same code, so the two cannot differ for one build because Erlang or the launcher writes
   a path or a number in another way. Such a difference would make every call slow. If only the
   compiled code changes, the look at the directories, above, covers that.
-- *Why not the directory with the compiled code,* which is what counts? To find it, the client
-  has to resolve its own path and that of the launcher, which it otherwise does only for a
-  one-shot call or a start. In a first version that cost a warm call more than the one `stat`. The
-  client does so only if its file has several hard links, because a package manager can join
-  equal files of two builds that way, and if variables for tests select other code.
+- *Why both.* The code is what counts, and one client can lead to other code: if two builds share
+  its file by hard links, if a variable selects other launchers, if `lib/expipe` is a link that
+  now leads elsewhere, or if an `ebin` appears in a checkout. The client alone is not enough, and a
+  rule for only some of these cases had gaps. The client's file stays part of the id because a new
+  client is a new build. No time is needed for the directory: the runtime keeps it open, so its
+  inode cannot be used again meanwhile, and the runtime sees itself what changes in it.
+- *Same search as the launchers.* A directory counts only if it has the module that a launcher
+  needs; one that merely exists, such as an empty `ebin`, once gave two checkouts the same id. The
+  search is written twice, in C and in `sh`, and a test compares them in many layouts. Starting
+  a shell to ask the launchers would cost more than a warm call. If the launchers disagree,
+  there is no build that could be named, and every call runs one-shot. The search costs a warm
+  call about ten looks at files ([measured](ACCEPTANCE.md#cost-of-the-build-id-w24-2026-12-31)).
 - *Who compares.* The process that would evaluate, in the step in which it gives away its slot.
   So there is no moment between the check and the call, no file that can be out of date, and
-  no additional connection. A warm call costs the client one system call more
-  ([measured](ACCEPTANCE.md#cost-of-the-build-id-w24-2026-12-31)); no VM is started to ask for a
-  version.
+  no additional connection, and no VM is started to ask for a version.
 - *A running request.* A runtime that is told to stop finishes its request, but not one that
   has blocked the file server for 3 seconds, because nobody could reach that VM later. Another
   build being selected is no reason to end a request, so a busy runtime only refuses.

@@ -83,7 +83,7 @@ enum {
     START_MAX_S = 3600,
     COOLDOWN_S = 60,      /* after a failed start, calls do not try again */
     START_ID = 64,        /* room for the id of a start */
-    BUILD_ID = 80,        /* room for the id of a build */
+    BUILD_ID = 112,       /* room for the id of a build */
     START_TRIES = 3,      /* of `--runtime start`, if others start theirs */
     RETRY_MS = 2,         /* between two connection attempts */
     STALE_TRIES = 5,      /* refused connections before a socket is stale */
@@ -196,25 +196,36 @@ static void put_magic(unsigned char *to)
 
 /* ---- the launchers ---- */
 
-/* Real path of the running executable. */
-static bool executable_path(const char *argv0, char out[PATH_MAX])
+/* A path of its file that is no link, so that what lies beside it is found. The
+ * directories in it can be links: the system follows them before a "..". */
+static char executable[PATH_MAX];
+
+static bool find_executable(const char *argv0)
 {
     const char *path, *end;
     char candidate[PATH_MAX];
 #if defined(__APPLE__)
     char raw[PATH_MAX];
     uint32_t size = sizeof raw;
+    struct stat st;
 
-    if (_NSGetExecutablePath(raw, &size) == 0 && realpath(raw, out) != NULL)
-        return true;
+    if (_NSGetExecutablePath(raw, &size) == 0 && lstat(raw, &st) == 0) {
+        /* realpath takes as long as seven calls of lstat. */
+        if (!S_ISLNK(st.st_mode) && strchr(raw, '/') != NULL) {
+            memcpy(executable, raw, sizeof raw);
+            return true;
+        }
+        if (realpath(raw, executable) != NULL)
+            return true;
+    }
 #elif defined(__linux__)
-    if (realpath("/proc/self/exe", out) != NULL)
+    if (realpath("/proc/self/exe", executable) != NULL)
         return true;
 #endif
     if (argv0 == NULL || argv0[0] == '\0')
         return false;
     if (strchr(argv0, '/') != NULL)
-        return realpath(argv0, out) != NULL;
+        return realpath(argv0, executable) != NULL;
     for (path = getenv("PATH"); path != NULL; path = *end ? end + 1 : NULL) {
         int length, n;
 
@@ -226,9 +237,28 @@ static bool executable_path(const char *argv0, char out[PATH_MAX])
                      length ? length : 1, length ? path : ".", argv0);
         if (n > 0 && (size_t)n < sizeof candidate &&
             access(candidate, X_OK) == 0)
-            return realpath(candidate, out) != NULL;
+            return realpath(candidate, executable) != NULL;
     }
     return false;
+}
+
+/* Sets EXECUTABLE, once. */
+static bool executable_path(const char *argv0)
+{
+    static bool known;
+
+    if (!known)
+        known = find_executable(argv0);
+    return known;
+}
+
+/* access(2) alone takes three times as long as stat on macOS. */
+static bool can_run(const char *path)
+{
+    struct stat st;
+
+    return stat(path, &st) == 0 &&
+           ((st.st_mode & 0111) == 0111 || access(path, X_OK) == 0);
 }
 
 /* Path of the launcher NAME: $EXPIPE_LIBEXEC, checkout, installed layout. */
@@ -238,101 +268,123 @@ static bool find_launcher(const char *argv0, const char *name,
     static const char *const places[] = { "../libexec",
                                           "../lib/expipe/libexec" };
     const char *override = getenv("EXPIPE_LIBEXEC");
-    char self[PATH_MAX];
-    char *slash;
+    const char *slash;
     size_t i;
     int n;
 
     if (override != NULL && override[0] != '\0') {
         n = snprintf(out, PATH_MAX, "%s/%s", override, name);
-        return n > 0 && n < PATH_MAX && access(out, X_OK) == 0;
+        return n > 0 && n < PATH_MAX && can_run(out);
     }
-    if (!executable_path(argv0, self))
+    if (!executable_path(argv0))
         return false;
-    slash = strrchr(self, '/');
+    slash = strrchr(executable, '/');
     if (slash == NULL)
         return false;
-    *slash = '\0';
     for (i = 0; i < sizeof places / sizeof places[0]; i++) {
-        n = snprintf(out, PATH_MAX, "%s/%s/%s", self, places[i], name);
-        if (n > 0 && n < PATH_MAX && access(out, X_OK) == 0)
+        n = snprintf(out, PATH_MAX, "%.*s/%s/%s",
+                     (int)(slash - executable), executable, places[i], name);
+        if (n > 0 && n < PATH_MAX && can_run(out))
             return true;
     }
     return false;
 }
 
-/* The file of the running executable, without resolving its path. */
-static bool executable_stat(struct stat *st)
+/* The file of the running executable. */
+static bool executable_stat(const char *argv0, struct stat *st)
 {
-#if defined(__APPLE__)
-    char raw[PATH_MAX];
-    uint32_t size = sizeof raw;
-
-    return _NSGetExecutablePath(raw, &size) == 0 && stat(raw, st) == 0;
-#elif defined(__linux__)
-    return stat("/proc/self/exe", st) == 0;
-#else
-    (void)st;
-    return false;
+#if defined(__linux__)
+    /* Also if the file has been replaced since. */
+    if (stat("/proc/self/exe", st) == 0)
+        return true;
 #endif
+    return executable_path(argv0) && stat(executable, st) == 0;
 }
 
-static bool is_set(const char *name)
+/* The directory with the compiled code that LAUNCHER runs: the first of two
+ * that has its MODULE. This must stay in step with the scripts in libexec.
+ * They resolve links of their own file, and then take the parent of the real
+ * directory, which is what the system makes of "..". */
+static bool code_directory(const char *launcher, const char *module,
+                           struct stat *dir)
 {
-    const char *value = getenv(name);
-
-    return value != NULL && value[0] != '\0';
-}
-
-/* Which build of expipe this client belongs to: device, inode and status
- * change time of its own file, which every build has for itself and which are
- * the same through every symlink. The time is there because the number of a
- * deleted file is given to a new one; unlike the modification time it cannot
- * be set. This is part of each call, so it is one stat. Two cases need more:
- * a file with several hard links, because a package manager may have joined
- * equal clients of two builds, and variables that select other code. Then it
- * is the directory with the compiled code that the launchers would run, or
- * the launchers' own if there is none. New code beside the same client is
- * noticed by the runtime itself. The empty id is that of no runtime. */
-static const char *build_id(const char *argv0)
-{
-    static const char *const places[] = { "/../ebin",
-                                          "/../_build/prod/lib/expipe/ebin",
-                                          "" };
-    static char id[BUILD_ID];
-    char launcher[PATH_MAX], libexec[PATH_MAX], dir[PATH_MAX];
+    static const char *const places[] = { "../ebin",
+                                          "../_build/prod/lib/expipe/ebin" };
+    char real[PATH_MAX], path[PATH_MAX];
     struct stat st;
-    const struct timespec *changed;
-    bool found = false;
     size_t i;
-    int n;
+    int length, n;
 
-    if (is_set("EXPIPE_EBIN")) {
-        found = stat(getenv("EXPIPE_EBIN"), &st) == 0;
-    } else if (!is_set("EXPIPE_LIBEXEC") && executable_stat(&st) &&
-               st.st_nlink == 1) {
-        found = true;
-    } else if (find_launcher(argv0, "expipe-runtime", launcher) &&
-               realpath(launcher, libexec) != NULL) {
-        *strrchr(libexec, '/') = '\0';
-        for (i = 0; !found && i < sizeof places / sizeof places[0]; i++) {
-            n = snprintf(dir, sizeof dir, "%s%s", libexec, places[i]);
-            found = n > 0 && (size_t)n < sizeof dir && stat(dir, &st) == 0;
+    if (lstat(launcher, &st) != 0)
+        return false;
+    if (S_ISLNK(st.st_mode)) {
+        if (realpath(launcher, real) == NULL)
+            return false;
+        launcher = real;
+    }
+    length = (int)(strrchr(launcher, '/') - launcher);
+    for (i = 0; i < sizeof places / sizeof places[0]; i++) {
+        n = snprintf(path, sizeof path, "%.*s/%s/%s", length, launcher,
+                     places[i], module);
+        if (n > 0 && (size_t)n < sizeof path && stat(path, &st) == 0 &&
+            S_ISREG(st.st_mode)) {
+            *strrchr(path, '/') = '\0';
+            return stat(path, dir) == 0;
         }
     }
+    return false;
+}
+
+/* Which build of expipe this client belongs to, in two parts.
+ *
+ * Its own file, by device, inode and status change time. Every build has one
+ * for itself, and it is the same through every symlink. The time is there
+ * because the number of a deleted file is given to a new one; unlike the
+ * modification time it cannot be set.
+ *
+ * The directory with the compiled code that the launchers would run, by
+ * device and inode, because the same client can lead to other code: through
+ * variables, a link that was changed, or as one file with several hard links.
+ * A runtime keeps its directory open, so the number is not given to another
+ * one while it lives, and notices by itself what changes in there.
+ *
+ * Empty, and the reason in WHY, if there is no such directory or each of the
+ * two launchers has another one. Then no runtime can be the right one. */
+static const char *build_id(const char *argv0)
+{
+    static char id[BUILD_ID];
+    const char *ebin = getenv("EXPIPE_EBIN");
+    char launcher[PATH_MAX];
+    struct stat own, code, oneshot;
+    const struct timespec *changed;
+    bool found;
+
     id[0] = '\0';
-    if (!found)
+    /* The launchers take this one in any case. */
+    if (ebin != NULL && ebin[0] != '\0')
+        found = stat(ebin, &code) == 0;
+    else
+        found = find_launcher(argv0, "expipe-runtime", launcher) &&
+                code_directory(launcher, "Elixir.Expipe.Runtime.beam", &code) &&
+                find_launcher(argv0, "expipe-oneshot", launcher) &&
+                code_directory(launcher, "Elixir.Expipe.CLI.beam", &oneshot) &&
+                code.st_dev == oneshot.st_dev && code.st_ino == oneshot.st_ino;
+    if (!found || !executable_stat(argv0, &own)) {
+        because("the launchers do not lead to one build of expipe");
         return id;
+    }
 #if defined(__APPLE__)
-    changed = &st.st_ctimespec;
+    changed = &own.st_ctimespec;
 #else
-    changed = &st.st_ctim;
+    changed = &own.st_ctim;
 #endif
-    (void)snprintf(id, sizeof id, "%llx-%llx-%llx-%lx",
-                   (unsigned long long)st.st_dev,
-                   (unsigned long long)st.st_ino,
+    (void)snprintf(id, sizeof id, "%llx-%llx-%llx-%lx-%llx-%llx",
+                   (unsigned long long)own.st_dev,
+                   (unsigned long long)own.st_ino,
                    (unsigned long long)changed->tv_sec,
-                   (unsigned long)changed->tv_nsec);
+                   (unsigned long)changed->tv_nsec,
+                   (unsigned long long)code.st_dev,
+                   (unsigned long long)code.st_ino);
     return id;
 }
 
@@ -720,6 +772,7 @@ static bool start_runtime(const char *argv0, const char *path, bool asked)
 {
     char launcher[PATH_MAX], socket_name[sizeof((struct sockaddr_un *)0)->sun_path];
     char id[START_ID];
+    const char *build;
     long long deadline = now_ms() + start_timeout_ms();
     enum attempt result;
     bool running = true, tried = false;
@@ -745,6 +798,12 @@ static bool start_runtime(const char *argv0, const char *path, bool asked)
         goto done;
     }
 
+    /* Again, because it may have waited for another start. */
+    build = build_id(argv0);
+    if (build[0] == '\0') {
+        result = UNUSABLE;
+        goto done;
+    }
     tried = true;
     if (!find_launcher(argv0, "expipe-runtime", launcher)) {
         because("cannot find the launcher expipe-runtime");
@@ -757,7 +816,7 @@ static bool start_runtime(const char *argv0, const char *path, bool asked)
         goto done;
     }
     memcpy(socket_name, path, strlen(path) + 1);
-    pid = spawn_runtime(launcher, socket_name, id, build_id(argv0));
+    pid = spawn_runtime(launcher, socket_name, id, build);
     if (pid < 0) {
         because("fork: %s", strerror(errno));
         result = UNUSABLE;
@@ -1206,7 +1265,8 @@ static bool same_protocol(size_t size)
 
 /* Why the runtime with this info block would refuse a call of a client of
  * BUILD, in one word, also if it had nothing else to do; "no" if it would not.
- * One that names no build takes calls of any. */
+ * One that names no build takes calls of any. Without a build of its own the
+ * client would not ask. */
 static const char *refusal(size_t size, const char *build)
 {
     char ours[sizeof "build=" + BUILD_ID];
@@ -1216,7 +1276,8 @@ static const char *refusal(size_t size, const char *build)
     if (info_has(size, "stopping=1"))
         return "stopping";
     (void)snprintf(ours, sizeof ours, "build=%s", build);
-    if (!info_has(size, ours) && info_line(size, "build=", false))
+    if (build[0] == '\0' ||
+        (!info_has(size, ours) && info_line(size, "build=", false)))
         return "build";
     return info_has(size, "code_changed=1") ? "code" : "no";
 }
@@ -1356,6 +1417,7 @@ static bool runtime_allowed(void)
 static bool evaluate(const char *argv0, char **args, int *status)
 {
     const char *path = getenv("EXPIPE_SOCKET");
+    const char *build = build_id(argv0);
     unsigned char *request;
     const unsigned char *data;
     enum attempt result;
@@ -1363,7 +1425,9 @@ static bool evaluate(const char *argv0, char **args, int *status)
     char type = 0;
     bool accepted = false;
 
-    request = build_request(build_id(argv0), args, &left);
+    if (build[0] == '\0')
+        return false;
+    request = build_request(build, args, &left);
     if (request == NULL)
         return false;
     data = request;
@@ -1421,7 +1485,8 @@ static int runtime_start(const char *argv0, const char *path)
     size_t size;
     int tries;
 
-    for (tries = 0; tries < START_TRIES; tries++) {
+    for (tries = build[0] != '\0' ? 0 : START_TRIES; tries < START_TRIES;
+         tries++) {
         enum attempt result = try_connect(path);
         const char *refuses;
         bool version_2, busy;

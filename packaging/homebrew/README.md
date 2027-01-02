@@ -228,8 +228,9 @@ tag, `brew test`, `brew style`, `brew audit --strict`, the CLI, the plugin in an
 Zsh with typed keys (sent through a pseudo-terminal), and the uninstall.
 
 The script of that run took a running runtime as the proof that it had served the calls, and did
-not look at the status of the program that types. So these two runs do not show that the
-runtime served the calls. The script here does.
+not look at the status of the program that types. Its log answers the first question by itself:
+on both systems it has the line `runtime: running, process N, 3 calls`. The script here checks
+both.
 
 On the same day the maintainer installed 0.1.0-rc.1 by hand on a Mac with Apple silicon in
 daily use, which already had Elixir and Erlang from Homebrew. The tap was added automatically;

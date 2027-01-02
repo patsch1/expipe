@@ -227,15 +227,28 @@ step 6.
    checksum from the archive that was verified in step 7:
 
    ```sh
-   packaging/homebrew/make-tap.sh release DIR \
+   packaging/homebrew/make-tap.sh release --update-texts DIR \
      "https://github.com/patsch1/expipe/archive/refs/tags/v$version.tar.gz" SHA256 "$version"
    ```
+
+   Then check that the workflow of the tap and its two scripts are the ones of this checkout.
+   This prints nothing but `same scripts`:
+
+   ```sh
+   diff -r packaging/homebrew/tap/.github DIR/.github && echo 'same scripts'
+   ```
+
+   A file that exists only in the tap, such as a second workflow, is named here and may stay.
+   The release after 0.1.0-rc.1 needs this check in particular: the scripts that were published
+   with 0.1.0-rc.1 can report a success although the resident runtime served no call.
 
    `DIR` is a clone of the tap, outside this checkout, for example `../homebrew-expipe`. For
    a tap that does not exist yet it is a new or empty directory, or a new git repository
    without files. The script refuses every other directory, and a tap with local changes;
-   commit or remove those first. It always writes the formula. If it says that it `kept`
-   another file, that one differs from the text here; `--update-texts` replaces it.
+   commit or remove those first. It always writes the formula. Without `--update-texts` it keeps
+   every other file that differs from the text here, and names it after `kept`. With it, look at
+   `git -C DIR diff` before you commit: a text that was changed in the tap on purpose can be
+   brought back with `git -C DIR checkout HEAD -- FILE`, but not one of the two scripts.
 
    Test the formula from a copy of `DIR` before you push it, as described there. After the
    push, wait until both jobs of

@@ -57,7 +57,9 @@ Formula/expipe.rb                 formula of the latest release
   after every push to `main` of the tap, on macOS (Apple silicon) and Linux (x86_64). It
   installs expipe from the public tap with the command for users, runs `brew test`,
   `brew style` and `brew audit --strict`, uses the CLI and the plugin, and uninstalls
-  everything. It publishes nothing. `brew tap-new` would add workflows that build bottles,
+  everything. The typed part counts only if every line came to its next prompt and the shell
+  ended well, if the resident runtime of that shell served exactly the three calls, and if it is
+  gone afterwards. Runtimes of other shells do not matter. It publishes nothing. `brew tap-new` would add workflows that build bottles,
   publish them and look for new versions; one formula that changes with a release does not
   need them.
 
@@ -101,7 +103,8 @@ the reason is, files that the last commit does not have are named as `added`.
 
 `--update-texts` writes all of these files, and the previous ones are still in the history. So an
 adjustment that should last belongs into `tap/` here. The tap as published for 0.1.0-rc.1 has
-a README that was changed by hand: without the option only its formula changes.
+a README that was changed by hand, and older texts of the two scripts of its workflow: without
+the option only its formula changes, and the corrections of the scripts do not get there.
 
 **No change is lost.** Each of the files must be exactly what the script writes for the
 values in it, or the same as in the last commit of the tap; a deletion must be committed, too.
@@ -223,6 +226,10 @@ On 2026-12-30, in the documentation ([Taps](https://docs.brew.sh/Taps),
 On both it ran `brew install patsch1/expipe/expipe` with the public tap and the archive of the
 tag, `brew test`, `brew style`, `brew audit --strict`, the CLI, the plugin in an interactive
 Zsh with typed keys (sent through a pseudo-terminal), and the uninstall.
+
+The script of that run took a running runtime as the proof that it had served the calls, and did
+not look at the status of the program that types. So these two runs do not show that the
+runtime served the calls. The script here does.
 
 On the same day the maintainer installed 0.1.0-rc.1 by hand on a Mac with Apple silicon in
 daily use, which already had Elixir and Erlang from Homebrew. The tap was added automatically;
@@ -381,13 +388,15 @@ tap, which has only been tried on a copy.
    `../homebrew-expipe`:
 
    ```sh
-   packaging/homebrew/make-tap.sh release DIR "$url" SHA256 "$version"
+   packaging/homebrew/make-tap.sh release --update-texts DIR "$url" SHA256 "$version"
    git -C DIR status --short
+   diff -r packaging/homebrew/tap/.github DIR/.github && echo 'same scripts'
    ```
 
-   If it says that it `kept` files, compare them with the ones in `tap/`. For the first
-   release after 0.1.0-rc.1 this is the README. To take the texts of this checkout, run the
-   command again with `--update-texts` after `release`.
+   `--update-texts` is needed for the first release after 0.1.0-rc.1: without it the script
+   keeps the published README and the two scripts of the workflow, as `kept` says. The last
+   command shows whether the scripts have arrived. Look at `git -C DIR diff`, and bring back a text
+   of the README that should stay with `git -C DIR checkout HEAD -- README.md`.
 
 5. Test it on macOS and Linux before it is public. Copy the directory to the place of the
    tap:

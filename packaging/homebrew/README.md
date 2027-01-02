@@ -244,6 +244,12 @@ tap ran: 21 checks passed, 0 failed. The workflow file itself did not run there.
 had failed in two checks, because Homebrew read the version `0.1.0-rc.2` from the name of
 an archive of `0.1.0-rc.2.dev`; since then the formula of a development version names its version.
 
+On 2027-01-02 the corrected test script ran in the same image, without network: a container with
+network had only downloaded the packages before. The tap was again one of `make-tap.sh local`, and
+`python3` and Zsh came from Homebrew. 23 checks passed, 0 failed, among them exactly three calls
+served by the runtime and no runtime left. Not verified: these scripts in the workflow of the tap,
+on GitHub's runners.
+
 **Before the release.** The rest of this record is from the private development of expipe.
 Readers cannot inspect these runs. The commands [below](#test-with-a-real-homebrew) repeat
 most of them; they put the tap in place as a plain directory, so they do not show how Homebrew

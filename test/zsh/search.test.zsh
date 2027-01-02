@@ -346,6 +346,8 @@ _s_every_part() {  # smallest-number [t_session options]
   t_session -a 'setopt hist_ignore_space; p() { : }' -a "$_s_parts" "$@"
   for l in "$typed[@]"; do _s_paste "$l"; t_run ''; t_type $'\e[A'; t_expect_buffer "$l"; t_type $'\e>\C-U'; done
   t_run ' _expipe_cli; print -r -- $reply[1] > cli'; t_file cli; local cli=${REPLY%$'\n'}
+  # Every word after which the scanner refuses a line; once is enough, with the short name.
+  [[ $cli != expipe ]] || for l in for foreach while until case select; do stored+=("$l p | CLI '|>' 'f()'"); done
   stored=("${(@)stored//CLI/$cli}")
   for l in "$stored[@]"; do t_run " print -rs -- ${(qq)l}"; done
   print -rl -- "$typed[@]" "$stored[@]" > $T/work/shown

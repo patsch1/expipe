@@ -254,6 +254,25 @@ public, so readers cannot inspect them; a state is identified by its date and by
 contained. The results of the public repository's own CI are on its
 [Actions page](https://github.com/patsch1/expipe/actions).
 
+### Search from inside the operator (2027-01-02)
+
+The [search](#s--search-by-the-typed-line) finds texts such as `>  l`, which begin inside the operator, whatever
+blanks follow; S07 is new and fails with the plugin as it was before. All keys went through a pseudo-terminal;
+no real terminal program and no keyboard was used.
+
+| Where | What | Result |
+| --- | --- | --- |
+| macOS 27.2 arm64 (Apple M1 Pro), Zsh 5.9.3 (Homebrew), Elixir 1.20 / OTP 29 | `make ci` | 589 ExUnit tests and 381 Zsh tests passed, 0 failed, 0 skipped; smoke test passed |
+| the same, `/bin/zsh` 5.9 | `make test-zsh` | 381 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 | `make test-compat-quick` | 61 passed, 0 failed, 0 skipped |
+| the same, Zsh 5.9.3 and `/bin/zsh` 5.9 | the compatibility tests of history, search, suggestions, fzf, Atuin and zsh-history-substring-search | 188 passed with each; see below |
+| Linux arm64 container (Debian 13, Zsh 5.9, OTP 29), no network | the search tests | 20 passed, 0 failed, 0 skipped |
+
+`make test-compat` ended with an error in the fourth row, because this choice of tests has none with the real
+CLI, and it asks for one. After the first four runs six more words were added to one test of S07; the plugin did not
+change, and the search tests passed again with both versions of Zsh. Not run on this tree: the complete
+compatibility suite, the other tests on Linux, OTP 26 to 28.
+
 ### True messages and the last word (2026-12-31)
 
 The tree of the next section after corrections to the [typed display](#d--what-the-screen-shows); D15 and
@@ -770,6 +789,7 @@ each of these runs.
 | H6, own CLI only | history: H6_recall_only_own_cli_quoted_builtin, H6_recall_only_own_cli_unrelated_programs, H6_recall_only_own_cli_unrelated_every_path, H6_recall_only_own_cli_bare_word, H6_recall_only_own_cli_configured, H6_recall_only_own_cli_exact_text, H6_recall_only_own_cli_across_sessions, H6_recall_only_own_cli_after_reinstall, H6_recall_only_own_cli_share_history, H6_recall_only_own_cli_inc_append_history | pass | pass |
 | D01 to D16 | display: D01_... to D16_... · editor: X_display_after_enter, X_display_with_line_finish_reset_prompt | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
 | S01 to S06 | search: S01_..., S02_..., S03_suggestion_strategy, S04_..., S05_..., S06_... | [pass](#other-code-that-runs-after-enter-2026-12-31) | [pass](#other-code-that-runs-after-enter-2026-12-31) |
+| S07 | search: S07_blanks_after_the_operator, S07_every_part, S07_every_part_cli_with_blanks, S07_every_part_bare_word, S07_suggestion_with_blanks · compatibility suite: K02_search_..., K02_suggest_typed_... | [pass](#search-from-inside-the-operator-2027-01-02) | [pass](#search-from-inside-the-operator-2027-01-02) |
 | N01 | editor: C04_executable_nested_marker_refused, C04_nested_marker_in_continuation_refused · scan: SCAN_boundary_table | pass | pass |
 | N02 | editor: B05_nested_data_like_stock, B07_key_after_nested_data · scan: SCAN_boundary_table | pass | pass |
 | W01 | runtime.zsh: W01_real_warm_acceptance_cases · client_runtime: W01 --one-shot and warm calls give the same stdout, stderr and status · runtime_parity: Expipe.CLI.run/2 and the runtime agree, the one-shot launcher and the runtime agree, stdout and stderr arrive in the order they were written | pass | pass |
@@ -1381,6 +1401,13 @@ strategy, `history`, in the same shell. Apple M1 Pro, macOS, Zsh 5.9.3.
 
 One suggestion with the first version of this search, which was never released, took 747 ms at
 20,000 entries and 17.9 s at 100,000 for the text `e` (single measurements).
+
+The correction of 2027-01-02 (S07) was compared with the version before it in one shell with one
+history, without the line editor: 60 alternating pairs at 20,000 entries and 20 at 100,000, with
+Zsh 5.9.3 and 5.9. A text that begins with `>` and a tab takes 6.4 ms longer at 20,000
+entries (23 to 29 ms) and 33 to 36 ms longer at 100,000, because the pattern has one more part for it.
+One that begins with `>` and two spaces takes 0.7 to 0.8 ms and 3 to 5 ms longer. Other searches, and
+suggestions, show no difference beyond the noise (medians of the paired differences).
 
 #### Cost of the display (2026-12-31)
 
